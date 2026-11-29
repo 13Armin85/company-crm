@@ -1,0 +1,16 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+COPY menu-visibility-hotfix.css /tmp/menu-visibility-hotfix.css
+RUN set -eu; \
+    root=/usr/share/caddy/html; \
+    count=$(find "$root/assets" -maxdepth 1 -type f -name 'index-*.css' | wc -l); \
+    test "$count" -eq 1; \
+    original=$(find "$root/assets" -maxdepth 1 -type f -name 'index-*.css'); \
+    filename=$(basename "$original"); \
+    grep -q "$filename" "$root/index.html"; \
+    cp "$original" "$root/assets/index-menu-b01eeb5.css"; \
+    printf '\n' >> "$root/assets/index-menu-b01eeb5.css"; \
+    cat /tmp/menu-visibility-hotfix.css >> "$root/assets/index-menu-b01eeb5.css"; \
+    sed -i "s/$filename/index-menu-b01eeb5.css/g" "$root/index.html"; \
+    rm /tmp/menu-visibility-hotfix.css

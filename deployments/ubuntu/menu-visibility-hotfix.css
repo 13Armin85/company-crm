@@ -1,0 +1,71 @@
+/* Scoped production patch for the ticket action menu in the existing web image. */
+.issue-action-menu {
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(520px, var(--anchor-max-height, 520px));
+  overflow-y: auto;
+  color: var(--text-primary);
+  background: var(--surface-raised);
+}
+.issue-action-menu .issue-action-head strong,
+.issue-action-menu > .issue-action-item {
+  white-space: normal;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.issue-action-menu .issue-action-head strong {
+  overflow: visible;
+  text-overflow: clip;
+}
+.issue-action-menu > .issue-action-item[role="group"] {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  border-block: 1px solid var(--border);
+}
+.issue-action-menu > .issue-action-item[role="group"]::before {
+  content: "مسئول جدید";
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.issue-action-menu .searchable-select,
+.issue-action-menu .selector-input-row {
+  width: 100%;
+  min-width: 0;
+}
+.issue-action-menu .selector-input-row {
+  display: flex;
+  color: var(--text-primary);
+  background: var(--surface);
+}
+.issue-action-menu .selector-input-row input {
+  flex: 1 1 0%;
+  min-width: 0;
+  color: var(--text-primary);
+}
+.issue-action-menu .selector-input-row button {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  color: var(--text-primary);
+  background: transparent;
+}
+.issue-action-menu .selector-input-row button:hover {
+  background: var(--surface-hover);
+}
+body:has(.issue-action-menu) .selector-single-options {
+  z-index: 190;
+  width: max(260px, var(--input-width, 260px));
+  max-width: calc(100vw - 24px);
+  color: var(--text-primary);
+  background: var(--surface-raised);
+}
+body:has(.issue-action-menu) .selector-single-option {
+  white-space: normal;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
