@@ -39,7 +39,7 @@ def role_permissions(user_id, workspace_id):
             permission__is_active=True,
             permission__deleted_at__isnull=True,
         )
-        .values("permission__code", "permission__is_delegatable", "role_id", "role__name")
+        .values("permission__code", "permission__is_delegatable", "role_id", "role__name", "role__system_key")
         .distinct()
     )
 
@@ -117,10 +117,11 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
         return {"permissions": sorted(registry), "explanations": explanations,
                 "role_grants": explanations, "is_admin": True}
     sources = {}
-    # This built-in capability also applies to existing member roles without a data migration.
-    if "member" in system_roles:
-        sources["Issue.Create"] = {"source": "role", "role_ids": [], "role_names": ["Member"]}
     for row in role_permissions(user.id, workspace_id):
+        # Historical default member grants must not authorize ticket creation.
+        # Explicit custom roles and direct ALLOW exceptions still do.
+        if row["permission__code"] == "Issue.Create" and row["role__system_key"] == "member":
+            continue
         entry = sources.setdefault(row["permission__code"], {"source": "role", "role_ids": []})
         entry["role_ids"].append(str(row["role_id"]))
         entry.setdefault("role_names", []).append(row["role__name"])
@@ -149,11 +150,13 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
                     code for code, definition in PERMISSION_REGISTRY.items() if definition["is_delegatable"]
                 ],
             )
-            .values("permission__code", "role__user_roles__user_id")
+            .values("permission__code", "role__user_roles__user_id", "role__system_key")
             .distinct()
         )
         for row in grants:
             code = row["permission__code"]
+            if code == "Issue.Create" and row["role__system_key"] == "member":
+                continue
             if code in sources and sources[code]["source"] == "role":
                 continue
             entry = sources.setdefault(code, {"source": "delegation", "delegations": []})

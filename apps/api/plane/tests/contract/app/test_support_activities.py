@@ -53,7 +53,7 @@ def test_explicit_confirmation_duration_overlap_correction_and_history(setup):
     row_id = created.data["id"]
 
     overlap = client.post(url, payload(customer, start=8, end=10), format="json")
-    assert overlap.status_code == 400 and "هم‌پوشانی" in str(overlap.data)
+    assert overlap.status_code == 400 and "هم‌پوشانی" in str(overlap.data["starts_at"])
     corrected = client.put(
         url + row_id + "/",
         payload(customer, start=8, end=10, revision=1, reason="اصلاح زمان واقعی"),
@@ -67,7 +67,7 @@ def test_explicit_confirmation_duration_overlap_correction_and_history(setup):
         format="json",
     )
     assert stale.status_code == 400
-    assert list(EntityEvent.objects.filter(record_id=row_id).values_list("event_type", flat=True)) == [
+    assert list(EntityEvent.objects.filter(record_id=row_id).order_by("created_at").values_list("event_type", flat=True)) == [
         "support_activity.confirmed",
         "support_activity.corrected",
     ]

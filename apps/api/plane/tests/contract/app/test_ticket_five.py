@@ -732,11 +732,9 @@ def refer_url(org, issue, suffix="refer/"):
 def test_referral_is_accepted_immediately_and_can_be_reassigned(org):
     issue = ticket(org, org["employee"])
     employee = client_for(org["employee"])
-    assert employee.post(refer_url(org, issue), {"user_id": str(org["colleague"].id)}, format="json").status_code == 400
-    sent = employee.post(
-        refer_url(org, issue), {"user_id": str(org["colleague"].id), "reason": "تخصص دارد"}, format="json"
-    )
+    sent = employee.post(refer_url(org, issue), {"user_id": str(org["colleague"].id)}, format="json")
     assert sent.status_code == 201, sent.data
+    assert core.referral_chain(issue)[0]["reason"] == ""
     assert list(IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True)) == [org["colleague"].id]
     assert core.referral_chain(issue)[0]["response"] == "accepted"
     colleague = client_for(org["colleague"])
@@ -756,10 +754,18 @@ def test_referral_is_accepted_immediately_and_can_be_reassigned(org):
 
 def test_referral_keeps_assignment_policy(org):
     issue = ticket(org, org["employee"])
+    card = client_for(org["employee"]).get(refer_url(org, issue, "core/"))
+    assert card.status_code == 200
+    assert str(org["colleague"].id) in card.data["referral_targets"]
+    assert str(org["manager"].id) not in card.data["referral_targets"]
     response = client_for(org["employee"]).post(
         refer_url(org, issue), {"user_id": str(org["employee"].id), "reason": "x"}, format="json"
     )
     assert response.status_code == 400  # cannot refer to oneself
+    response = client_for(org["employee"]).post(
+        refer_url(org, issue), {"user_id": str(org["manager"].id)}, format="json"
+    )
+    assert response.status_code == 400  # cannot refer upward to the unit manager
     response = client_for(org["outsider"]).post(
         refer_url(org, issue), {"user_id": str(org["colleague"].id), "reason": "x"}, format="json"
     )

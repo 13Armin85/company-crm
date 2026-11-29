@@ -423,12 +423,26 @@ def add_available_time(user, start, minutes, workspace):
     for offset in range(0, MAX_SEARCH_DAYS + 1, 14):
         window_start = start + timedelta(days=offset)
         window_end = start + timedelta(days=min(offset + 14, MAX_SEARCH_DAYS + 1))
-        for row in availability(user, window_start, window_end, workspace):
+        segments = availability(user, window_start, window_end, workspace)
+        for index, row in enumerate(segments):
             if not row["available"]:
                 continue
             duration = row["end"] - row["start"]
             if duration >= remaining:
-                return row["start"] + remaining
+                candidate = row["start"] + remaining
+                # A deadline at the exact start of an appointment or leave is
+                # actionable only after that occupied interval. Continue to the
+                # next free segment, including across breaks or non-working days.
+                next_row = segments[index + 1] if index + 1 < len(segments) else None
+                if (
+                    remaining == duration
+                    and next_row
+                    and next_row["start"] == candidate
+                    and next_row["reason"] in {"event", "absence"}
+                ):
+                    remaining = timedelta(0)
+                    continue
+                return candidate
             remaining -= duration
     raise ValueError("در بازهٔ یک‌ساله زمان کاری کافی برای این محاسبه وجود ندارد.")
 

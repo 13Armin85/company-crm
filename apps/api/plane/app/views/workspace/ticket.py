@@ -22,9 +22,22 @@ class TicketAPIView(BaseAPIView):
 
 def _card(workspace, user, issue, request):
     active = core._active_referral(issue)
-    from plane.db.models import EntityRecord
+    from plane.db.models import EntityRecord, ProjectMember, WorkspaceMember
+    from plane.app.services.task_policy import is_workspace_administrator
 
     number = EntityRecord.objects.filter(source_id=issue.id).values_list("number", flat=True).first()
+    eligible = None
+    administrator = is_workspace_administrator(user, workspace)
+    if issue.project_id:
+        eligible = set(ProjectMember.objects.filter(project_id=issue.project_id, is_active=True, role__gte=15).values_list("member_id", flat=True))
+    referral_targets = [
+        str(row.member_id)
+        for row in WorkspaceMember.objects.filter(
+            workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False
+        ).select_related("member")
+        if (eligible is None or row.member_id in eligible)
+        and core.can_refer_to(workspace, user, row.member, request, administrator=administrator)
+    ]
     return {
         "id": str(issue.id),
         "title": issue.name,
@@ -47,6 +60,7 @@ def _card(workspace, user, issue, request):
         "status": core.status_payload(issue, user, request),
         "read_only": not core.is_owner(issue, user, request),
         "contact_channels": contact_channels(workspace),
+        "referral_targets": referral_targets,
         # Ticket 7: a portal request offers "inform the customer" on contact and the correspondence tab.
         "portal": bool(issue.portal_account_id),
         "can": {
@@ -82,7 +96,7 @@ class TicketTargetEndpoint(TicketAPIView):
 
 
 class TicketTypeListEndpoint(TicketAPIView):
-    DEFAULT_ORDER = ("با پشتیبانی حل شد", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر مشکلات")
+    DEFAULT_ORDER = ("تماس تلفنی", "با پشتیبانی حل شد", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر مشکلات")
 
     def rows(self, workspace):
         from plane.db.models import IssueType

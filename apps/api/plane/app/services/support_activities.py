@@ -274,7 +274,9 @@ def _filtered_rows(workspace, actor, params, request=None):
 
 def summary(workspace, actor, params, request=None):
     rows = _filtered_rows(workspace, actor, params, request)
-    solved = Q(issue__type__name="با پشتیبانی حل شد", issue__state__group="completed")
+    solved = Q(issue__type__name__in=("با پشتیبانی حل شد", "تماس تلفنی")) & (
+        Q(issue__state__group="completed") | Q(issue__project__isnull=True, issue__status="done")
+    )
     solved_total = rows.filter(solved).values("issue_id").distinct().count()
     grouped = list(
         rows.values("customer_id", "supporter_id", "kind")

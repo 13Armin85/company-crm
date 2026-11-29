@@ -11,6 +11,7 @@ from plane.app.services.access_control import (
     has_permission,
 )
 from plane.app.services.permission_registry import bootstrap_workspace_access
+from plane.app.serializers.organization import OrganizationUnitSerializer
 from plane.db.models import (
     APIActivityLog,
     OrganizationPermission,
@@ -35,6 +36,16 @@ def member(workspace, suffix):
     )
     WorkspaceMember.objects.create(workspace=workspace, member=user, role=15)
     return user
+
+
+def test_unit_manager_name_falls_back_when_display_name_is_empty(workspace):
+    manager = member(workspace, "manager-name")
+    manager.display_name = ""
+    manager.save(update_fields=["display_name"])
+    unit = OrganizationUnit.objects.create(workspace=workspace, title="Engineering", manager=manager)
+    data = OrganizationUnitSerializer(unit).data
+    assert data["manager_id"] == manager.id
+    assert data["manager_name"] == manager.username
 
 
 def grant_role(workspace, user, codes, name="custom"):
@@ -179,6 +190,17 @@ def test_catalog_sync_idempotent_and_unknown_codes_do_not_grant(workspace, creat
     role = OrganizationRole.objects.get(workspace=workspace, system_key="admin")
     role.permissions.add(unknown)
     assert not has_permission(create_user, workspace, "Unknown.Unsafe")
+
+
+def test_ticket_creation_requires_an_explicit_support_grant(workspace):
+    user = member(workspace, "ticket-creator")
+    assert not has_permission(user, workspace, "Issue.Create")
+    default_role = OrganizationRole.objects.get(workspace=workspace, system_key="member")
+    permission = OrganizationPermission.objects.get(workspace=workspace, code="Issue.Create")
+    RolePermission.objects.create(role=default_role, permission=permission)
+    assert not has_permission(user, workspace, "Issue.Create")
+    grant_role(workspace, user, ["Issue.Create"], name="support-team")
+    assert has_permission(user, workspace, "Issue.Create")
 
 
 def test_api_requires_permissions_and_catalog_is_read_only(session_client, api_client, workspace):

@@ -24,7 +24,19 @@ vi.mock("../api/work-calendar", () => {
         restricted: false,
         can_edit: true,
         can_schedule: true,
-        events: [],
+        events: [
+          {
+            id: "event-1",
+            starts_at: "2026-11-24T09:00:00+03:30",
+            ends_at: "2026-11-24T10:00:00+03:30",
+            all_day: false,
+            status: "planned",
+            label: "جلسه",
+            restricted: false,
+            title: "جلسه تیم",
+            can_manage: true,
+          },
+        ],
         is_self: true,
       },
       isLoading: false,
@@ -33,6 +45,8 @@ vi.mock("../api/work-calendar", () => {
     usePendingActivities: () => ({ data: [] }),
     useScheduleVersions: () => ({ data: [] }),
     useCreateWorkEvent: mutation,
+    useUpdateWorkEvent: mutation,
+    useCancelWorkEvent: mutation,
     useCreateScheduleException: mutation,
     useSaveScheduleVersion: mutation,
     useDeclarePresence: mutation,
@@ -60,5 +74,9 @@ describe("work calendar day dialog", () => {
     expect(html).toContain("برنامهٔ هفتگی");
     expect(html).toContain("نمایش تقویم");
     expect(html).toContain("برنامهٔ علی");
+    expect(html).toContain("جلسه تیم");
+    expect(html).toContain("ویرایش");
+    expect(html).toContain('aria-label="ویرایش رویداد جلسه تیم"');
+    expect(html).toContain('aria-label="حذف رویداد جلسه تیم"');
   });
 });

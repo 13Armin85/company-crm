@@ -18,13 +18,21 @@ import {
 } from "lucide-react";
 import { TicketRowDialog } from "../ticket/row-dialogs";
 import type { RowDialog } from "../ticket/row-dialogs";
-import { useCurrentUser, useDeleteIssue, useUpdateIssueStatus, useWorkspaceAccess } from "../api";
+import {
+  useCurrentUser,
+  useDeleteIssue,
+  useMembers,
+  useProjects,
+  useReassignIssue,
+  useUpdateIssueStatus,
+  useWorkspaceAccess,
+} from "../api";
 import { useUIStore } from "../store";
 import type { Issue, Member, Project, Status } from "../types";
 import { persianDate, statusFa } from "../utils";
 import { stateNameFa } from "../issue-status";
 import { issueReference, matchesRecordSearch } from "../identifiers";
-import { canChangeIssueStatus } from "../task-access";
+import { canChangeIssueStatus, canTransferIssue } from "../task-access";
 import { Avatar, StatusBadge, PriorityBadge } from "./primitives";
 
 export function IssueRow({
@@ -154,7 +162,12 @@ export function IssueRow({
 
 export function IssueActionsMenu({
   issue,
+  project,
   readOnly = false,
+  transferMembers,
+  transferDisabled = false,
+  onAssigneeChange,
+  transferPresentation = "menu",
   statusMutation,
   showStatus = true,
 }: {
@@ -165,6 +178,7 @@ export function IssueActionsMenu({
   transferMembers?: Member[];
   transferDisabled?: boolean;
   onAssigneeChange?: (issue: Issue, assigneeId: string) => void;
+  transferPresentation?: "inline" | "menu";
   statusMutation?: ReturnType<typeof useUpdateIssueStatus>;
   /** Tables already show an editable status column, so their menu skips the duplicate list. */
   showStatus?: boolean;
@@ -172,11 +186,20 @@ export function IssueActionsMenu({
   const slug = useUIStore((state) => state.workspaceSlug) ?? "";
   const { data: access } = useWorkspaceAccess();
   const { data: currentUser } = useCurrentUser();
+  const { data: projects = [] } = useProjects();
+  const can = (code: string) => access?.can(code) === true;
+  const canTransfer = !readOnly && canTransferIssue(issue, currentUser?.id, can, project ? [project] : projects);
+  const { data: fetchedMembers = [] } = useMembers(
+    slug,
+    issue.scope === "project" ? issue.projectId : undefined,
+    canTransfer
+  );
+  const reassign = useReassignIssue(slug);
+  const members = transferMembers ?? fetchedMembers;
   const ownStatusMutation = useUpdateIssueStatus(slug);
   const businessChoices = useContext(ChoiceLabelsContext);
   const updateStatus = statusMutation ?? ownStatusMutation;
   const deleteIssue = useDeleteIssue(slug);
-  const can = (code: string) => access?.can(code) === true;
   const protectedFields = new Set([...(issue.hiddenFields ?? []), ...(issue.readonlyFields ?? [])]);
   const canChangeStatus =
     !readOnly &&
@@ -210,7 +233,8 @@ export function IssueActionsMenu({
               status: semanticStatus[option.id] || ("Todo" as Status),
             }))
         : statuses.map((status) => ({ id: status, title: statusFa[status], status }));
-  if (!canChangeStatus && !canDelete && !canContact && !canRefer) return null;
+  const menuTransfer = canTransfer && transferPresentation === "menu";
+  if (!canChangeStatus && !canDelete && !canContact && !canRefer && !menuTransfer) return null;
   return (
     <>
       {ticketDialog && <TicketRowDialog issueId={issue.id} kind={ticketDialog} onClose={() => setTicketDialog(null)} />}
@@ -233,6 +257,25 @@ export function IssueActionsMenu({
                 <FileText size={15} aria-hidden="true" />
                 جزئیات و فرم کامل
               </Link>
+              {menuTransfer && (
+                <div className="issue-action-transfer" role="group" aria-label="انتقال کار">
+                  <SearchableSelect
+                    label="مسئول جدید"
+                    showLabel
+                    placeholder="جستجوی مسئول…"
+                    optionClassName="issue-transfer-options"
+                    value={issue.assignee?.id || ""}
+                    options={members.map((member) => ({ id: member.id, title: member.displayName }))}
+                    disabled={transferDisabled || reassign.isPending}
+                    onChange={(assigneeId) => {
+                      if (!assigneeId || assigneeId === issue.assignee?.id) return;
+                      if (onAssigneeChange) onAssigneeChange(issue, assigneeId);
+                      else reassign.mutate({ issue, assigneeId });
+                      close();
+                    }}
+                  />
+                </div>
+              )}
               {canContact && (
                 <button
                   className="issue-action-item"

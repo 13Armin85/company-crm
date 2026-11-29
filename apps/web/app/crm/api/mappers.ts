@@ -194,7 +194,9 @@ export const mapIssue = (
     statusLabel:
       knownState?.name ??
       (typeof stateRaw === "object" && typeof stateRaw?.name === "string" ? stateNameFa(stateRaw.name) : undefined),
-    statusColor: knownState?.color,
+    statusColor:
+      knownState?.color ??
+      (typeof stateRaw === "object" && typeof stateRaw?.color === "string" ? stateRaw.color : undefined),
     statusOptions: states.map((state) => ({ id: state.id, title: state.name, status: state.status })),
     priorityCode: rawPriority,
     hiddenFields: Array.isArray(item.engine_hidden_fields) ? item.engine_hidden_fields.map(String) : [],

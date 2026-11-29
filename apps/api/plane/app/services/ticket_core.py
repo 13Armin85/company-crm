@@ -1005,11 +1005,40 @@ def _check_project_member(issue, user):
         raise ValidationError({"user_id": "گیرنده باید عضو فعال پروژهٔ این تیکت باشد."})
 
 
+def can_refer_to(workspace, actor, target, request=None, *, administrator=None):
+    """A manager may refer downward; peers may refer laterally, never upward."""
+    from .access_control import _org_scope, management_relation
+    from .task_policy import is_workspace_administrator
+
+    if actor.id == target.id:
+        return False
+    if administrator is None:
+        administrator = is_workspace_administrator(actor, workspace)
+    if administrator:
+        return True
+    if management_relation(target, actor, workspace, request=request):
+        return False
+    if management_relation(actor, target, workspace, request=request):
+        return True
+    units, membership = _org_scope(workspace, request)
+    actor_units = {units[id] for id in membership.get(actor.id, set())}
+    target_units = {units[id] for id in membership.get(target.id, set())}
+    return any(
+        left.id == right.id
+        or (
+            left.parent_id is not None
+            and left.parent_id == right.parent_id
+            and (left.manager_id == actor.id or right.manager_id != target.id)
+        )
+        for left in actor_units for right in target_units
+    )
+
+
 def refer(workspace, actor, issue_id, data, request=None, previous=None):
     """Manual referral assigns the target immediately without a separate acceptance."""
     from .task_policy import is_workspace_administrator, validate_other_assignees
 
-    reason = _reason(data)
+    reason = _reason(data, required=False)
     with transaction.atomic():
         visible_ticket(workspace, actor, issue_id, request)
         issue = Issue.objects.select_for_update(of=("self",)).select_related("workspace", "state").get(id=issue_id)
@@ -1027,6 +1056,8 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None):
         validate_other_assignees(actor, workspace, [target.id])
         if target.id == actor.id and not is_workspace_administrator(actor, workspace):
             raise ValidationError({"user_id": "نمی‌توانید تیکت را به خودتان ارجاع دهید."})
+        if not can_refer_to(workspace, actor, target, request):
+            raise ValidationError({"user_id": "گیرنده باید هم‌سطح یا در سطح سازمانی پایین‌تر از شما باشد."})
         _check_project_member(issue, target)
         before = _replace_assignee(issue, target)
         decision = TicketRoutingDecision.objects.create(
@@ -1052,12 +1083,12 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None):
             decision_id=str(decision.id),
             to_name=user_name(target),
         )
-        _notify(issue, [target.id], actor.id, "تیکت به شما ارجاع شد", f"«{issue.name}» — {reason}", "referral")
+        _notify(issue, [target.id], actor.id, "تیکت به شما ارجاع شد", f"«{issue.name}»" + (f" — {reason}" if reason else ""), "referral")
     return decision
 
 
 def respond_referral(workspace, actor, issue_id, data, request=None):
-    """accept / reject (back to the referrer, decision 5) / forward (a new referral, with a reason)."""
+    """accept / reject (back to the referrer) / forward (a new referral)."""
     action = data.get("action")
     if action not in {"accept", "reject", "forward"}:
         raise ValidationError({"action": "اقدام معتبر نیست."})
@@ -1069,7 +1100,7 @@ def respond_referral(workspace, actor, issue_id, data, request=None):
             raise ValidationError("ارجاعی در انتظار پاسخ برای این تیکت نیست.")
         if decision.assigned_user_id != actor.id:
             raise PermissionDenied("فقط گیرندهٔ ارجاع می‌تواند به آن پاسخ دهد.")
-        reason = _reason(data, required=action != "accept")
+        reason = _reason(data, required=action == "reject")
         now = timezone.now()
         if action == "forward":
             TicketRoutingDecision.objects.filter(id=decision.id).update(
@@ -1212,10 +1243,9 @@ def contact_resolve(workspace, actor, issue_id, data, request=None, now=None):
             from plane.db.models import EntityRecord
 
             subtype = EntityRecord.objects.filter(workspace=workspace, source_id=issue.id).select_related("subtype").first()
-            support_solved = bool(
-                (issue.type_id and issue.type.name == "با پشتیبانی حل شد")
-                or (subtype and subtype.subtype and subtype.subtype.code == "support-solved")
-            )
+            from .workflow_engine import is_fast_path_ticket_type
+
+            support_solved = is_fast_path_ticket_type(subtype.subtype if subtype else None, issue)
             if support_solved:
                 from .support_activities import create as create_support_activity
 

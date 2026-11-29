@@ -286,24 +286,20 @@ export function PageEditor({
   const bindingList = form ? form.sections.flatMap((section) => section.bindings) : draft.fields;
   const findField = (fieldCode: string) =>
     createdFields.find((field) => field.code === fieldCode) ||
+    surface.table_fields?.find((field) => field.code === fieldCode) ||
     surface.schema.fields.find((field) => field.code === fieldCode) ||
     surface.engine_fields.find((field) => field.code === fieldCode);
   const allColumns = [
     ...surface.native_columns.map((title) => ({ id: `native:${title}`, title })),
-    ...surface.engine_fields
-      .filter(
-        (field) =>
-          !field.config.hidden &&
-          field.table_visible !== false &&
-          (!form || bindingList.some((binding) => binding.field === field.code) || field.options_surface !== code)
-      )
+    ...(surface.table_fields || [...surface.schema.fields, ...surface.engine_fields])
+      .filter((field) => field.table_visible !== false)
       .map((field) => ({
-        id: `engine:${field.code}`,
+        id: `${"options_surface" in field && field.options_surface ? "engine" : "field"}:${field.code}`,
         title: bindingList.find((binding) => binding.field === field.code)?.title || field.title,
       })),
     ...bindingList.flatMap((binding) => {
       const field = findField(binding.field);
-      return field && !binding.hidden
+      return field && field.table_visible !== false
         ? [{ id: `${form ? "engine" : "field"}:${binding.field}`, title: binding.title || field.title }]
         : [];
     }),

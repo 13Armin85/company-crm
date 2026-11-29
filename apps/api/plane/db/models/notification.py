@@ -109,6 +109,8 @@ class UserNotificationPreference(BaseModel):
     crm_routing = models.BooleanField(default=True)
     crm_ticket_status = models.BooleanField(default=True)
     crm_workflow_action = models.BooleanField(default=True)
+    crm_correspondence_action = models.BooleanField(default=True)
+    crm_correspondence_result = models.BooleanField(default=True)
     crm_leave_result = models.BooleanField(default=True)
     crm_deadline = models.BooleanField(default=True)
     crm_daily_report = models.BooleanField(default=True)

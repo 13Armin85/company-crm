@@ -23,6 +23,7 @@ const crmPages: RouteConfig = [
   route("inbox", "./crm/pages/inbox.tsx"),
   route("calendar", "./crm/pages/calendar.tsx"),
   route("workflow-inbox", "./crm/workflow/inbox-page.tsx"),
+  route("correspondence/:scope?", "./crm/correspondence/page.tsx"),
   route("team", "./crm/pages/team.tsx"),
   route("team/:userId", "./crm/pages/user-profile.tsx"),
   route("organization", "./crm/pages/organization.tsx"),

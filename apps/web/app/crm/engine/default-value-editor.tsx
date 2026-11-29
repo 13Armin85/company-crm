@@ -27,6 +27,7 @@ export function dynamicDefaultsFor(kind: FieldKind | undefined) {
     ...(["user", "short_text", "long_text"].includes(kind || "") ? ["current_user"] : []),
     ...(["date", "date_range", "datetime", "short_text", "long_text"].includes(kind || "") ? ["today"] : []),
     ...(["datetime", "short_text", "long_text"].includes(kind || "") ? ["now"] : []),
+    ...(["short_text", "long_text"].includes(kind || "") ? ["profile_name", "profile_unit", "profile_role"] : []),
   ];
 }
 

@@ -255,6 +255,26 @@ export const useCreateWorkEvent = () =>
     "ثبت رویداد انجام نشد"
   );
 
+export const useUpdateWorkEvent = () =>
+  useCalendarMutation(
+    (
+      slug,
+      payload: {
+        id: string;
+        kind: WorkEventKind;
+        title: string;
+        description: string;
+        private_note: string;
+        starts_at: string;
+        ends_at: string;
+        all_day: boolean;
+        participant_ids: string[];
+      }
+    ) => api.patch(`${base(slug)}events/${payload.id}/`, payload),
+    "رویداد ویرایش شد",
+    "ویرایش رویداد انجام نشد"
+  );
+
 export const useCancelWorkEvent = () =>
   useCalendarMutation(
     (slug, payload: { id: string; reason: string }) =>

@@ -31,6 +31,8 @@ from plane.db.models import (
     User,
     OrganizationRole,
     OrganizationUnit,
+    OrganizationUnitMember,
+    UserOrganizationRole,
     FileAsset,
     SystemIdentifierCounter,
     APIActivityLog,
@@ -81,6 +83,9 @@ def permission(entity, user, action, request=None):
             if configured or has_permission(user, entity.workspace, code, request=request):
                 return has_permission(user, entity.workspace, code, request=request)
             if action == "view":
+                legacy_code = page.record_permissions.get("view")
+                if legacy_code:
+                    return has_permission(user, entity.workspace, legacy_code, request=request)
                 return user.is_authenticated and user.is_active and WorkspaceMember.objects.filter(workspace=entity.workspace, member=user, is_active=True).exists()
             if action == "view_all":
                 return has_permission(user, entity.workspace, "Page.Record.ViewAll", request=request)
@@ -115,8 +120,23 @@ def edit_grants(entity, user, request=None):
     }
 
 
-def record_edit_actions(entity, user, native=None, request=None):
+def record_edit_actions(entity, user, native=None, request=None, record_id=None):
     grants = edit_grants(entity, user, request)
+    if entity.view_settings.get("internal_correspondence") is True and native is None:
+        from .workflow_engine import actor_role, active_run, instance_for
+
+        instance = instance_for(entity, record_id, active_only=True) if record_id else None
+        if record_id:
+            signed = EntityEvent.objects.filter(
+                entity=entity, record_id=record_id, event_type="correspondence.signed"
+            ).exists()
+            if signed:
+                grants["edit"] = bool(instance and actor_role(user, active_run(instance), entity.workspace))
+            else:
+                owner_id = EntityRecord.objects.filter(entity=entity, id=record_id).values_list(
+                    "created_by_id", flat=True
+                ).first()
+                grants["edit"] = bool(grants["edit"] and owner_id == user.id)
     if native is not None and entity.adapter == "ticket":
         from .ticket_core import is_owner
 
@@ -184,7 +204,9 @@ def record_queryset(entity, user, request=None):
         return rows.filter(
             source_id__in=native_queryset(entity, user, request).values("id")
         )
-    if not permission(entity, user, "view_all", request):
+    if entity.view_settings.get("internal_correspondence") is True or not permission(
+        entity, user, "view_all", request
+    ):
         rows = rows.filter(created_by=user)
     return rows
 
@@ -209,7 +231,9 @@ def get_record(entity, user, identifier, request=None, lock=False):
         try:
             row = get_object_or_404(rows, id=identifier)
         except Http404:
-            if _workflow_read(entity, user, identifier, request, lock) is None:
+            if _workflow_read(entity, user, identifier, request, lock) is None and not _correspondence_step_edit(
+                entity, user, identifier, lock
+            ):
                 raise
             row = get_object_or_404(
                 EntityRecord.objects.filter(entity=entity, workspace=entity.workspace),
@@ -217,6 +241,15 @@ def get_record(entity, user, identifier, request=None, lock=False):
             )
         native = None
     return row, native
+
+
+def _correspondence_step_edit(entity, user, identifier, lock):
+    if not lock or entity.view_settings.get("internal_correspondence") is not True:
+        return False
+    from .workflow_engine import actor_role, active_run, instance_for
+
+    instance = instance_for(entity, identifier, active_only=True)
+    return bool(instance and actor_role(user, active_run(instance), entity.workspace))
 
 
 def _workflow_read(entity, user, identifier, request, lock):
@@ -233,7 +266,8 @@ def _workflow_read(entity, user, identifier, request, lock):
 
 
 def all_values(entity, row=None, native=None, subtype=None):
-    _, fields = schema_fields(entity, subtype or (row.subtype if row else None))
+    version = row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None
+    _, fields = schema_fields(entity, subtype or (row.subtype if row else None), version=version)
     values = dict(row.data) if row else {}
     if native:
         for code, field in fields.items():
@@ -259,10 +293,11 @@ def all_values(entity, row=None, native=None, subtype=None):
     return values
 
 
-def record_payload(entity, user, row=None, native=None, request=None):
+def record_payload(entity, user, row=None, native=None, request=None, include_form_hidden=False):
     subtype = row.subtype if row else None
     values = all_values(entity, row, native)
-    _, fields = schema_fields(entity, subtype)
+    version = row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None
+    _, fields = schema_fields(entity, subtype, version=version)
     values = compute(fields, values, strict=False)
     from .entity_lookups import lookup_allowed
 
@@ -289,12 +324,12 @@ def record_payload(entity, user, row=None, native=None, request=None):
         if records:
             values.update(records[0]["values"])
     roles = role_ids(user, entity.workspace)
-    actions = record_edit_actions(entity, user, native, request)
+    actions = record_edit_actions(entity, user, native, request, row.id if row else None)
     readable = {
         code
         for code, f in fields.items()
         if can_field(f, roles)
-        and not f["config"].get("hidden")
+        and (include_form_hidden or not f["config"].get("hidden"))
         and not f["config"].get("secret")
         and condition(f["config"].get("visible_if"), values, fields)
     }
@@ -303,7 +338,7 @@ def record_payload(entity, user, row=None, native=None, request=None):
         config = field["config"]
         if (
             code not in readable
-            or config.get("hidden")
+            or (config.get("hidden") and not include_form_hidden)
             or not condition(config.get("visible_if"), values, fields)
         ):
             continue
@@ -353,6 +388,11 @@ def record_payload(entity, user, row=None, native=None, request=None):
             else str(getattr(native, "sequence_id", ""))
         )
     )
+    signed_correspondence = bool(
+        row
+        and entity.view_settings.get("internal_correspondence") is True
+        and EntityEvent.objects.filter(entity=entity, record_id=row.id, event_type="correspondence.signed").exists()
+    )
     return {
         "id": identifier,
         "entity": entity.code,
@@ -373,8 +413,8 @@ def record_payload(entity, user, row=None, native=None, request=None):
             for code, field in fields.items()
         ),
         "relation_data": relation_link_data(entity, fields, permitted, identifier),
-        "can_deactivate": actions["edit"],
-        "can_delete": permission(entity, user, "delete", request),
+        "can_deactivate": actions["edit"] and not signed_correspondence,
+        "can_delete": permission(entity, user, "delete", request) and not signed_correspondence,
         "native_url": (
             f"/projects/{identifier}" if entity.adapter == "project" else None
         ),
@@ -503,6 +543,23 @@ def default_value(field, user):
         return timezone.now().isoformat()
     if dynamic == "current_user":
         return [str(user.id)] if config.get("multiple") else str(user.id)
+    if dynamic == "profile_name":
+        return user.display_name or user.username or user.email
+    if dynamic == "profile_unit":
+        unit = OrganizationUnitMember.objects.filter(
+            user=user, unit__workspace=user._engine_workspace,
+            unit__is_active=True, unit__deleted_at__isnull=True,
+            is_active=True, deleted_at__isnull=True,
+        ).select_related("unit").order_by("unit__title").first()
+        return unit.unit.title if unit else None
+    if dynamic == "profile_role":
+        roles = UserOrganizationRole.objects.filter(
+            user=user, workspace=user._engine_workspace, is_active=True,
+            role__is_active=True, role__deleted_at__isnull=True,
+            deleted_at__isnull=True,
+        ).select_related("role").order_by("role__name")
+        role = roles.filter(Q(role__system_key__isnull=True) | Q(role__system_key="")).first() or roles.first()
+        return role.role.name if role else None
     if "default" in config:
         return config["default"]
     if field.get("lookup"):
@@ -666,10 +723,11 @@ def validate_values(
     creating=True,
     request=None,
     stage="",
+    form_version=None,
 ):
     if not isinstance(submitted, dict) or len(submitted) > 300:
         raise ValidationError("مقادیر فرم باید یک شیء با حداکثر سیصد فیلد باشند.")
-    _, fields = schema_fields(entity, subtype)
+    _, fields = schema_fields(entity, subtype, version=form_version)
     unknown = set(submitted) - set(fields)
     if unknown:
         raise ValidationError(
@@ -1147,7 +1205,7 @@ def save_record(entity, user, payload, request=None, identifier=None):
     creating = identifier is None
     if creating:
         require_action(entity, user, "create", request)
-    if not entity.is_active:
+    if not entity.is_active and (creating or entity.view_settings.get("internal_correspondence") is not True):
         raise ValidationError("موجودیت غیرفعال قابل ثبت یا ویرایش نیست.")
     if not FormLayout.objects.filter(entity=entity, published__isnull=False).exists():
         raise ValidationError("ابتدا فرم این موجودیت را طراحی و منتشر کنید.")
@@ -1166,13 +1224,25 @@ def save_record(entity, user, payload, request=None, identifier=None):
         )
         exc.status_code = 409
         raise exc
+    if not creating and entity.view_settings.get("internal_correspondence") is True:
+        from .workflow_engine import actor_role, active_run, instance_for
+
+        signed = EntityEvent.objects.filter(entity=entity, record_id=row.id, event_type="correspondence.signed").exists()
+        active = instance_for(entity, row.id, active_only=True)
+        if signed and (not active or not actor_role(user, active_run(active), entity.workspace)):
+            raise PermissionDenied("این نسخه امضا شده است؛ فقط مسئول مرحلهٔ جاری می‌تواند فیلدهای مجاز را اصلاح کند.")
+        if not signed and row.created_by_id != user.id:
+            raise PermissionDenied("فقط درخواست‌دهنده می‌تواند پیش‌نویس خود را ویرایش کند.")
     subtype = row.subtype if row else None
     if not creating:
         submitted = payload.get("values", {})
         if not isinstance(submitted, dict):
             raise ValidationError("مقادیر فرم باید یک شیء باشند.")
-        _, policy_fields = schema_fields(entity, subtype)
-        actions = record_edit_actions(entity, user, native, request)
+        _, policy_fields = schema_fields(
+            entity, subtype,
+            version=row.form_version if entity.view_settings.get("internal_correspondence") is True else None,
+        )
+        actions = record_edit_actions(entity, user, native, request, row.id if row else None)
         if not any(actions.values()) or any(
             not actions[field_edit_action(entity, policy_fields.get(code, {}))]
             for code in submitted
@@ -1195,13 +1265,30 @@ def save_record(entity, user, payload, request=None, identifier=None):
     if request:
         request._engine_record_id = str(identifier or "")
         request._engine_sidecar_id = row.id if row else None
-    _, locked_fields = schema_fields(entity, subtype)
+    _, locked_fields = schema_fields(
+        entity, subtype,
+        version=row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None,
+    )
     list(
         FieldDefinition.objects.select_for_update()
         .filter(workspace=entity.workspace, code__in=locked_fields)
         .order_by("code")
     )
     old = all_values(entity, row, native, subtype)
+    if entity.view_settings.get("internal_correspondence") is True:
+        from .workflow_engine import definition_for, published_version, start_step, status_field
+
+        definition = definition_for(entity, subtype)
+        state_code = status_field(entity, definition.settings) if definition else ""
+        submitted_values = payload.get("values", {})
+        if state_code and isinstance(submitted_values, dict) and state_code in submitted_values:
+            supplied = submitted_values[state_code]
+            expected = (
+                start_step(published_version(definition).graph).get("status_code")
+                if creating else old.get(state_code)
+            )
+            if supplied != expected:
+                raise PermissionDenied("وضعیت مکاتبه را فقط گردش‌کار تغییر می‌دهد.")
     if not creating:
         from .workflow_engine import step_field_lock
 
@@ -1212,7 +1299,8 @@ def save_record(entity, user, payload, request=None, identifier=None):
         if locked:
             raise PermissionDenied(locked)
     values, fields = validate_values(
-        entity, user, payload.get("values", {}), old, subtype, creating, request
+        entity, user, payload.get("values", {}), old, subtype, creating, request,
+        form_version=row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None,
     )
     routing_rule = None
     if payload.get("routing_rule_id"):
@@ -1280,6 +1368,14 @@ def save_record(entity, user, payload, request=None, identifier=None):
 
         number = format_record_number(entity, sequence)
         form = FormLayout.objects.filter(entity=subtype or entity).first()
+        pinned_workflow = None
+        if entity.view_settings.get("internal_correspondence") is True:
+            from .workflow_engine import definition_for, published_version
+
+            definition = definition_for(entity, subtype)
+            if definition is None:
+                raise ValidationError("برای این نوع مکاتبه هنوز مسیر تأیید منتشر نشده است.")
+            pinned_workflow = published_version(definition)
         row = EntityRecord.objects.create(
             entity=entity,
             workspace=entity.workspace,
@@ -1288,6 +1384,7 @@ def save_record(entity, user, payload, request=None, identifier=None):
             number=number,
             data=custom,
             form_version=form.published if form else None,
+            workflow_version=pinned_workflow,
             created_by_id=user.id,
         )
     else:
@@ -1336,7 +1433,7 @@ def save_record(entity, user, payload, request=None, identifier=None):
                 old.get(code),
                 value,
             )
-    if creating:
+    if creating and entity.view_settings.get("internal_correspondence") is not True:
         from .workflow_actions import auto_start
 
         # Same transaction: a record of a type with a published workflow starts it immediately.
@@ -1400,6 +1497,10 @@ def delete_record(
         entity, user, "edit" if deactivate is not None else "delete", request
     )
     row, native = get_record(entity, user, identifier, request, lock=True)
+    if entity.view_settings.get("internal_correspondence") is True and EntityEvent.objects.filter(
+        entity=entity, record_id=row.id, event_type="correspondence.signed"
+    ).exists():
+        raise PermissionDenied("درخواست امضاشده حذف یا غیرفعال نمی‌شود؛ برای پایان‌دادن از اقدام گردش‌کار استفاده کنید.")
     from .entity_relations import before_delete
 
     if deactivate is not False:

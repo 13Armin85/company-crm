@@ -66,6 +66,11 @@ export function moveBindingStep(layout: FormLayoutSchema, sectionId: string, fie
 const formCodes = (layout: FormLayoutSchema | null) =>
   layout?.sections.flatMap((section) => section.bindings.map((binding) => binding.field)) || [];
 
+export const formVisibilityPayload = (hidden: boolean) => ({
+  hidden_from_form: hidden,
+  ...(hidden ? { table_visible: true } : {}),
+});
+
 export function formChangeSummary(
   next: FormLayoutSchema,
   previous: FormLayoutSchema | null,
@@ -149,6 +154,7 @@ export function FormDesigner({
     { data: access } = useWorkspaceAccess();
   const { data: lookupValues = [] } = useEngineDefinitions<LookupOptionDefinition>("values");
   const mutation = useEngineMutation(),
+    visibilityMutation = useEngineMutation("نمایش ورودی به‌روزرسانی شد"),
     [draft, setDraft] = useState<FormLayoutSchema>({ tabs: [], sections: [] }),
     [revision, setRevision] = useState<number | null>(null);
   const [selected, setSelected] = useState<{ section: string; field: string }>(),
@@ -417,7 +423,7 @@ export function FormDesigner({
             <div>
               <span className="engine-step-badge">مرحله ۱</span>
               <h3>ورودی‌های فرم {entity.title}</h3>
-              <p>هر ورودی یک خانه از فرم است. برای تغییر نام، نوع یا قواعد آن «ویرایش» را بزنید.</p>
+              <p>برای هر ورودی می‌توانید نمایش در فرم را مستقل از نمایش داده‌هایش در جدول تنظیم کنید.</p>
             </div>
             {canPublish && access?.can("Field.Create") && (
               <Button onClick={() => setCreatingField(true)}>
@@ -444,12 +450,29 @@ export function FormDesigner({
                     <small dir="ltr">{field.code}</small>
                   </div>
                   <span>
-                    {inheritedCodes.has(field.code)
-                      ? "از فرم اصلی"
-                      : attached.has(field.code)
-                        ? "در فرم"
-                        : "آماده افزودن"}
+                    {field.hidden_from_form
+                      ? "فقط در جدول"
+                      : inheritedCodes.has(field.code)
+                        ? "از فرم اصلی"
+                        : attached.has(field.code)
+                          ? "در فرم"
+                          : "آماده افزودن"}
                   </span>
+                  <label className="engine-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={field.hidden_from_form}
+                      disabled={!access?.can("Field.Edit") || visibilityMutation.isPending}
+                      onChange={(event) =>
+                        visibilityMutation.mutate({
+                          path: `definitions/fields/${field.id}/`,
+                          method: "patch",
+                          data: formVisibilityPayload(event.target.checked),
+                        })
+                      }
+                    />
+                    از فرم مخفی شود؛ در جدول قابل نمایش بماند
+                  </label>
                   {access?.can("Field.Edit") && (
                     <Button variant="secondary" onClick={() => setEditingField(field)}>
                       ویرایش
@@ -808,7 +831,7 @@ export function FormDesigner({
                     </label>
                     {[
                       ["required", "پر کردن آن اجباری است"],
-                      ["hidden", "در این فرم نمایش داده نشود"],
+                      ["hidden", "در این فرم نمایش داده نشود؛ دادهٔ آن در جدول بماند"],
                       ["readonly", "فقط نمایشی (قابل تغییر نیست)"],
                     ].map(([key, title]) => (
                       <label className="engine-checkbox" key={key}>
@@ -859,11 +882,26 @@ export function FormDesigner({
                               { id: "current_user", title: "کاربر جاری" },
                               { id: "today", title: "امروز" },
                               { id: "now", title: "زمان جاری" },
+                              { id: "profile_name", title: "نام از پروفایل" },
+                              { id: "profile_unit", title: "واحد سازمانی از پروفایل" },
+                              { id: "profile_role", title: "سمت از پروفایل" },
                             ].filter(
                               (option) => !option.id || dynamicDefaultsFor(selectedField.kind).includes(option.id)
                             )}
                             onChange={(v) =>
-                              updateBinding({ default: v ? { dynamic: v as "today" | "now" | "current_user" } : null })
+                              updateBinding({
+                                default: v
+                                  ? {
+                                      dynamic: v as
+                                        | "today"
+                                        | "now"
+                                        | "current_user"
+                                        | "profile_name"
+                                        | "profile_unit"
+                                        | "profile_role",
+                                    }
+                                  : null,
+                              })
                             }
                           />
                           <p className="engine-advanced-note">

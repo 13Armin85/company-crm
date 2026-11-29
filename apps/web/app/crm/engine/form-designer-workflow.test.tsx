@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SchemaDrivenForm } from "@plane/ui";
 import type { EntityFormSchema, FormLayoutSchema } from "@plane/ui";
-import { formChangeSummary, formDesignState, formPreviewSchema, moveBindingStep } from "./form-designer";
+import {
+  formChangeSummary,
+  formDesignState,
+  formPreviewSchema,
+  formVisibilityPayload,
+  moveBindingStep,
+} from "./form-designer";
 
 const layout: FormLayoutSchema = {
   tabs: [],
@@ -18,6 +24,10 @@ const layout: FormLayoutSchema = {
 };
 
 describe("مسیر سادهٔ طراحی فرم", () => {
+  it("keeps a hidden input available as a table column", () => {
+    expect(formVisibilityPayload(true)).toEqual({ hidden_from_form: true, table_visible: true });
+    expect(formVisibilityPayload(false)).toEqual({ hidden_from_form: false });
+  });
   it("uses the record form's field titles, order and edit rules in preview", () => {
     const schema: EntityFormSchema = {
       entity: "example",

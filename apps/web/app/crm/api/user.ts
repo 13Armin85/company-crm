@@ -209,6 +209,8 @@ export interface NotificationPreferences {
   crm_routing: boolean;
   crm_ticket_status: boolean;
   crm_workflow_action: boolean;
+  crm_correspondence_action: boolean;
+  crm_correspondence_result: boolean;
   crm_leave_result: boolean;
   crm_deadline: boolean;
   crm_daily_report: boolean;

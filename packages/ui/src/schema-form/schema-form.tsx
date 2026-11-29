@@ -13,6 +13,7 @@ import { ChevronDown } from "lucide-react";
 import { ErrorNotice } from "../error-notice";
 import type { CSSProperties } from "react";
 import { PersianDatePicker, PersianDateTimePicker } from "../form-fields/persian-date-picker";
+import { PersianTimePicker } from "../form-fields/persian-time-picker";
 import { fieldRequired, fieldVisible, formDisplayValues } from "./rules";
 import type { FieldValue, SchemaField, SchemaFormProps, SchemaOption } from "./types";
 
@@ -444,6 +445,8 @@ function FormField({
         required={required}
       />
     );
+  } else if (field.kind === "time") {
+    input = <PersianTimePicker value={text} label={field.title} disabled={disabled} onChange={onChange} />;
   } else if (field.kind === "date_range") {
     const range =
       value && typeof value === "object" && !Array.isArray(value) && "start" in value ? value : { start: "", end: "" };

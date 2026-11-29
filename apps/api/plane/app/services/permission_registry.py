@@ -94,7 +94,6 @@ PERMISSION_REGISTRY = {
 }
 MEMBER_PERMISSIONS = {
     "View.Create.Personal",
-    "Issue.Create",
     "Project.View",
     "Issue.View",
     "Issue.Status.Edit",
@@ -278,7 +277,9 @@ MEMBER_PERMISSIONS.update(REPORT_MEMBER_PERMISSIONS)
 # Keep the restriction in the evaluator: historical grants, custom roles, direct
 # ALLOW exceptions and temporary delegation must not reopen them to ordinary users.
 ADMIN_ONLY_PERMISSIONS = frozenset(
-    code for code in PERMISSION_REGISTRY if code.startswith(("Report.", "Routing."))
+    code for code in PERMISSION_REGISTRY
+    if code.startswith(("Report.", "Routing."))
+    and code not in {"Routing.Queue.View", "Routing.Queue.Claim"}
 ) | {"DailyReport.Team.View", "DailyReport.Reminder.Manage"}
 
 DESIGNER_PERMISSIONS = frozenset(

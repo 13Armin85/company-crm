@@ -15,6 +15,10 @@ def preference_field(sender):
         return "crm_ticket_status"
     if sender == "crm:workflow":
         return "crm_workflow_action"
+    if sender == "crm:correspondence:action":
+        return "crm_correspondence_action"
+    if sender == "crm:correspondence:result":
+        return "crm_correspondence_result"
     if sender == "crm:leave":
         return "crm_leave_result"
     if sender == "crm:daily_report:reminder":

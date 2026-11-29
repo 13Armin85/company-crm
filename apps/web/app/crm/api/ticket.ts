@@ -118,6 +118,7 @@ export interface TicketCard {
   active_referral: { id: string; to_id: string; to: string; by: string; reason: string; mine: boolean } | null;
   read_only: boolean;
   contact_channels: { code: string; title: string }[];
+  referral_targets?: string[];
   can: { refer: boolean; contact: boolean };
   /** Ticket 7: submitted through the customer portal. */
   portal?: boolean;

@@ -7,6 +7,7 @@ import {
   ImagePlus,
   LogOut,
   Monitor,
+  MessageSquareText,
   Moon,
   Palette,
   Save,
@@ -47,6 +48,7 @@ const settingsNav = [
   { id: "general", label: "عمومی", icon: Building2 },
   { id: "members", label: "اعضا و دسترسی", icon: Users },
   { id: "notifications", label: "اعلان‌ها", icon: Bell },
+  { id: "sms", label: "پنل پیامکی", icon: MessageSquareText },
   { id: "security", label: "امنیت", icon: Shield },
 ];
 const themes: { id: ThemeMode; label: string; description: string; icon: typeof Sun }[] = [
@@ -133,7 +135,9 @@ export default function SettingsPage() {
               </Link>
             )}
           {settingsNav
-            .filter((item) => item.id !== "members" || canManage)
+            .filter(
+              (item) => (item.id !== "members" || canManage) && (item.id !== "sms" || access?.can("Workspace.Edit"))
+            )
             .map(({ id, label, icon: Icon }) => (
               <button key={id} className={section === id ? "active" : ""} onClick={() => setSection(id)}>
                 <Icon size={18} />
@@ -156,12 +160,25 @@ export default function SettingsPage() {
                 </Link>
               </div>
             </section>
+          ) : section === "sms" && access?.can("Workspace.Edit") ? (
+            <section className="settings-section" dir="rtl">
+              <header>
+                <div>
+                  <h2>پنل پیامکی</h2>
+                  <p>
+                    ارائه‌دهندهٔ پیامک هنوز انتخاب نشده است. ارسال واقعی، آزمون اتصال و ورود مشخصات پنل فعلاً غیرفعال‌اند.
+                  </p>
+                </div>
+              </header>
+              <p role="status">وضعیت: تنظیم‌نشده</p>
+            </section>
           ) : section === "notifications" ? (
             <section className="settings-section">
               <header>
                 <div>
                   <h2>اعلان‌ها</h2>
                   <p>این انتخاب‌ها در پایگاه داده حساب شما ذخیره می‌شوند.</p>
+                  <p>کانال درون‌برنامه‌ای فعال است. پیامک تا انتخاب و اتصال پنل پیامکی در دسترس نیست.</p>
                 </div>
               </header>
               <SurfaceFields
@@ -185,6 +202,16 @@ export default function SettingsPage() {
                           "crm_workflow_action",
                           "درخواست اقدام در گردش کار",
                           "وقتی مرحله‌ای از گردش کار به اقدام شما نیاز داشته باشد.",
+                        ],
+                        [
+                          "crm_correspondence_action",
+                          "مکاتبهٔ نیازمند اقدام",
+                          "وقتی درخواست مکاتبه برای بررسی یا امضای شما به مرحلهٔ بعد برسد.",
+                        ],
+                        [
+                          "crm_correspondence_result",
+                          "نتیجهٔ مکاتبهٔ من",
+                          "وقتی درخواست مکاتبهٔ شما تأیید، رد یا برای اصلاح بازگردانده شود.",
                         ],
                         [
                           "crm_leave_result",

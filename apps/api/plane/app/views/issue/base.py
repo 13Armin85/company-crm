@@ -799,9 +799,9 @@ class IssueViewSet(BaseViewSet):
     @require_permission("Issue.Delete")
     def destroy(self, request, slug, project_id, pk=None):
         issue = Issue.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
-        from plane.app.services.ticket_core import require_owner
+        from plane.app.services.ticket_core import visible_ticket
 
-        require_owner(issue, request.user, request)
+        visible_ticket(issue.workspace, request.user, issue.id, request)
 
         issue.delete()
         # delete the issue from recent visits

@@ -5,7 +5,7 @@ import re
 from rest_framework import serializers
 
 from plane.db.models import EntityType, LookupCategory, LookupValue, FieldDefinition
-from plane.app.services.entity_schema import validate_field_config, DISPLAY_SETTINGS
+from plane.app.services.entity_schema import validate_field_config
 from plane.app.services.permission_registry import PERMISSION_REGISTRY
 
 
@@ -45,11 +45,17 @@ class ScopedDefinitionSerializer(serializers.ModelSerializer):
 
 class EntityTypeSerializer(ScopedDefinitionSerializer):
     navigation_category = serializers.CharField(required=False, allow_blank=True)
+    navigation_order = serializers.IntegerField(required=False, min_value=0, max_value=9999)
 
     def create(self, validated_data):
         category = validated_data.pop("navigation_category", "")
-        if category:
-            validated_data["view_settings"] = {"navigation_category": category}
+        order = validated_data.pop("navigation_order", 0)
+        if category or order:
+            validated_data["view_settings"] = {
+                "navigation_category": category,
+                "navigation_order": order,
+                **({"internal_correspondence": True} if category == "correspondence" else {}),
+            }
         row = super().create(validated_data)
         from plane.app.services.entity_issue_types import native_type_for_subtype
 
@@ -58,8 +64,14 @@ class EntityTypeSerializer(ScopedDefinitionSerializer):
 
     def update(self, instance, validated_data):
         category = validated_data.pop("navigation_category", None)
-        if category is not None:
-            validated_data["view_settings"] = {**instance.view_settings, "navigation_category": category}
+        order = validated_data.pop("navigation_order", None)
+        if category is not None or order is not None:
+            validated_data["view_settings"] = {
+                **instance.view_settings,
+                **({"navigation_category": category} if category is not None else {}),
+                **({"navigation_order": order} if order is not None else {}),
+                **({"internal_correspondence": category == "correspondence"} if category is not None else {}),
+            }
         row = super().update(instance, validated_data)
         from plane.app.services.entity_issue_types import native_type_for_subtype
 
@@ -84,12 +96,15 @@ class EntityTypeSerializer(ScopedDefinitionSerializer):
             "numbering",
             "record_permissions",
             "navigation_category",
+            "navigation_order",
         )
         read_only_fields = ("id", "adapter")
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["navigation_category"] = instance.view_settings.get("navigation_category", "")
+        data["navigation_order"] = instance.view_settings.get("navigation_order", 0)
+        data["internal_correspondence"] = instance.view_settings.get("internal_correspondence") is True
         return data
 
     def validate_navigation_category(self, value):
@@ -101,7 +116,15 @@ class EntityTypeSerializer(ScopedDefinitionSerializer):
         return value
 
     def validate(self, attrs):
+        category = attrs.get("navigation_category")
+        if self.instance and category is not None and self.instance.records.exists():
+            was_correspondence = self.instance.view_settings.get("internal_correspondence") is True
+            will_be_correspondence = category == "correspondence"
+            if was_correspondence != will_be_correspondence:
+                raise serializers.ValidationError("دستهٔ درخواست‌های ثبت‌شده را نمی‌توان به مکاتبات داخلی تبدیل کرد یا از آن خارج کرد.")
         parent = attrs.get("parent", self.instance.parent if self.instance else None)
+        if category == "correspondence" and (parent or self.instance and self.instance.adapter):
+            raise serializers.ValidationError("فقط یک نوع درخواست سفارشیِ اصلی را می‌توان به مکاتبات داخلی افزود.")
         if parent and (parent.parent_id or self.instance and parent.id == self.instance.id):
             raise serializers.ValidationError("زیرنوع باید مستقیماً به یک موجودیت اصلی متصل باشد.")
         if self.instance and "parent" in attrs and attrs["parent"] != self.instance.parent:
@@ -208,19 +231,6 @@ class FieldDefinitionSerializer(ScopedDefinitionSerializer):
         if self.instance and (hasattr(self.instance, "entitynumberingrule") or hasattr(self.instance, "forward_relation") or hasattr(self.instance, "reverse_relation")):
             if any(key in attrs and attrs[key] != getattr(self.instance, key) for key in ("code", "kind", "config", "relation_entity")):
                 raise serializers.ValidationError("تنظیمات این ستون از بخش شماره‌گذاری یا ارتباط مدیریت می‌شود.")
-        if self.instance and self.instance.used_at:
-            changed = {key for key, value in attrs.items() if value != getattr(self.instance, key)}
-            if "config" in changed:
-                previous = self.instance.config or {}
-                updated = attrs["config"] or {}
-                previous_rules = {key: value for key, value in previous.items() if key not in {"default", "default_dynamic"}}
-                updated_rules = {key: value for key, value in updated.items() if key not in {"default", "default_dynamic"}}
-                if previous_rules == updated_rules:
-                    changed.remove("config")
-            if changed - DISPLAY_SETTINGS:
-                raise serializers.ValidationError(
-                    "این فیلد استفاده شده است؛ فقط عنوان، تنظیمات نمایشی و مقدار اولیه قابل تغییر هستند."
-                )
         kind = attrs.get("kind", self.instance.kind if self.instance else None)
         config = attrs.get("config", self.instance.config if self.instance else {})
         validate_field_config(kind, config)

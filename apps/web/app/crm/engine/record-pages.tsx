@@ -15,6 +15,7 @@ import { TaskNotes } from "./task-notes";
 import { auditEventTitle, auditFieldTitle, auditValue } from "./audit-presentation";
 import { RelatedRecords } from "./related-records";
 import { WorkflowPanel } from "../workflow/panel";
+import { CorrespondencePanel } from "./correspondence-panel";
 import { TicketCorePanel } from "../ticket/ticket-panel";
 import { DeletePreviewDialog } from "./delete-preview";
 import { useEngineCatalog, useEngineQuery, useEngineRecord, useEngineMutation } from "./api";
@@ -265,10 +266,6 @@ export function EntityRecordPage() {
       )}
       {mutation.error && <ErrorNotice message={errorMessage(mutation.error, "عملیات انجام نشد.")} />}
       {!creating && <EntityRecordSummary code={code} id={recordId} />}
-      {!creating && ["task", "ticket"].includes(code) && <TaskNotes id={recordId} />}
-      {!creating && code === "ticket" && <TicketCorePanel id={recordId} />}
-      {!creating && <WorkflowPanel code={code} id={recordId} />}
-      {!creating && code !== "ticket" && <RelatedRecords code={code} id={recordId} />}
       <div className="engine-record-card">
         <EngineRecordForm
           key={`${code}:${recordId}:${subtype}`}
@@ -278,6 +275,13 @@ export function EntityRecordPage() {
           onSaved={(row) => navigate(`/entities/${code}/${row.id}`)}
         />
       </div>
+      {!creating && entity?.internal_correspondence && (
+        <CorrespondencePanel code={code} recordId={recordId} title={record?.title || entity.title} />
+      )}
+      {!creating && code === "ticket" && <TicketCorePanel id={recordId} />}
+      {!creating && <WorkflowPanel code={code} id={recordId} signedTransitions={entity?.internal_correspondence} />}
+      {!creating && ["task", "ticket"].includes(code) && <TaskNotes id={recordId} />}
+      {!creating && code !== "ticket" && <RelatedRecords code={code} id={recordId} />}
       {!creating && (
         <div className="engine-detail-extras">
           <section>

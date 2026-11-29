@@ -359,11 +359,32 @@ def extra_fields(workspace, definition):
     return result
 
 
+def include_form_hidden_table_columns(definition, fields):
+    """Keep fields hidden only from the form in every matching table layout."""
+    columns = []
+    for field in fields:
+        if (
+            field.get("table_visible") is not False
+            and (field.get("hidden_from_form") or field.get("config", {}).get("hidden"))
+        ):
+            prefix = "engine" if field.get("options_surface") else "field"
+            columns.append(f"{prefix}:{field['code']}")
+    for layout in [definition, *definition.get("table_tabs", [])]:
+        selected = layout.setdefault("columns", [])
+        for column in reversed(columns):
+            if column not in selected:
+                selected.insert(0, column)
+
+
 def surface_schema(workspace, code, user, request=None):
     row, definition = configuration(workspace, code)
     spec = SURFACES[code]
     fields = extra_fields(workspace, definition)
     roles = role_ids(user, workspace) if fields else []
+    table_fields = [
+        field for field in fields.values()
+        if field["is_active"] and can_field(field, roles) and not field["config"].get("secret")
+    ]
     fields = {
         key: field
         for key, field in fields.items()
@@ -387,6 +408,20 @@ def surface_schema(workspace, code, user, request=None):
                     ),
                 }
             engine_fields = [{**f, "options_surface": entity.code} for f in present_schema(entity, user)["fields"]]
+            from .entity_lookups import lookup_allowed
+
+            engine_roles = role_ids(user, workspace)
+            _, definitions = schema_fields(entity)
+            table_fields.extend(
+                {**field, "options_surface": entity.code}
+                for field in definitions.values()
+                if field["is_active"]
+                and can_field(field, engine_roles)
+                and not field["config"].get("secret")
+                and not field["binding"].get("stage")
+                and lookup_allowed(entity, user, field, request)
+            )
+    include_form_hidden_table_columns(definition, table_fields)
     defaults = {}
     user._engine_workspace = workspace
     for field in fields.values():
@@ -419,6 +454,7 @@ def surface_schema(workspace, code, user, request=None):
         ],
         "native_columns": spec["columns"],
         "engine_fields": engine_fields,
+        "table_fields": table_fields,
         "designer": designer,
         "schema": {
             "entity": code,
@@ -882,7 +918,7 @@ def read_values(request, workspace, code, identifiers):
                 for r in EntityRecord.objects.filter(entity=entity, source_id__in=[r.id for r in rows])
             }
             for row in rows:
-                result[str(row.id)] = record_payload(entity, request.user, sidecars.get(str(row.id)), row, request)[
+                result[str(row.id)] = record_payload(entity, request.user, sidecars.get(str(row.id)), row, request, include_form_hidden=True)[
                     "values"
                 ]
         return result
@@ -893,7 +929,7 @@ def read_values(request, workspace, code, identifiers):
             str(r.source_id): r for r in EntityRecord.objects.filter(entity=entity, source_id__in=[r.id for r in rows])
         }
         return {
-            str(row.id): record_payload(entity, request.user, sidecars.get(str(row.id)), row, request)["values"]
+            str(row.id): record_payload(entity, request.user, sidecars.get(str(row.id)), row, request, include_form_hidden=True)["values"]
             for row in rows
         }
     _, definition = configuration(workspace, code)
@@ -909,7 +945,6 @@ def read_values(request, workspace, code, identifiers):
             for key, value in stored.get(str(row.id), {}).items()
             if key in fields
             and can_field(fields[key], roles)
-            and not fields[key]["config"].get("hidden")
             and condition(
                 fields[key]["config"].get("visible_if"),
                 stored.get(str(row.id), {}),

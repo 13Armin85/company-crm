@@ -17,6 +17,8 @@ export interface EntityDefinition {
   numbering: { prefix?: string; padding?: number };
   record_permissions: Record<string, string>;
   navigation_category?: string;
+  navigation_order?: number;
+  internal_correspondence?: boolean;
   can_create?: boolean;
   page_management?: {
     can_manage: boolean;

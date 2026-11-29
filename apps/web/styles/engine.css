@@ -416,6 +416,12 @@
   border-radius: var(--radius-lg);
   background: var(--surface);
 }
+.engine-record-summary-title {
+  flex: 0 0 100%;
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
 .engine-record-summary > div {
   flex: 1 1 160px;
   min-width: 0;

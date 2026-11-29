@@ -17,6 +17,7 @@ from plane.db.models import (
     FormVersion,
     UserOrganizationRole,
     OrganizationRole,
+    SurfaceConfiguration,
 )
 from plane.tests.contract.app.test_entity_engine import (
     make_entity,
@@ -289,6 +290,41 @@ def test_hidden_from_form_preserves_query_export_and_summary_but_blocks_writes(e
     response = client.delete(endpoint(workspace, f"definitions/fields/{field.id}/"))
     assert response.status_code == 400
     assert "1" in str(response.data)
+
+
+def test_form_hidden_field_remains_available_as_a_table_column(engine):
+    workspace, _, client = engine
+    entity, _ = make_entity(engine, [{"code": "note", "title": "یادداشت", "kind": "short_text"}])
+    record = create_record(engine, entity, {"title": "نمونه", "note": "متن باقی‌مانده"})
+    field = FieldDefinition.objects.get(workspace=workspace, code="note")
+    response = client.patch(
+        endpoint(workspace, f"definitions/fields/{field.id}/"),
+        {"config": {"hidden": True}, "table_visible": True},
+        format="json",
+    )
+    assert response.status_code == 200, response.data
+    schema = client.get(endpoint(workspace, "entities/sample/schema/"))
+    assert "note" not in {item["code"] for item in schema.data["fields"]}
+    result = query(engine, entity, spec("title", "note"))
+    assert result.status_code == 200, result.data
+    assert next(row for row in result.data["results"] if row["id"] == record["id"])["values"]["note"] == "متن باقی‌مانده"
+
+
+def test_surface_form_hidden_field_still_has_table_definition(engine):
+    from plane.app.services.surface_config import surface_schema
+
+    workspace, actor, _ = engine
+    FieldDefinition.objects.create(
+        workspace=workspace, code="ticket_number_test", title="شماره تیکت", kind="short_text"
+    )
+    SurfaceConfiguration.objects.create(
+        workspace=workspace,
+        code="roles",
+        definition={"fields": [{"field": "ticket_number_test", "hidden": True}]},
+    )
+    surface = surface_schema(workspace, "roles", actor)
+    assert "ticket_number_test" not in {field["code"] for field in surface["schema"]["fields"]}
+    assert "ticket_number_test" in {field["code"] for field in surface["table_fields"]}
 
 
 def test_personal_default_is_server_owned_and_official_stays_independent(engine):

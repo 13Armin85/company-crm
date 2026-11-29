@@ -88,7 +88,6 @@ export function tableValueLabel(field: string, title: string, value: unknown, di
   const shown = plainText(displayValue ?? persianDateValue(value));
   if (/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(shown)) return "نامشخص";
   if (knownLabels[shown.toLowerCase()]) return knownLabels[shown.toLowerCase()];
-  if (/^[a-z][a-z0-9_.-]*$/i.test(shown)) return "مقدار ثبت‌شده";
   return toFa(shown) || "—";
 }
 

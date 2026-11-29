@@ -154,6 +154,7 @@ export const useUpdateIssueStatus = (slug: string) => {
       return Promise.all([
         client.invalidateQueries({ queryKey: ["notifications", slug] }),
         client.invalidateQueries({ queryKey: ["issues", slug] }),
+        client.invalidateQueries({ queryKey: ["entity-engine", slug] }),
         client.invalidateQueries({ queryKey: ["task-history", slug] }),
       ]);
     },

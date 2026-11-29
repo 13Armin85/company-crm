@@ -965,6 +965,29 @@
   max-width: 380px;
   overflow-wrap: anywhere;
 }
+.surface-reference-values {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  vertical-align: middle;
+}
+.surface-value-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-primary);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+.surface-value-chip i {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
 .surface-work-title {
   display: block;
   font-weight: 600;

@@ -12,6 +12,7 @@ export function EntityRecordSummary({ code, id }: { code: string; id: string }) 
   if (!result.data?.fields.length) return null;
   return (
     <section className="engine-record-summary" aria-label="خلاصه اطلاعات">
+      <h2 className="engine-record-summary-title">{code === "ticket" ? "خلاصه تیکت" : "خلاصه اطلاعات"}</h2>
       {result.data.fields.map((field) => (
         <div key={field.field}>
           <small>{entityDisplayTitle(field.title)}</small>

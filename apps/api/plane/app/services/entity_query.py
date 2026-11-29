@@ -203,7 +203,6 @@ class EntityQuery:
                 for code, f in definitions.items()
                 if f["is_active"]
                 and can_field(f, roles)
-                and not f["config"].get("hidden")
                 and not f["config"].get("secret")
                 and not f["binding"].get("stage")
             }

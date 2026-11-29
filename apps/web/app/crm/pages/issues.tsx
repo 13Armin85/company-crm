@@ -30,7 +30,7 @@ export default function IssuesPage() {
   const [filters, setFilters] = useState(emptyIssueFilters);
   const [draft, setDraft] = useState(filters);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [tab, setTab] = useState("received");
+  const [tab, setTab] = useState("all");
   const [preset, setPreset] = useState<PresetId>("all");
   const { data: access, isLoading: accessLoading } = useWorkspaceAccess();
   const isAdmin = access?.is_admin === true;
@@ -130,6 +130,7 @@ export default function IssuesPage() {
               active={tab}
               onChange={setTab}
               items={[
+                { id: "all", label: "همه کارهای قابل مشاهده", count: counts.all },
                 { id: "received", label: "دریافتی‌های فعلی", count: counts.received },
                 { id: "history", label: "تاریخچهٔ من (همهٔ زمان‌ها)", count: counts.history },
                 { id: "sent", label: "ارسالی‌های من", count: counts.sent },

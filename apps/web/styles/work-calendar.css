@@ -290,6 +290,104 @@ body:has(.work-day-dialog) .selector-single-options {
   color: var(--text-secondary);
   font-size: var(--fs-sm);
 }
+.work-day-event-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease;
+}
+.work-day-event-edit:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  transform: translateY(-1px);
+}
+.work-day-event-edit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.work-day-events li > .work-day-event-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.work-day-event-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 1px solid color-mix(in srgb, var(--red) 28%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--red) 6%, var(--surface));
+  color: var(--red);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.work-day-event-delete:hover,
+.work-day-event-delete.is-confirm {
+  background: color-mix(in srgb, var(--red) 12%, var(--surface));
+}
+.work-day-event-delete:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+.work-day-event-delete:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.work-day-delete-confirm {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--red) 28%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--red) 4%, var(--surface));
+}
+.work-day-delete-confirm p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+}
+.work-day-delete-confirm label {
+  display: grid;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.work-day-delete-confirm textarea {
+  min-height: 72px;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  resize: vertical;
+}
+.work-day-delete-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .work-day-settings {
   display: grid;
   gap: 18px;

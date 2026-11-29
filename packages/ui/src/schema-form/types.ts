@@ -11,6 +11,7 @@ export type FieldKind =
   | "money"
   | "percent"
   | "date"
+  | "time"
   | "datetime"
   | "date_range"
   | "checkbox"
@@ -57,8 +58,10 @@ export interface FieldConfig {
   hidden?: boolean;
   readonly?: boolean;
   editable_after_create?: boolean;
-  default?: FieldValue | { dynamic: "today" | "now" | "current_user" };
-  default_dynamic?: "today" | "now" | "current_user" | "";
+  default?:
+    | FieldValue
+    | { dynamic: "today" | "now" | "current_user" | "profile_name" | "profile_unit" | "profile_role" };
+  default_dynamic?: "today" | "now" | "current_user" | "profile_name" | "profile_unit" | "profile_role" | "";
   required_if?: Condition | null;
   visible_if?: Condition | null;
   effective_visible?: boolean;
@@ -87,7 +90,9 @@ export interface FieldBinding {
   hidden?: boolean;
   readonly?: boolean;
   editable_after_create?: boolean;
-  default?: FieldValue | { dynamic: "today" | "now" | "current_user" };
+  default?:
+    | FieldValue
+    | { dynamic: "today" | "now" | "current_user" | "profile_name" | "profile_unit" | "profile_role" };
   required_if?: Condition | null;
   visible_if?: Condition | null;
   view_roles?: string[] | null;

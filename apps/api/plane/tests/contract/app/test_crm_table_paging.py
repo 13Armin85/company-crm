@@ -8,6 +8,8 @@ from plane.db.models import (
 
     OrganizationPermission,
     OrganizationRole,
+    OrganizationUnit,
+    OrganizationUnitMember,
     Project,
     ProjectMember,
     RolePermission,
@@ -79,6 +81,10 @@ def test_member_task_tabs_follow_received_history_and_sent_rules(workspace, crea
     task("finished", user, manager, status="done")
     task("sent-to-manager", manager, user)
     task("someone-elses", manager, manager)
+    project = Project.objects.create(workspace=workspace, name="Visible tickets", identifier="VIS")
+    ProjectMember.objects.create(workspace=workspace, project=project, member=user, role=15)
+    project_state = State.objects.create(workspace=workspace, project=project, name="In Progress", group="started")
+    Issue.objects.create(workspace=workspace, project=project, state=project_state, name="teammate-ticket", created_by=manager)
 
     client = client_for(user)
     base = f"/api/workspaces/{workspace.slug}/tasks/table/"
@@ -90,11 +96,33 @@ def test_member_task_tabs_follow_received_history_and_sent_rules(workspace, crea
 
     received, data = names(view="all", tab="received")
     assert received == ["received"]
-    assert data["tab_counts"] == {"received": 1, "history": 3, "sent": 1}
+    assert data["tab_counts"] == {"all": 5, "received": 1, "history": 3, "sent": 1}
+    assert "teammate-ticket" in names(view="all", tab="all")[0]
     assert names(view="all", tab="sent")[0] == ["sent-to-manager"]
     assert "someone-elses" not in names(view="all", tab="history")[0]
     assert names(view="mine", tab="all")[0] == ["received", "self-created", "sent-to-manager"]
     assert names(view="all", tab="history", statuses="Done")[0] == ["finished"]
+
+
+def test_unit_manager_sees_subordinate_tickets_across_project_membership(workspace, create_user):
+    manager = member(workspace, "unit-manager", codes=("Issue.View",))
+    subordinate = member(workspace, "unit-subordinate", codes=("Issue.View",))
+    unrelated = member(workspace, "unrelated", codes=("Issue.View",))
+    unit = OrganizationUnit.objects.create(workspace=workspace, title="Support", manager=manager)
+    OrganizationUnitMember.objects.create(unit=unit, user=subordinate)
+    project = Project.objects.create(workspace=workspace, name="Subordinate project", identifier="SUB")
+    ProjectMember.objects.create(workspace=workspace, project=project, member=subordinate, role=15)
+    state = State.objects.create(workspace=workspace, project=project, name="Todo", group="unstarted")
+    managed = Issue.objects.create(workspace=workspace, project=project, state=state, name="managed-ticket", created_by=subordinate)
+    Issue.objects.create(workspace=workspace, project=project, state=state, name="other-ticket", created_by=unrelated)
+    Issue.all_objects.filter(id=managed.id).update(created_by=subordinate)
+    client = client_for(manager)
+    response = client.get(f"/api/workspaces/{workspace.slug}/tasks/table/", {"view": "all", "tab": "all", "page": 1})
+    assert response.status_code == 200, response.data
+    names = {row["item"]["name"] for row in response.data["results"]}
+    assert "managed-ticket" in names
+    assert "other-ticket" not in names
+    assert client.get(f"/api/workspaces/{workspace.slug}/tickets/{managed.id}/core/").status_code == 200
 
 
 def test_projects_table_computes_progress_tabs_and_filters(session_client, workspace, create_user):

@@ -153,6 +153,19 @@ describe("schema-driven form behavior", () => {
     expect(block("labels")).toContain("schema-tag-input");
     expect(block("labels")).toContain("خیلی فوری");
   });
+  it("renders a dedicated 24-hour picker for a configured time field", () => {
+    const timeSchema: EntityFormSchema = {
+      ...schema,
+      fields: [field("meeting_time", "time")],
+      layout: { tabs: [], sections: [{ id: "a", columns: 1, bindings: [{ field: "meeting_time" }] }] },
+    };
+    const html = renderToStaticMarkup(
+      <SchemaDrivenForm schema={timeSchema} values={{ meeting_time: "09:30" }} onChange={() => {}} />
+    );
+    expect(html).toContain('data-field="meeting_time"');
+    expect(html).toContain("persian-time-picker");
+    expect(html).toContain("۰۹");
+  });
   it("compares canonical money decimals exactly and datetime instants across offsets", () => {
     const typed = {
       ...schema,

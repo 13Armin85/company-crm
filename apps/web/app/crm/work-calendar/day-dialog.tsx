@@ -6,6 +6,8 @@ import {
   ChevronLeft,
   Clock3,
   CalendarRange,
+  Pencil,
+  Trash2,
   ListFilter,
   SlidersHorizontal,
   X,
@@ -13,9 +15,11 @@ import {
 import { useState } from "react";
 import {
   useCancelPresence,
+  useCancelWorkEvent,
   useConfirmActivity,
   useCreateScheduleException,
   useCreateWorkEvent,
+  useUpdateWorkEvent,
   useDeclarePresence,
   usePendingActivities,
   useSaveScheduleVersion,
@@ -23,6 +27,7 @@ import {
   useWorkCalendar,
   useWorkCalendarPeople,
 } from "../api/work-calendar";
+import type { WorkEventView } from "../api/work-calendar";
 import { persianDate } from "../utils";
 import {
   ExceptionForm,
@@ -58,12 +63,17 @@ export function WorkCalendarDayDialog({
   const { data: pending = [] } = usePendingActivities();
   const { data: versions = [] } = useScheduleVersions(personId || undefined, Boolean(calendar?.can_edit));
   const createEvent = useCreateWorkEvent();
+  const updateEvent = useUpdateWorkEvent();
+  const cancelEvent = useCancelWorkEvent();
   const createException = useCreateScheduleException();
   const saveVersion = useSaveScheduleVersion();
   const declare = useDeclarePresence();
   const cancelPresence = useCancelPresence();
   const confirm = useConfirmActivity();
   const [section, setSection] = useState<Section>("day");
+  const [editingEvent, setEditingEvent] = useState<WorkEventView | null>(null);
+  const [deletingEvent, setDeletingEvent] = useState<WorkEventView | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
   const zone = calendar?.time_zone;
   const events =
     calendar?.events.filter(
@@ -94,7 +104,7 @@ export function WorkCalendarDayDialog({
       label: "ثبت رویداد",
       hint: "جلسه، مأموریت و رویداد",
       icon: CalendarPlus,
-      visible: Boolean(calendar?.can_schedule),
+      visible: Boolean(calendar?.can_schedule || editingEvent),
     },
     {
       id: "exception",
@@ -147,7 +157,10 @@ export function WorkCalendarDayDialog({
                     type="button"
                     className={section === tab.id ? "active" : ""}
                     aria-current={section === tab.id ? "page" : undefined}
-                    onClick={() => setSection(tab.id)}
+                    onClick={() => {
+                      if (tab.id === "event") setEditingEvent(null);
+                      setSection(tab.id);
+                    }}
                   >
                     <tab.icon size={18} aria-hidden="true" />
                     <span>
@@ -175,7 +188,13 @@ export function WorkCalendarDayDialog({
                   <div className="work-day-summary">
                     <strong>{events.length.toLocaleString("fa-IR")} رویداد در این روز</strong>
                     {calendar.can_schedule && (
-                      <button type="button" onClick={() => setSection("event")}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingEvent(null);
+                          setSection("event");
+                        }}
+                      >
                         <CalendarPlus size={16} /> ثبت رویداد
                       </button>
                     )}
@@ -197,11 +216,69 @@ export function WorkCalendarDayDialog({
                           <time dateTime={event.starts_at}>
                             <Clock3 size={14} /> {persianDate(event.starts_at, { hour: "2-digit", minute: "2-digit" })}
                           </time>
+                          {event.can_manage && !event.restricted && (
+                            <div className="work-day-event-actions">
+                              <button
+                                type="button"
+                                className="work-day-event-edit"
+                                aria-label={`ویرایش رویداد ${event.title || event.label}`}
+                                onClick={() => {
+                                  setEditingEvent(event);
+                                  setSection("event");
+                                }}
+                              >
+                                <Pencil size={15} aria-hidden="true" /> ویرایش
+                              </button>
+                              <button
+                                type="button"
+                                className="work-day-event-delete"
+                                aria-label={`حذف رویداد ${event.title || event.label}`}
+                                onClick={() => {
+                                  setDeletingEvent(event);
+                                  setDeleteReason("");
+                                }}
+                              >
+                                <Trash2 size={15} aria-hidden="true" /> حذف
+                              </button>
+                            </div>
+                          )}
                         </li>
                       ))}
                     </ol>
                   ) : (
                     <p className="work-day-state">برای این روز هنوز رویدادی ثبت نشده است.</p>
+                  )}
+                  {deletingEvent && (
+                    <div className="work-day-delete-confirm" role="group" aria-label="تأیید حذف رویداد">
+                      <strong>حذف رویداد «{deletingEvent.title || deletingEvent.label}»</strong>
+                      <p>این رویداد لغو می‌شود و سابقهٔ آن باقی می‌ماند. دلیل حذف را بنویسید.</p>
+                      <label>
+                        <span>دلیل حذف</span>
+                        <textarea
+                          value={deleteReason}
+                          maxLength={2000}
+                          onChange={(event) => setDeleteReason(event.target.value)}
+                        />
+                      </label>
+                      <div className="work-day-delete-actions">
+                        <button type="button" className="work-day-event-edit" onClick={() => setDeletingEvent(null)}>
+                          انصراف
+                        </button>
+                        <button
+                          type="button"
+                          className="work-day-event-delete is-confirm"
+                          disabled={!deleteReason.trim() || cancelEvent.isPending}
+                          onClick={() =>
+                            cancelEvent.mutate(
+                              { id: deletingEvent.id, reason: deleteReason.trim() },
+                              { onSuccess: () => setDeletingEvent(null) }
+                            )
+                          }
+                        >
+                          <Trash2 size={15} aria-hidden="true" /> حذف رویداد
+                        </button>
+                      </div>
+                    </div>
                   )}
                   {date === calendar.today && calendar.is_self && (
                     <PresenceToday
@@ -222,16 +299,27 @@ export function WorkCalendarDayDialog({
                   )}
                 </div>
               )}
-              {section === "event" && calendar.can_schedule && (
+              {section === "event" && (calendar.can_schedule || editingEvent) && (
                 <WorkEventForm
-                  key={`${date}-${calendar.user.id}`}
-                  fixedDate={date}
+                  key={editingEvent?.id || `${date}-${calendar.user.id}`}
+                  initial={editingEvent || undefined}
+                  fixedDate={editingEvent ? undefined : date}
                   people={participants}
                   defaultParticipant={calendar.user.id}
                   timeZone={zone}
-                  saving={createEvent.isPending}
-                  onCancel={() => setSection("day")}
-                  onSubmit={(payload) => createEvent.mutate(payload, { onSuccess: () => setSection("day") })}
+                  saving={createEvent.isPending || updateEvent.isPending}
+                  onCancel={() => {
+                    setEditingEvent(null);
+                    setSection("day");
+                  }}
+                  onSubmit={(payload) => {
+                    const done = () => {
+                      setEditingEvent(null);
+                      setSection("day");
+                    };
+                    if (editingEvent) updateEvent.mutate({ id: editingEvent.id, ...payload }, { onSuccess: done });
+                    else createEvent.mutate(payload, { onSuccess: done });
+                  }}
                 />
               )}
               {section === "exception" && calendar.can_edit && (

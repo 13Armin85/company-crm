@@ -101,6 +101,7 @@ export function useSchemaTransport(code: string, subtype = "", library = false, 
         ...(selected?.length ? { selected: selected.join(",") } : {}),
         ...(resolve ? { resolve: "true" } : {}),
         ...(library ? { library: "true" } : {}),
+        ...(record ? { record } : {}),
         // A self relation never offers the record being edited.
         ...(record && field.config.self_relation ? { exclude: record } : {}),
       });

@@ -177,14 +177,14 @@ export default function MyWorkPage() {
           <IssueKanbanBoard
             issues={visible}
             onStatusChange={(issue, status) => updateStatus.mutate({ issue, status })}
-            readOnly={!isAdmin}
+            readOnly={tab === "done"}
             allowTransfer
             transferMembers={members}
             transferDisabled={reassign.isPending}
             onAssigneeChange={(issue, assigneeId) => reassign.mutate({ issue, assigneeId })}
           />
         ) : (
-          <WorkTable issues={visible} code="task" readOnly={!isAdmin} allowTransfer personal />
+          <WorkTable issues={visible} code="task" readOnly={tab === "done"} allowTransfer personal />
         )}
         {!isLoading && visible.length > 0 && pager}
       </section>

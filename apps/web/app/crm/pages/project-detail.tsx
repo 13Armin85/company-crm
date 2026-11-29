@@ -1,4 +1,4 @@
-import { ErrorNotice } from "../error-state";
+import { ErrorNotice, ErrorState } from "../error-state";
 import { EngineRecordForm } from "../engine/record-form";
 import { SurfaceForm } from "../engine/surface";
 import { WorkTable } from "../engine/work-table";
@@ -100,7 +100,18 @@ export default function ProjectDetailPage() {
   }, [params]);
 
   if (projectQuery.isLoading) return <Skeleton rows={5} />;
-  if (!project) return <EmptyState title="پروژه پیدا نشد" description="پروژه حذف شده یا به آن دسترسی ندارید." />;
+  if (projectQuery.isError) {
+    const status = (projectQuery.error as { response?: { status?: number } } | null)?.response?.status;
+    if (status === 403 || status === 404)
+      return <EmptyState title="پروژه پیدا نشد" description="پروژه حذف شده یا به آن دسترسی ندارید." />;
+    return (
+      <ErrorState
+        message={errorMessage(projectQuery.error, "دریافت جزئیات پروژه انجام نشد.")}
+        onRetry={() => void projectQuery.refetch()}
+      />
+    );
+  }
+  if (!project) return <Skeleton rows={5} />;
   return (
     <div>
       <div className="project-hero">

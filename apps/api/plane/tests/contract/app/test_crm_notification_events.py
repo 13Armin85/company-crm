@@ -15,9 +15,11 @@ from plane.db.models import (
     IssueAssignee,
     IssueSubscriber,
     Notification,
+    OrganizationPermission,
     OrganizationRole,
     OrganizationUnit,
     ProjectMember,
+    RolePermission,
     TicketRoleQueueEntry,
     TicketRoutingRule,
     UserOrganizationRole,
@@ -179,6 +181,11 @@ def test_crm_event_preference_is_personal_and_checked_before_delivery(session_cl
 
 def routing_rule(workspace, user=None):
     role = OrganizationRole.objects.create(workspace=workspace, name="پشتیبانی")
+    for code in ("Routing.Queue.View", "Routing.Queue.Claim"):
+        RolePermission.objects.create(
+            role=role,
+            permission=OrganizationPermission.objects.get(workspace=workspace, code=code),
+        )
     if user:
         UserOrganizationRole.objects.create(workspace=workspace, user=user, role=role)
     unit = OrganizationUnit.objects.create(workspace=workspace, title="پشتیبانی", manager=user)

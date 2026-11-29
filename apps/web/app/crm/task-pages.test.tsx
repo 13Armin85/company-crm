@@ -106,7 +106,8 @@ describe("member task pages", () => {
     expect(html).not.toContain("historical-completed");
     expect(html).not.toContain("historical-transferred");
     expect(html).not.toContain('aria-label="انتقال به عضو دیگر"');
-    expect(html).not.toContain('aria-label="تغییر وضعیت');
+    expect(html).toContain('aria-label="تغییر وضعیت');
+    expect(html).toContain('aria-label="عملیات کار"');
     expect(html).not.toContain("افزودن کار");
     expect(html).toContain("تسک / کار جدید");
     expect(html).not.toContain("انتقال به شخص دیگر");

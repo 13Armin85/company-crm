@@ -18,6 +18,8 @@ describe("Persian dashboard chart labels", () => {
     expect(tableValueLabel("title", "عنوان", "یادداشت")).toBe("یادداشت");
     expect(tableValueLabel("owner", "مسئول", "3ba024f9-a535-4103-88bc-0ec22e939ee2")).toBe("نامشخص");
     expect(tableValueLabel("priority", "اولویت", "high")).toBe("زیاد");
+    expect(tableValueLabel("ticketid", "شماره تیکت", "TK-2048")).toBe("TK-۲۰۴۸");
+    expect(tableValueLabel("reference", "شناسه مرجع", "AB-123")).toBe("AB-۱۲۳");
     expect(tableRecordLabel("3ba024f9-a535-4103-88bc-0ec22e939ee2")).toBe("مشاهده رکورد");
   });
   it("uses the configured choice title and Persian digits", () => {

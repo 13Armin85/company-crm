@@ -21,6 +21,7 @@ from rest_framework.exceptions import APIException, ValidationError
 
 from plane.db.models import (
     EntityRecord,
+    EntityType,
     LookupValue,
     OrganizationRole,
     OrganizationUnitDelegate,
@@ -38,7 +39,13 @@ from plane.db.models import (
 from .access_control import delegation_context, has_permission, management_relation, manager_chains
 from .entity_rules import compute, condition, condition_fields, empty, validate_condition
 from .entity_schema import schema_fields
-from .work_calendar import add_working_time, calendar_zone, working_minutes_between
+from .work_calendar import (
+    add_available_time,
+    add_working_time,
+    available_minutes_between,
+    calendar_zone,
+    working_minutes_between,
+)
 from .work_calendar_actions import fa_date
 
 STEP_TYPES = {"start": "شروع", "normal": "عادی", "approval": "تأیید", "end": "پایان"}
@@ -132,6 +139,97 @@ def company_calendar_user():
 
 RECORD_SOURCE_MODULES = ("plane.app.services.leave_requests",)
 _record_sources = {}
+
+
+def version_settings(version):
+    """Published settings are part of the pinned route, including an empty snapshot."""
+    return version.settings_snapshot if isinstance(version.settings_snapshot, dict) else version.definition.settings
+
+
+def support_matrix(workspace):
+    """Show every configured record type and the native operations outside this engine."""
+    rows = []
+    for entity in EntityType.objects.filter(workspace=workspace, is_active=True).select_related("parent").order_by("title"):
+        root = entity.parent or entity
+        if root.adapter in {"user", "unit", "project"}:
+            support = "unsupported"
+            reason = "این داده، درخواست مرحله‌ای نیست و انتقال وضعیت برای آن تعریف نشده است."
+            actions = []
+        elif root.adapter == "leave_request":
+            support = "dedicated"
+            reason = "ارسال و امضا در مسیر مرخصی انجام می‌شود؛ تصمیم‌ها از موتور گردش‌کار استفاده می‌کنند."
+            actions = ["ارسال", "تأیید", "رد", "بازگشت", "لغو"]
+        elif root.view_settings.get("internal_correspondence") is True:
+            support = "dedicated"
+            reason = "ارسال و تأیید با امضای ثبت‌شده انجام می‌شود؛ مسیر و وضعیت باید برای این نوع درخواست منتشر شوند."
+            actions = ["امضا و ارسال", "امضا و تأیید", "رد", "بازگشت", "لغو"]
+        elif root.adapter == "ticket":
+            support = "dedicated"
+            reason = "ایجاد و تماس در همان تیکت انجام می‌شود؛ مرحله‌ها در طراح گردش‌کار تنظیم می‌شوند."
+            actions = ["شروع", "ارجاع", "تأیید", "رد", "بازگشت", "بستن"]
+        else:
+            support = "general"
+            reason = "برای انتشار، فیلد وضعیت و مسیر معتبر باید تعریف شود."
+            actions = ["شروع", "تأیید", "رد", "بازگشت", "ارجاع", "لغو"]
+        rows.append({
+            "code": entity.code,
+            "title": f"{root.title} / {entity.title}" if entity.parent_id else entity.title,
+            "support": support,
+            "start_event": (
+                "امضا و ارسال"
+                if root.view_settings.get("internal_correspondence") is True
+                else "ثبت و امضا"
+                if root.adapter == "leave_request"
+                else "ثبت رکورد"
+                if support != "unsupported"
+                else "—"
+            ),
+            "actions": actions,
+            "reason": reason,
+        })
+    rows.extend([
+        {
+            "code": "portal_request",
+            "title": "درخواست درگاه مشتری",
+            "support": "dedicated",
+            "start_event": "ثبت درخواست مشتری",
+            "actions": ["ثبت", "پاسخ", "تغییر وضعیت", "بستن"],
+            "reason": "درخواست روی تیکت ذخیره می‌شود؛ وضعیت قابل نمایش برای مشتری جداگانه کنترل می‌شود.",
+        },
+        {
+            "code": "calendar_event",
+            "title": "رویداد تقویم",
+            "support": "unsupported",
+            "start_event": "—",
+            "actions": [],
+            "reason": "رویداد، برنامهٔ زمانی است و هنوز مسیر تأیید مرحله‌ای ندارد.",
+        },
+        {
+            "code": "support_activity",
+            "title": "فعالیت پشتیبانی",
+            "support": "unsupported",
+            "start_event": "—",
+            "actions": [],
+            "reason": "ثبت بازهٔ زمانی و تأیید آن در جریان فعالیت انجام می‌شود.",
+        },
+        {
+            "code": "daily_report",
+            "title": "گزارش روزانه",
+            "support": "unsupported",
+            "start_event": "—",
+            "actions": [],
+            "reason": "گزارش روزانه گردش‌کار مرحله‌ای قابل تنظیم ندارد.",
+        },
+        {
+            "code": "internal_correspondence",
+            "title": "مکاتبات داخلی",
+            "support": "dedicated",
+            "start_event": "امضا و ارسال درخواست",
+            "actions": ["امضا و ارسال", "امضا و تأیید", "رد", "بازگشت", "لغو"],
+            "reason": "برای هر نوع مکاتبه باید فرم و مسیر تأیید جداگانه منتشر شود و تصویر امضای مجاز ثبت شده باشد.",
+        },
+    ])
+    return rows
 
 
 def register_record_source(adapter, source):
@@ -646,10 +744,23 @@ def resolve_assignee(step, *, workspace, subject, values, now=None):
 
 
 def target_for(assignee, start, minutes, workspace):
-    """Deadline in working time of the assignee (company calendar for groups)."""
+    """Deadline in the assignee's free working time (company calendar for groups)."""
     if not minutes:
         return None
-    return add_working_time(assignee or company_calendar_user(), start, minutes, workspace)
+    return add_deadline_time(assignee, start, minutes, workspace)
+
+
+def add_deadline_time(assignee, start, minutes, workspace):
+    """Use the same availability policy for starts, resumes and extensions."""
+    if assignee is not None:
+        return add_available_time(assignee, start, minutes, workspace)
+    return add_working_time(company_calendar_user(), start, minutes, workspace)
+
+
+def deadline_minutes_between(assignee, start, end, workspace):
+    if assignee is not None:
+        return available_minutes_between(assignee, start, end, workspace)
+    return working_minutes_between(company_calendar_user(), start, end, workspace)
 
 
 def calendar_user(step_run):
@@ -673,7 +784,7 @@ def remaining_minutes(step_run, workspace, now=None):
     moment = step_run.paused_at or now or timezone.now()
     if moment >= step_run.target_at:
         return 0
-    return working_minutes_between(calendar_user(step_run), moment, step_run.target_at, workspace)
+    return deadline_minutes_between(step_run.assignee, moment, step_run.target_at, workspace)
 
 
 def reminder_threshold(step, step_run):
@@ -870,7 +981,7 @@ def step_field_lock(entity, record_id, submitted, old):
     if instance is None or instance.status != WorkflowInstance.Status.RUNNING:
         return {}
     step = current_step(instance)
-    status_code = status_field(entity, instance.definition.settings)
+    status_code = status_field(entity, version_settings(instance.version))
     errors = {}
     for code, value in submitted.items():
         if value == old.get(code):
@@ -886,14 +997,18 @@ def published_version(definition):
     return definition.versions.filter(status=WorkflowVersion.Status.PUBLISHED).first()
 
 
-def definition_for(entity, subtype=None, kind=None):
-    """Active definition with a published version; subtype-specific wins over entity-wide."""
+def definition_for(entity, subtype=None, kind=None, *, project_id=None):
+    """Choose a published project route first, then the workspace fallback."""
     kinds = [kind] if kind else [WorkflowDefinition.Kind.FAST_PATH, WorkflowDefinition.Kind.STANDARD]
-    for scope in ([subtype] if subtype else []) + [None]:
-        for wanted in kinds:
-            row = WorkflowDefinition.objects.filter(entity=entity, subtype=scope, kind=wanted, is_active=True).first()
-            if row and published_version(row):
-                return row
+    projects = [project_id, None] if project_id else [None]
+    for project in projects:
+        for scope in ([subtype] if subtype else []) + [None]:
+            for wanted in kinds:
+                row = WorkflowDefinition.objects.filter(
+                    entity=entity, subtype=scope, project_id=project, kind=wanted, is_active=True
+                ).first()
+                if row and published_version(row):
+                    return row
     return None
 
 
@@ -976,6 +1091,7 @@ def serialize_version(version, workspace=None):
         "number": version.number,
         "status": version.status,
         "graph": version.graph,
+        "settings_snapshot": version.settings_snapshot,
         "change_note": version.change_note,
         "published_at": iso(version.published_at, workspace),
         "published_by": _person(version.published_by),
@@ -988,6 +1104,7 @@ def serialize_definition(definition, *, with_versions=True):
         "id": str(definition.id),
         "entity": definition.entity.code,
         "subtype": definition.subtype.code if definition.subtype else None,
+        "project": str(definition.project_id) if definition.project_id else None,
         "title": definition.title,
         "kind": definition.kind,
         "is_active": definition.is_active,
@@ -1065,17 +1182,24 @@ def timeline(instance):
     ]
 
 
+FAST_PATH_TICKET_TITLES = {"با پشتیبانی حل شد", "تماس تلفنی"}
+
+
+def is_fast_path_ticket_type(subtype=None, native=None):
+    return bool(
+        (subtype and (subtype.code in {"support-solved", "phone-call"} or subtype.title in FAST_PATH_TICKET_TITLES))
+        or (native and native.type_id and native.type.name in FAST_PATH_TICKET_TITLES)
+    )
+
+
 def requires_support_activity(instance, row=None, native=None):
-    """The named support-resolved type needs a confirmed interval before closure."""
+    """Support-resolved and telephone tickets need a confirmed interval before closure."""
     if instance.definition.kind != WorkflowDefinition.Kind.FAST_PATH:
         return False
     if row is None and native is None:
         row, native = record_parts(instance.entity, instance.record_id)
     subtype = row.subtype if row else None
-    return bool(
-        (subtype and (subtype.code == "support-solved" or subtype.title == "با پشتیبانی حل شد"))
-        or (native and native.type_id and native.type.name == "با پشتیبانی حل شد")
-    )
+    return is_fast_path_ticket_type(subtype, native)
 
 
 def instance_payload(instance, actor, request=None, now=None):
@@ -1123,7 +1247,10 @@ def instance_payload(instance, actor, request=None, now=None):
             fast
             and run
             and role
-            and definition_for(instance.entity, _subtype(instance), WorkflowDefinition.Kind.STANDARD)
+            and definition_for(
+                instance.entity, _subtype(instance), WorkflowDefinition.Kind.STANDARD,
+                project_id=getattr(native, "project_id", None),
+            )
         ),
         "can_migrate": has_permission(actor, workspace, "Workflow.Migrate", request=request)
         and instance.status in {WorkflowInstance.Status.RUNNING, WorkflowInstance.Status.ERROR},
@@ -1183,6 +1310,18 @@ def can_cancel(actor, instance):
     """Whether ``actor`` may cancel this active instance; only records whose source allows it."""
     if instance.status not in {WorkflowInstance.Status.RUNNING, WorkflowInstance.Status.ERROR}:
         return False
+    if instance.entity.view_settings.get("internal_correspondence") is True:
+        settings = version_settings(instance.version)
+        allowed_steps = settings.get("withdraw_steps", [])
+        if instance.current_step not in allowed_steps:
+            return False
+        if instance.decisions.filter(kind="approve").exists():
+            return False
+        code = settings.get("cancel_status") or "cancelled"
+        return (
+            actor.id == instance.created_by_id
+            and code in {item["code"] for item in status_options(instance.entity, settings)}
+        )
     source = record_source(instance.entity)
     if source is None:
         return False

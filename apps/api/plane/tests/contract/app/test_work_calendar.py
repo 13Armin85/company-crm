@@ -10,11 +10,14 @@ from rest_framework.test import APIClient
 
 from plane.app.services.permission_registry import sync_permission_catalog
 from plane.app.services.work_calendar import (
+    add_available_time,
     add_working_time,
     availability,
+    available_minutes_between,
     schedule_for,
     working_minutes_between,
 )
+from plane.app.services.workflow_engine import target_for
 from plane.db.models import (
     ActivityConfirmation,
     EntityEvent,
@@ -28,6 +31,8 @@ from plane.db.models import (
     User,
     UserAbsence,
     UserOrganizationRole,
+    WorkEvent,
+    WorkEventParticipant,
     WorkSchedule,
     Workspace,
     WorkspaceMember,
@@ -115,6 +120,29 @@ def post_version(actor, target, effective_from, days=None, reason="تنظیم ب
     workspace = workspace or Workspace.objects.get(slug="test-workspace")
     body = {"user": str(target.id), "effective_from": effective_from, "reason": reason, "days": days or week(), **extra}
     return client_for(actor).post(url(workspace, "schedules/"), body, format="json")
+
+
+def test_deadline_excludes_only_the_assignees_active_events(org):
+    workspace, employee, colleague = org["workspace"], org["employee"], org["colleague"]
+    start = tehran(2027, 1, 4, 8)
+    event = WorkEvent.objects.create(
+        workspace=workspace,
+        kind=WorkEvent.Kind.MEETING,
+        title="جلسه",
+        starts_at=tehran(2027, 1, 4, 10),
+        ends_at=tehran(2027, 1, 4, 11),
+    )
+    WorkEventParticipant.objects.create(event=event, user=employee)
+
+    expected = tehran(2027, 1, 4, 11)
+    assert add_available_time(employee, start, 120, workspace) == expected
+    assert target_for(employee, start, 120, workspace) == expected
+    assert available_minutes_between(employee, start, expected, workspace) == 120
+    assert add_available_time(colleague, start, 120, workspace) == tehran(2027, 1, 4, 10)
+
+    event.status = WorkEvent.Status.CANCELLED
+    event.save(update_fields=["status"])
+    assert add_available_time(employee, start, 120, workspace) == tehran(2027, 1, 4, 10)
 
 
 # ------------------------------------------------------------------ precedence and versions

@@ -302,7 +302,13 @@ class EnginePageEndpoint(EngineAPIView):
             context={"workspace": workspace},
         )
         serializer.is_valid(raise_exception=True)
-        entity = serializer.save(workspace=workspace, view_settings={"navigation_category": category})
+        entity = serializer.save(
+            workspace=workspace,
+            view_settings={
+                "navigation_category": category,
+                **({"internal_correspondence": True} if category == "correspondence" else {}),
+            },
+        )
         layout = {
             "tabs": [],
             "sections": [{"id": "main", "title": "اطلاعات اصلی", "columns": 2, "bindings": [{"field": "title"}]}],
@@ -502,17 +508,28 @@ class EngineFormEndpoint(EngineAPIView):
             conflict("فرم تغییر کرده است؛ نسخه جدید را بررسی کنید و دوباره انتشار دهید.")
         source_version = request.data.get("rollback_version")
         snapshot = get_object_or_404(form.versions, number=source_version).schema if source_version else form.draft
-        validate_layout(entity, snapshot)
+        layout_snapshot = deepcopy(snapshot)
+        layout_snapshot.pop("_field_snapshot", None)
+        validate_layout(entity, layout_snapshot)
+        version_schema = deepcopy(layout_snapshot)
+        if entity.view_settings.get("internal_correspondence") is True:
+            codes = {item["field"] for item in bindings(layout_snapshot)}
+            version_schema["_field_snapshot"] = {
+                field.code: field_dict(field)
+                for field in FieldDefinition.objects.filter(workspace=entity.workspace, code__in=codes).select_related(
+                    "lookup", "relation_entity"
+                )
+            }
         number = (form.versions.order_by("-number").values_list("number", flat=True).first() or 0) + 1
         version = FormVersion.objects.create(
             layout=form,
             number=number,
-            schema=deepcopy(snapshot),
+            schema=version_schema,
             change_note=str(request.data.get("change_note", ""))[:2000],
             created_by_id=request.user.id,
         )
         before = form.published.schema if form.published_id else None
-        form.published, form.draft, form.revision = version, deepcopy(snapshot), form.revision + 1
+        form.published, form.draft, form.revision = version, layout_snapshot, form.revision + 1
         form.save()
         emit(
             entity.parent or entity,
@@ -540,11 +557,14 @@ class EngineSchemaEndpoint(EngineAPIView):
             row, native = get_record(entity, request.user, request.query_params["record"], request)
             subtype = row.subtype if row else None
             values = all_values(entity, row, native)
-        schema = present_schema(entity, request.user, subtype, values)
+        schema = present_schema(
+            entity, request.user, subtype, values,
+            version=row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None,
+        )
         if row is not None or native is not None:
             from plane.app.services.entity_records import record_edit_actions, field_edit_action
 
-            actions = record_edit_actions(entity, request.user, native, request)
+            actions = record_edit_actions(entity, request.user, native, request, row.id if row else None)
             for field in schema["fields"]:
                 if field["config"].get("secret"):
                     field["config"]["required"] = False
@@ -657,7 +677,14 @@ class EngineOptionsEndpoint(EngineAPIView):
         entity = self.entity(slug, code)
         require_action(entity, request.user, "view", request)
         subtype = EntityType.objects.filter(parent=entity, code=request.query_params.get("subtype")).first()
-        _, fields = schema_fields(entity, subtype)
+        record = None
+        if request.query_params.get("record"):
+            record, _ = get_record(entity, request.user, request.query_params["record"], request)
+            subtype = record.subtype if record else subtype
+        _, fields = schema_fields(
+            entity, subtype,
+            version=record.form_version if record and entity.view_settings.get("internal_correspondence") is True else None,
+        )
         field = fields.get(field_code)
         if request.query_params.get("library") == "true":
             self.require(request, entity.workspace, "Field.View")

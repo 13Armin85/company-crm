@@ -515,6 +515,7 @@ function CreateWorkflowForm({
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState("standard");
   const [subtype, setSubtype] = useState("");
+  const [project, setProject] = useState("");
   const subtypes = meta.entities.find((row) => row.code === entity)?.subtypes || [];
   const [managerClose, setManagerClose] = useState(false);
   return (
@@ -529,6 +530,7 @@ function CreateWorkflowForm({
           title: title.trim(),
           kind,
           ...(subtype ? { subtype } : {}),
+          ...(project && entity === "ticket" ? { project } : {}),
           settings: kind === "fast_path" ? { require_manager_close: managerClose } : {},
         });
         onCreated(created.id);
@@ -564,6 +566,18 @@ function CreateWorkflowForm({
             options={[{ id: "", title: "همهٔ انواع" }, ...subtypes.map((row) => ({ id: row.code, title: row.title }))]}
           />
         )}
+        {entity === "ticket" && (
+          <SearchableSelect
+            showLabel
+            label="پروژهٔ این مسیر"
+            value={project}
+            onChange={setProject}
+            options={[
+              { id: "", title: "همهٔ پروژه‌ها (مسیر پیش‌فرض)" },
+              ...(meta.projects ?? []).map((row) => ({ id: row.id, title: row.name })),
+            ]}
+          />
+        )}
       </div>
       {kind === "fast_path" && (
         <label className="workflow-check">
@@ -596,6 +610,14 @@ export function DefinitionSettings({
   const [total, setTotal] = useState(splitMinutes(definition.settings.instance_target_minutes));
   const [subjectField, setSubjectField] = useState(definition.settings.subject_field || "");
   const [managerClose, setManagerClose] = useState(Boolean(definition.settings.require_manager_close));
+  const [withdrawSteps, setWithdrawSteps] = useState<string[]>(definition.settings.withdraw_steps || []);
+  const [cancelStatus, setCancelStatus] = useState(definition.settings.cancel_status || "cancelled");
+  const isCorrespondence = Boolean(
+    meta.entities?.find((row) => row.code === definition.entity)?.internal_correspondence
+  );
+  const designedSteps =
+    (definition.versions.find((version) => version.status === "published") || definition.versions[0])?.graph.steps ||
+    [];
   const userFields = (meta.fields || []).filter((field) => field.kind === "user");
   const minutes = joinMinutes(total.hours, total.minutes);
   return (
@@ -610,6 +632,7 @@ export function DefinitionSettings({
             instance_target_minutes: minutes || null,
             subject_field: subjectField || null,
             ...(definition.kind === "fast_path" ? { require_manager_close: managerClose } : {}),
+            ...(isCorrespondence ? { withdraw_steps: withdrawSteps, cancel_status: cancelStatus } : {}),
           },
         });
       }}
@@ -661,6 +684,39 @@ export function DefinitionSettings({
             <input type="checkbox" checked={managerClose} onChange={(event) => setManagerClose(event.target.checked)} />
             بستن تیکت با تأیید مدیر مستقیم
           </label>
+        )}
+        {isCorrespondence && (
+          <div className="workflow-settings-withdraw">
+            <h3>پس‌گرفتن درخواست مکاتبه</h3>
+            <p className="workflow-muted">
+              درخواست‌دهنده تا پیش از نخستین تأیید، فقط در مرحله‌های انتخاب‌شده می‌تواند درخواست را پس بگیرد.
+            </p>
+            <SearchableSelect
+              showLabel
+              label="وضعیت درخواست پس از پس‌گرفتن"
+              value={cancelStatus}
+              onChange={setCancelStatus}
+              options={(meta.statuses || []).map((row) => ({ id: row.code, title: row.title }))}
+            />
+            {designedSteps
+              .filter((step) => step.type !== "end")
+              .map((step) => (
+                <label className="workflow-check" key={step.code}>
+                  <input
+                    type="checkbox"
+                    checked={withdrawSteps.includes(step.code)}
+                    onChange={(event) =>
+                      setWithdrawSteps(
+                        event.target.checked
+                          ? [...withdrawSteps, step.code]
+                          : withdrawSteps.filter((code) => code !== step.code)
+                      )
+                    }
+                  />
+                  {step.title}
+                </label>
+              ))}
+          </div>
         )}
         {!readOnly && (
           <Button type="submit" variant="secondary" disabled={pending}>
@@ -761,6 +817,11 @@ function DefinitionEditor({
           <span className="workflow-definition-meta">
             <span className={`workflow-version-chip is-${version.status}`}>{statusLabel}</span>
             <span>{definition.kind === "fast_path" ? "مسیر کوتاه" : "مسیر عادی"}</span>
+            <span>
+              {definition.project
+                ? `پروژه: ${meta.projects?.find((row) => row.id === definition.project)?.name || "پروژهٔ انتخاب‌شده"}`
+                : "مسیر پیش‌فرض همهٔ پروژه‌ها"}
+            </span>
             <span className={`workflow-version-chip is-${definition.is_active ? "published" : "retired"}`}>
               {definition.is_active ? "فعال" : "غیرفعال"}
             </span>

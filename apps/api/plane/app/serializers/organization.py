@@ -65,7 +65,7 @@ class OrganizationUnitSerializer(serializers.ModelSerializer):
         allow_null=True,
         required=False,
     )
-    manager_name = serializers.CharField(source="manager.display_name", read_only=True)
+    manager_name = serializers.SerializerMethodField()
     member_ids = serializers.SerializerMethodField()
 
     class Meta:
@@ -85,6 +85,11 @@ class OrganizationUnitSerializer(serializers.ModelSerializer):
 
     def get_member_ids(self, obj):
         return [row.user_id for row in obj.memberships.all() if row.is_active and row.deleted_at is None]
+
+    def get_manager_name(self, obj):
+        if not obj.manager_id:
+            return None
+        return obj.manager.display_name or obj.manager.username or obj.manager.email
 
 
 class TicketRoutingRuleSerializer(serializers.ModelSerializer):

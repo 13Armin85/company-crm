@@ -5,11 +5,11 @@ import type { ActivityItem, Cycle, Issue, Project, ProjectState } from "../types
 import { api, toastError, toastSuccess, unwrap, useSlug } from "./client";
 import { mapProject, mapState } from "./mappers";
 
-export const useProjects = (providedSlug?: string) => {
+export const useProjects = (providedSlug?: string, enabled = true) => {
   const slug = useSlug(providedSlug);
   return useQuery({
     queryKey: ["projects", slug],
-    enabled: Boolean(slug),
+    enabled: Boolean(slug) && enabled,
     refetchInterval: 15_000,
     queryFn: async (): Promise<Project[]> =>
       unwrap<Record<string, unknown>[]>((await api.get(`/api/workspaces/${slug}/projects/details/`)).data).map(
@@ -62,17 +62,19 @@ export const useActivities = (projectId: string, issues: Issue[], providedSlug?:
     queryKey: ["activities", slug, projectId, issues.map((i) => i.id).join(",")],
     enabled: Boolean(slug && issues.length),
     queryFn: async (): Promise<ActivityItem[]> => {
-      const rows = (
-        await Promise.all(
-          issues
-            .slice(0, 8)
-            .map((issue) =>
-              api
-                .get(`/api/workspaces/${slug}/projects/${projectId}/issues/${issue.id}/history/`)
-                .then(({ data }) => unwrap<Record<string, unknown>[]>(data))
-            )
-        )
-      ).flat();
+      const responses = await Promise.allSettled(
+        issues
+          .slice(0, 8)
+          .map((issue) =>
+            api
+              .get(`/api/workspaces/${slug}/projects/${projectId}/issues/${issue.id}/history/`)
+              .then(({ data }) => unwrap<Record<string, unknown>[]>(data))
+          )
+      );
+      const rows = responses.flatMap((response) => (response.status === "fulfilled" ? response.value : []));
+      if (responses.length && responses.every((response) => response.status === "rejected")) {
+        throw responses[0].reason;
+      }
       return rows.map((item) => ({
         id: String(item.id),
         message: String(item.verb ?? item.field ?? "به‌روزرسانی کار"),

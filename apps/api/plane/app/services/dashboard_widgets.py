@@ -8,7 +8,7 @@ from django.db.models import Avg, Case, Count, F, IntegerField, Q, Sum, Value, W
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.html import strip_tags
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from plane.db.models import EntityEvent, EntityType, Issue, IssueAssignee, User, UserAbsence, OrganizationUnitMember, OrganizationUnitDelegate
 from .dashboard_layout import WIDGETS
@@ -99,6 +99,30 @@ def _table_display_values(payload, query, request, workspace):
         for key, value in row["values"].items():
             if isinstance(value, str) and ("<" in value or "&" in value):
                 display[key] = _display_text(value) or "—"
+    if payload["results"]:
+        from .entity_view_export import value_labels
+
+        for column in query.spec["columns"]:
+            path = column["field"]
+            if path in {"project", "ticket_assignees", "status", "task_status", "ticket_state", "state_id"}:
+                continue
+            field = query.describe(path)
+            if field["kind"] not in {"user", "unit", "role", "relation", "select", "multi_select"}:
+                continue
+            samples = [{"values": {path: row["values"].get(path)}} for row in payload["results"]]
+            try:
+                labels = value_labels(query, samples).get(path, {})
+            except (PermissionDenied, ValidationError):
+                continue
+            for row in payload["results"]:
+                raw = row["values"].get(path)
+                values = raw if isinstance(raw, list) else [raw]
+                title = "، ".join(
+                    labels.get(str(value), {}).get("title", "")
+                    for value in values if value is not None
+                )
+                if title:
+                    row["display_values"][path] = title
     status_paths = [
         column["field"] for column in query.spec["columns"]
         if column["field"] in {"status", "task_status", "ticket_state", "state_id"}

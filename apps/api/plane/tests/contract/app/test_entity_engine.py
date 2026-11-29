@@ -308,7 +308,7 @@ def test_configuration_only_crud_defaults_events_and_partial_update(engine):
     )
 
 
-def test_used_default_field_allows_new_initial_value_but_keeps_rules_locked(engine):
+def test_used_field_allows_editing_rules_without_changing_existing_values(engine):
     workspace, _, client = engine
     entity, _ = make_entity(
         engine, [{"code": "amount", "title": "مبلغ", "kind": "integer", "config": {"min": 0, "default": 3}}]
@@ -324,7 +324,9 @@ def test_used_default_field_allows_new_initial_value_but_keeps_rules_locked(engi
     assert create_record(engine, entity, {"title": "دوم"})["values"]["amount"] == 7
 
     response = client.patch(url, {"config": {"min": -10, "default": 7}}, format="json")
-    assert response.status_code == 400, response.data
+    assert response.status_code == 200, response.data
+    assert first["values"]["amount"] == 3
+    assert FieldDefinition.objects.get(pk=field.pk).config["min"] == -10
 
 
 def test_conditional_required_visibility_and_validation_cannot_be_bypassed(engine):
@@ -497,6 +499,19 @@ def test_binding_role_acl_enforced_on_schema_read_and_write(engine):
     history = client.get(endpoint(workspace, f"entities/sample/records/{created['id']}/events/"))
     assert all(event["field"] != "secret" for event in history.data["results"])
     assert all("secret" not in (event["after"] or {}) for event in history.data["results"] if not event["field"])
+
+
+def test_relation_field_respects_view_and_edit_roles(engine):
+    from plane.app.services.entity_schema import can_field
+
+    restricted = {
+        "kind": "relation",
+        "binding": {"view_roles": ["support"], "edit_roles": ["manager"]},
+    }
+    assert not can_field(restricted, set())
+    assert can_field(restricted, {"support"})
+    assert not can_field(restricted, {"support"}, edit=True)
+    assert can_field(restricted, {"support", "manager"}, edit=True)
 
 
 def test_draft_publish_rollback_and_concurrent_edit(engine):

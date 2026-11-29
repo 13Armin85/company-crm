@@ -12,6 +12,7 @@ Invariants:
 """
 
 from datetime import datetime
+from copy import deepcopy
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
@@ -36,7 +37,7 @@ from .access_control import has_permission
 from .crm_notifications import notify_members
 from .entity_records import apply_workflow_status, emit, emit_definition, save_record
 from .entity_rules import condition
-from .work_calendar import add_working_time, calendar_zone, working_minutes_between
+from .work_calendar import calendar_zone
 
 MAX_STEPS = 60
 MAX_TRANSITIONS = 200
@@ -218,7 +219,7 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
                 instance.record_id,
                 step["status_code"],
                 {
-                    "definition_settings": instance.definition.settings,
+                    "definition_settings": engine.version_settings(instance.version),
                     "workflow_instance": str(instance.id),
                     "workflow_version": instance.version.number,
                     "workflow_step": step_code,
@@ -330,6 +331,19 @@ def _clean_settings(raw):
     for key in ("status_field", "subject_field"):
         if isinstance(raw.get(key), str) and raw[key]:
             result[key] = raw[key][:80]
+    if "cancel_status" in raw:
+        code = raw["cancel_status"]
+        if code not in (None, "") and (not isinstance(code, str) or len(code) > 80):
+            raise ValidationError({"cancel_status": "وضعیت پس‌گرفتن معتبر نیست."})
+        if code:
+            result["cancel_status"] = code
+    if "withdraw_steps" in raw:
+        steps = raw["withdraw_steps"]
+        if not isinstance(steps, list) or len(steps) > MAX_STEPS or any(
+            not isinstance(code, str) or not code or len(code) > 80 for code in steps
+        ):
+            raise ValidationError({"withdraw_steps": "مرحله‌های مجاز پس‌گرفتن معتبر نیستند."})
+        result["withdraw_steps"] = list(dict.fromkeys(steps))
     return result
 
 
@@ -378,12 +392,25 @@ def create_definition(workspace, actor, data):
     title = (data.get("title") or "").strip()
     if not title:
         raise ValidationError({"title": "عنوان گردش‌کار را وارد کنید."})
-    if WorkflowDefinition.objects.filter(entity=entity, subtype=subtype, kind=kind).exists():
+    project = None
+    if data.get("project"):
+        if entity.adapter != "ticket":
+            raise ValidationError({"project": "گردش‌کار پروژه‌ای فقط برای تیکت تعریف می‌شود."})
+        from plane.db.models import Project
+
+        try:
+            project = Project.objects.filter(workspace=workspace, id=data["project"]).first()
+        except (ValueError, TypeError, DjangoValidationError):
+            project = None
+        if project is None:
+            raise ValidationError({"project": "پروژهٔ انتخاب‌شده در این فضای کاری وجود ندارد."})
+    if WorkflowDefinition.objects.filter(entity=entity, subtype=subtype, project=project, kind=kind).exists():
         raise ValidationError({"kind": "برای این نوع رکورد قبلاً گردش‌کاری از همین نوع تعریف شده است."})
     definition = WorkflowDefinition.objects.create(
         workspace=workspace,
         entity=entity,
         subtype=subtype,
+        project=project,
         title=title[:255],
         kind=kind,
         settings=_clean_settings(data.get("settings")),
@@ -422,7 +449,7 @@ def update_definition(workspace, actor, definition_id, data):
         raw = data["settings"] if isinstance(data["settings"], dict) else {}
         merged = {**definition.settings, **_clean_settings(raw)}
         # An explicit empty value clears an optional setting (e.g. "no overall deadline").
-        for key in ("instance_target_minutes", "status_field", "subject_field"):
+        for key in ("instance_target_minutes", "status_field", "subject_field", "cancel_status"):
             if key in raw and raw[key] in (None, "", 0):
                 merged.pop(key, None)
         definition.settings = merged
@@ -495,6 +522,7 @@ def publish(workspace, actor, version_id, data):
         previous.status = WorkflowVersion.Status.RETIRED
         previous.save()
     version.status = WorkflowVersion.Status.PUBLISHED
+    version.settings_snapshot = deepcopy(version.definition.settings)
     version.published_at = now
     version.published_by = actor
     if isinstance(data.get("change_note"), str) and data["change_note"].strip():
@@ -523,10 +551,11 @@ def auto_start(entity, subtype, record_id, actor, request=None):
     if entity.adapter == "ticket" and subtype:
         kind = (
             WorkflowDefinition.Kind.FAST_PATH
-            if subtype.code == "support-solved" or subtype.title == "با پشتیبانی حل شد"
+            if engine.is_fast_path_ticket_type(subtype)
             else WorkflowDefinition.Kind.STANDARD
         )
-    definition = engine.definition_for(entity, subtype, kind)
+    _, native = engine.record_parts(entity, record_id)
+    definition = engine.definition_for(entity, subtype, kind, project_id=getattr(native, "project_id", None))
     if definition is None:
         return None
     try:
@@ -545,7 +574,7 @@ def auto_start(entity, subtype, record_id, actor, request=None):
             definition=definition,
             version=version,
             current_step=engine.start_step(version.graph)["code"],
-            subject=engine.record_subject(entity, row, native, definition.settings),
+            subject=engine.record_subject(entity, row, native, engine.version_settings(version)),
             status=WorkflowInstance.Status.ERROR,
             error_message=message,
         )
@@ -554,16 +583,17 @@ def auto_start(entity, subtype, record_id, actor, request=None):
         return instance
 
 
-def _start(entity, record_id, actor, definition, now=None):
+def _start(entity, record_id, actor, definition, now=None, *, version=None):
     now = now or timezone.now()
-    version = engine.published_version(definition)
+    version = version or engine.published_version(definition)
+    settings = engine.version_settings(version)
     row, native = engine.record_parts(entity, record_id)
     if row is None and native is None:
         raise NotFound("رکورد پیدا نشد.")
     values = engine.record_values(entity, row, native)
-    subject = engine.record_subject(entity, row, native, definition.settings, values)
+    subject = engine.record_subject(entity, row, native, settings, values)
     start = engine.start_step(version.graph)
-    minutes = definition.settings.get("instance_target_minutes")
+    minutes = settings.get("instance_target_minutes")
     instance = WorkflowInstance.objects.create(
         workspace=entity.workspace,
         entity=entity,
@@ -583,8 +613,10 @@ def _start(entity, record_id, actor, definition, now=None):
 
 
 @transaction.atomic
-def start(workspace, actor, entity_code, record_id, data, request=None):
+def start(workspace, actor, entity_code, record_id, data, request=None, *, via_correspondence=False):
     entity = _entity(workspace, entity_code)
+    if entity.view_settings.get("internal_correspondence") is True and not via_correspondence:
+        raise ValidationError("این درخواست باید از صفحهٔ مکاتبات داخلی امضا و ارسال شود.")
     row, native = engine.record_parts(entity, record_id)
     if row is None and native is None:
         raise NotFound("رکورد پیدا نشد.")
@@ -598,10 +630,10 @@ def start(workspace, actor, entity_code, record_id, data, request=None):
     if kind is None and entity.adapter == "ticket" and subtype:
         kind = (
             WorkflowDefinition.Kind.FAST_PATH
-            if subtype.code == "support-solved" or subtype.title == "با پشتیبانی حل شد"
+            if engine.is_fast_path_ticket_type(subtype)
             else WorkflowDefinition.Kind.STANDARD
         )
-    definition = engine.definition_for(entity, subtype, kind)
+    definition = engine.definition_for(entity, subtype, kind, project_id=getattr(native, "project_id", None))
     if definition is None:
         raise ValidationError("برای این نوع رکورد گردش‌کار منتشرشده و فعالی وجود ندارد.")
     return _start(entity, record_id, actor, definition)
@@ -644,6 +676,10 @@ def _run_transition(instance, run, actor, row, reason, now, *, explicit=None, da
 
 def _after_transition(instance, actor, row, reason):
     """Let a record source react (e.g. notify the next approver and the requester)."""
+    if instance.entity.view_settings.get("internal_correspondence") is True:
+        from .correspondence import notify_transition
+
+        notify_transition(instance, actor, row)
     source = engine.record_source(instance.entity)
     hook = getattr(source, "after_transition", None)
     if hook is not None:
@@ -651,7 +687,7 @@ def _after_transition(instance, actor, row, reason):
 
 
 @transaction.atomic
-def transition(workspace, actor, instance_id, data, request=None, now=None, *, via_source=False):
+def transition(workspace, actor, instance_id, data, request=None, now=None, *, via_source=False, via_correspondence=False):
     """Run a manual transition. ``via_source`` is set only by a record source that owns the move."""
     now = now or timezone.now()
     instance = _locked_instance(workspace, instance_id, data.get("revision"))
@@ -665,6 +701,12 @@ def transition(workspace, actor, instance_id, data, request=None, now=None, *, v
     )
     if row is None or row.get("auto"):
         raise ValidationError({"transition": "این انتقال از مرحلهٔ جاری مجاز نیست."})
+    if (
+        instance.entity.view_settings.get("internal_correspondence") is True
+        and row.get("kind") in {"approve", "advance", "end"}
+        and not via_correspondence
+    ):
+        raise ValidationError("برای این تصمیم باید از اقدام صریح امضا در صفحهٔ مکاتبات داخلی استفاده کنید.")
     source = engine.record_source(instance.entity)
     if source is not None and not via_source:
         message = source.blocks_transition(instance, row)
@@ -673,7 +715,9 @@ def transition(workspace, actor, instance_id, data, request=None, now=None, *, v
     label = row.get("label") or engine.TRANSITION_KINDS.get(row.get("kind"), "")
     if row.get("kind") == "return" and row.get("to") not in engine.visited_steps(instance):
         raise ValidationError({"transition": "بازگشت فقط به مرحله‌ای که قبلاً پیموده شده مجاز است."})
-    needs_reason = row.get("kind") in engine.REASON_KINDS or bool(row.get("reason_required"))
+    needs_reason = row.get("kind") in engine.REASON_KINDS or (
+        row.get("kind") != "refer" and bool(row.get("reason_required"))
+    )
     reason = _reason(data, required=False)
     if needs_reason and not reason:
         raise ValidationError({"reason": f"ثبت دلیل برای «{label}» الزامی است."})
@@ -814,7 +858,7 @@ def resume(workspace, actor, instance_id, data, now=None):
     before = engine.iso(run.target_at, workspace)
     if run.target_at is not None:
         # Working minutes left at pause time are re-applied from now on the assignee's calendar.
-        run.target_at = add_working_time(engine.calendar_user(run), now, open_pause.remaining_minutes or 0, workspace)
+        run.target_at = engine.add_deadline_time(run.assignee, now, open_pause.remaining_minutes or 0, workspace)
     open_pause.resumed_at, open_pause.resumed_by, open_pause.resume_reason = now, actor, reason
     open_pause.save()
     run.paused_at, run.pause_kind = None, ""
@@ -892,7 +936,7 @@ def request_extension(workspace, actor, instance_id, data, now=None):
     reason = _reason(data)
     if data.get("minutes") not in (None, ""):
         minutes = engine.ensure_minutes(data.get("minutes"), "minutes")
-        requested = add_working_time(engine.calendar_user(run), previous, minutes, workspace)
+        requested = engine.add_deadline_time(run.assignee, previous, minutes, workspace)
     else:
         requested = _moment(data.get("target_at"), "target_at", workspace)
     if requested <= previous:
@@ -978,8 +1022,8 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
                 # A paused step keeps counting from the new deadline when it resumes.
                 open_pause = run.pauses.select_for_update().filter(resumed_at__isnull=True).first()
                 if open_pause:
-                    open_pause.remaining_minutes = working_minutes_between(
-                        engine.calendar_user(run), run.paused_at, extension.requested_target_at, workspace
+                    open_pause.remaining_minutes = engine.deadline_minutes_between(
+                        run.assignee, run.paused_at, extension.requested_target_at, workspace
                     )
                     open_pause.save()
             run.save()
@@ -1093,8 +1137,11 @@ def to_standard(workspace, actor, instance_id, data, request=None, now=None):
     run = _active_run(instance)
     _require_actor(actor, run, instance, now)
     reason = _reason(data)
-    row, _ = engine.record_parts(instance.entity, instance.record_id)
-    standard = engine.definition_for(instance.entity, row.subtype if row else None, WorkflowDefinition.Kind.STANDARD)
+    row, native = engine.record_parts(instance.entity, instance.record_id)
+    standard = engine.definition_for(
+        instance.entity, row.subtype if row else None, WorkflowDefinition.Kind.STANDARD,
+        project_id=getattr(native, "project_id", None),
+    )
     if standard is None:
         raise ValidationError("برای این نوع کار مسیر عادی منتشرشده‌ای وجود ندارد.")
     followup = None
@@ -1212,7 +1259,15 @@ def cancel(workspace, actor, instance_id, data, request=None, now=None):
     instance.completed_at = now
     instance.error_message = ""
     _bump(instance)
-    engine.record_source(instance.entity).on_cancel(instance, actor, reason, now)
+    source = engine.record_source(instance.entity)
+    if source is not None:
+        source.on_cancel(instance, actor, reason, now)
+    elif instance.entity.view_settings.get("internal_correspondence") is True:
+        apply_workflow_status(
+            instance.entity, actor, instance.record_id,
+            engine.version_settings(instance.version).get("cancel_status") or "cancelled",
+            {"definition_settings": engine.version_settings(instance.version), "workflow_instance": str(instance.id)},
+        )
     _audit(instance, actor, "workflow.cancelled", before, {"status": instance.status}, reason)
     return instance
 

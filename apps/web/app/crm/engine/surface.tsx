@@ -12,6 +12,7 @@ import type {
   FormValues,
   SchemaField,
   OptionsLoader,
+  SchemaOption,
   FormLayoutSchema,
 } from "@plane/ui";
 import { api, errorMessage, useWorkspaceAccess } from "../api";
@@ -61,6 +62,7 @@ export interface SurfaceSchema {
   native_fields: NativeField[];
   native_columns: string[];
   engine_fields: (SchemaField & { options_surface?: string })[];
+  table_fields?: (SchemaField & { options_surface?: string })[];
   form?: { revision: number; layout: FormLayoutSchema } | null;
   schema: EntityFormSchema;
   designer?: SurfaceDesigner;
@@ -410,10 +412,10 @@ export function SurfaceFieldValue({
     enabled: Boolean(slug && reference && key),
     queryFn: async () => {
       const response = await transport.loadOptions(field, "", 1, parent, key.split(","), true);
-      return Object.fromEntries(response.results.map((r) => [r.id, r.title]));
+      return Object.fromEntries(response.results.map((option) => [option.id, option])) as Record<string, SchemaOption>;
     },
   });
-  const labels = labelQuery.data || {};
+  const options = labelQuery.data || {};
   if (value == null || value === "" || (Array.isArray(value) && !value.length)) return <>—</>;
   if (field.kind === "file")
     return (
@@ -425,7 +427,26 @@ export function SurfaceFieldValue({
         ))}
       </>
     );
-  if (reference) return <>{ids.map((id) => plainText(labels[id] || "انتخاب ثبت‌شده")).join("، ")}</>;
+  if (reference) {
+    const items = ids.map((id) => ({
+      id,
+      label: plainText(options[id]?.title || "انتخاب ثبت‌شده"),
+      color: /^#[\da-fA-F]{3}(?:[\da-fA-F]{3})?(?:[\da-fA-F]{2})?$/.test(options[id]?.color || "")
+        ? options[id].color
+        : undefined,
+    }));
+    if (!items.some((item) => item.color)) return <>{items.map((item) => item.label).join("، ")}</>;
+    return (
+      <span className="surface-reference-values">
+        {items.map((item) => (
+          <span key={item.id} className="surface-value-chip">
+            {item.color && <i aria-hidden="true" style={{ backgroundColor: item.color }} />}
+            {item.label}
+          </span>
+        ))}
+      </span>
+    );
+  }
   if (field.kind === "date" || field.kind === "datetime")
     return (
       <>{persianDate(String(value), field.kind === "datetime" ? { hour: "2-digit", minute: "2-digit" } : undefined)}</>
@@ -488,6 +509,9 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
     activeTab && tabView.isVisible(activeTab) ? activeTab : mainVisible ? "" : visibleTabs[0]?.id || "";
   const selectedTab = tabs.find((tab) => tab.id === currentTab);
   const providedColumns = headings.map((h) => `native:${textOf(h) || "عملیات"}`);
+  const configuredTitle = config.data?.schema.fields.find((field) => field.code === "title")?.title;
+  const nativeColumnTitle = (column: string) =>
+    column === "native:عنوان کار" && configuredTitle ? configuredTitle : column.slice("native:".length);
   const configuredColumns = config.data?.definition.columns || providedColumns;
   const baseColumns = dynamicColumns
     ? [
@@ -502,18 +526,25 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
     (column) => !hiddenColumns.includes(column) && (!dynamicColumns || providedColumns.includes(column))
   );
   const values = useSurfaceValues(code, columns.some((c) => !c.startsWith("native:")) ? rows.map(surfaceRowId) : []);
-  const fields = [...(config.data?.schema.fields || []), ...(config.data?.engine_fields || [])];
+  const fields: (SchemaField & { options_surface?: string })[] = config.data?.table_fields || [
+    ...(config.data?.schema.fields || []),
+    ...(config.data?.engine_fields || []),
+  ];
   const columnChoices = [
     ...new Set([
       ...baseColumns,
       ...headings.map((h) => `native:${textOf(h) || "عملیات"}`),
-      ...(config.data?.schema.fields || []).filter((f) => f.is_active).map((f) => `field:${f.code}`),
-      ...(config.data?.engine_fields || []).filter((f) => f.is_active).map((f) => `engine:${f.code}`),
+      ...fields
+        .filter((f) => f.is_active && !("options_surface" in f && f.options_surface))
+        .map((f) => `field:${f.code}`),
+      ...fields
+        .filter((f) => f.is_active && "options_surface" in f && f.options_surface)
+        .map((f) => `engine:${f.code}`),
     ]),
   ].map((id) => ({
     id,
     title: id.startsWith("native:")
-      ? id.slice("native:".length)
+      ? nativeColumnTitle(id)
       : fields.find((f) => f.code === id.slice(id.indexOf(":") + 1))?.title || id,
   }));
   return (
@@ -610,7 +641,12 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
                 return cloneElement(original, {
                   key: column,
                   "data-column": column,
-                  children: textOf(original) ? original.props.children : title,
+                  children:
+                    column === "native:عنوان کار" && configuredTitle
+                      ? configuredTitle
+                      : textOf(original)
+                        ? original.props.children
+                        : title,
                 } as Record<string, unknown>);
               return (
                 <th key={column} data-column={column}>

@@ -14,6 +14,9 @@ const viteEnv = Object.keys(process.env)
     a[k] = process.env[k] ?? "";
     return a;
   }, {});
+// The login page shows the timestamp of the deployed web artifact. Deployments
+// may override it with the release timestamp supplied by their build pipeline.
+viteEnv.VITE_APP_UPDATED_AT ||= new Date().toISOString();
 
 export default defineConfig(() => ({
   define: {

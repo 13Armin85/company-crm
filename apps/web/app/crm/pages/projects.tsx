@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Grid2X2, List, MoreHorizontal, Plus } from "lucide-react";
 import { Link } from "react-router";
 import { IdentifierBadge, zonedDateTime } from "@plane/ui";
-import { useCurrentUser, useMembers, useWorkspaceAccess } from "../api";
+import { useCurrentUser, useMembers, useProjects, useWorkspaceAccess } from "../api";
 import { AvatarStack, Button, EmptyState, PageHeader, ProjectCard, SearchBox, Skeleton } from "../components";
 import { DataFilterButton, ProjectFilterDialog } from "../filter-controls";
 import { emptyProjectFilters, projectFilterCount, projectFilterError } from "../filter-rules";
@@ -27,6 +27,7 @@ export default function ProjectsPage() {
   const [filters, setFilters] = useState(emptyProjectFilters);
   const [draft, setDraft] = useState(filters);
   const [filterOpen, setFilterOpen] = useState(false);
+  const { data: availableProjects = [] } = useProjects(undefined, filterOpen);
   const { data: members = [], isLoading: membersLoading } = useMembers();
   const { data: access } = useWorkspaceAccess();
   const { data: currentUser } = useCurrentUser();
@@ -127,7 +128,7 @@ export default function ProjectsPage() {
       {filterOpen && (
         <ProjectFilterDialog
           filters={filters}
-          projects={[]}
+          projects={availableProjects}
           members={members}
           query={query}
           tab={tab}

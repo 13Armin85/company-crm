@@ -67,6 +67,7 @@ export interface WorkflowDefinition {
   id: string;
   entity: string;
   subtype: string | null;
+  project?: string | null;
   title: string;
   kind: "standard" | "fast_path";
   is_active: boolean;
@@ -75,6 +76,8 @@ export interface WorkflowDefinition {
     instance_target_minutes?: number;
     status_field?: string;
     subject_field?: string;
+    withdraw_steps?: string[];
+    cancel_status?: string;
   };
   versions: WorkflowVersion[];
 }
@@ -101,7 +104,22 @@ export interface SimulatedStep {
 }
 
 export interface WorkflowMeta {
-  entities: { code: string; title: string; adapter: string; subtypes: { code: string; title: string }[] }[];
+  projects?: { id: string; name: string }[];
+  entities: {
+    code: string;
+    title: string;
+    adapter: string;
+    internal_correspondence?: boolean;
+    subtypes: { code: string; title: string }[];
+  }[];
+  support_matrix: {
+    code: string;
+    title: string;
+    support: "general" | "dedicated" | "unsupported";
+    start_event: string;
+    actions: string[];
+    reason: string;
+  }[];
   step_types: Record<StepType, string>;
   transition_kinds: Record<TransitionKind, string>;
   assignee_types: Record<AssigneeType, string>;
@@ -180,6 +198,7 @@ export interface InstanceActions {
   can_contact_resolve: boolean;
   can_to_standard: boolean;
   can_migrate: boolean;
+  can_cancel: boolean;
 }
 
 export interface WorkflowInstanceView {
@@ -410,7 +429,8 @@ export type InstanceAction =
   | "extension"
   | "contact-resolve"
   | "to-standard"
-  | "migrate";
+  | "migrate"
+  | "cancel";
 
 export const useWorkflowAction = () =>
   useWorkflowMutation(

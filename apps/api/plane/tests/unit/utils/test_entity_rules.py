@@ -29,6 +29,8 @@ def test_project_work_without_a_state_does_not_expose_a_standalone_status():
         ("decimal", "NaN"),
         ("percent", 101),
         ("date", "2026-02-30"),
+        ("time", "24:00"),
+        ("time", "9:30"),
         ("datetime", "2026-10-19T12:00:00"),
         ("rating", -1),
         ("boolean", "false"),
@@ -53,6 +55,11 @@ def test_zero_false_are_not_empty_and_nested_conditions():
         ],
     }
     assert condition(rule, {"zero": 0, "flag": False})
+
+
+def test_time_field_keeps_an_unambiguous_24_hour_value():
+    assert normalize({"kind": "time", "config": {}}, "09:30") == "09:30"
+    assert normalize({"kind": "time", "config": {}}, "23:59") == "23:59"
 
 
 def test_formula_cycle_and_division_by_zero_are_explicit_errors():

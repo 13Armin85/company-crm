@@ -79,11 +79,14 @@ export function LoginForm({
   csrf,
   errorKey = "",
   failed = false,
+  updatedAt = process.env.VITE_APP_UPDATED_AT || "",
 }: {
   csrf: string;
   errorKey?: string;
   failed?: boolean;
+  updatedAt?: string;
 }) {
+  const buildDate = updatedAt && !Number.isNaN(Date.parse(updatedAt)) ? new Date(updatedAt) : null;
   return (
     <form method="post" action="/auth/sign-in/" className="auth-card">
       <input type="hidden" name="csrfmiddlewaretoken" value={csrf} />
@@ -110,6 +113,14 @@ export function LoginForm({
       <button className="button button-primary auth-submit" type="submit" disabled={!csrf}>
         ورود به حساب <ArrowLeft size={17} />
       </button>
+      {buildDate && (
+        <p className="auth-build-date">
+          آخرین به‌روزرسانی سامانه:{" "}
+          <time dateTime={updatedAt}>
+            {new Intl.DateTimeFormat("fa-IR", { year: "numeric", month: "long", day: "numeric" }).format(buildDate)}
+          </time>
+        </p>
+      )}
     </form>
   );
 }

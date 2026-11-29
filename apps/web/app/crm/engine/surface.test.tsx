@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { configureNativeFields, SurfaceTable } from "./surface";
+import { configureNativeFields, SurfaceFieldValue, SurfaceTable } from "./surface";
 import type { NativeField, SurfaceSchema } from "./surface";
 import { createTableTabId, reorderColumn } from "./page-studio";
 import { useUIStore } from "../store";
@@ -17,6 +17,35 @@ const native: NativeField = {
 };
 
 describe("native form customization", () => {
+  it("shows the configured lookup color beside a table value", () => {
+    const client = new QueryClient();
+    client.setQueryData(
+      ["entity-engine", "", "surface-labels", "ticket", "", "task_status", undefined, "in_progress"],
+      { in_progress: { id: "in_progress", title: "در حال انجام", color: "#2563eb" } }
+    );
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <SurfaceFieldValue
+          code="ticket"
+          recordId="ticket-one"
+          field={{
+            id: "task_status",
+            code: "task_status",
+            title: "وضعیت",
+            kind: "select",
+            lookup: "task-status",
+            config: {},
+            binding: { field: "task_status" },
+            is_active: true,
+          }}
+          value="in_progress"
+        />
+      </QueryClientProvider>
+    );
+    expect(html).toContain("در حال انجام");
+    expect(html).toContain("surface-value-chip");
+    expect(html).toContain("#2563eb");
+  });
   it("shows a configured label and help for an explicitly bound standalone input", () => {
     const html = renderToStaticMarkup(
       <>
@@ -158,9 +187,18 @@ describe("native form customization", () => {
         </QueryClientProvider>
       );
     const html = renderTable();
-    expect(html).toContain('<td data-column="field:score">7</td>');
+    expect(html).toContain('<td data-column="field:score"><span class="crm-auto-scroll">7</span></td>');
     expect(html.indexOf("امتیاز")).toBeLessThan(html.indexOf("نام نقش"));
     expect(html).not.toContain("متن مخفی جدول");
+    client.setQueryData(["entity-engine", slug, "surface", "surfaces/roles/"], {
+      ...data,
+      schema: { ...data.schema, fields: [] },
+      table_fields: [{ ...data.schema.fields[0], hidden_from_form: true }],
+    });
+    const hiddenFromForm = renderTable();
+    expect(hiddenFromForm).toContain('<th data-column="field:score">امتیاز</th>');
+    expect(hiddenFromForm).toContain('<td data-column="field:score"><span class="crm-auto-scroll">7</span></td>');
+    expect(hiddenFromForm).not.toContain("فیلد غیرفعال");
     vi.stubGlobal("localStorage", {
       getItem: (key: string) =>
         key === "crm-table-tabs:roles:columns"
@@ -188,6 +226,32 @@ describe("native form customization", () => {
     expect(personalEntry).toContain('href="/entities/role?layout=table"');
     expect(personalEntry).toContain('<th data-column="native:نام نقش">نام نقش</th>');
     expect(personalEntry).not.toContain("engine-view-controls");
+    client.setQueryData(["entity-engine", slug, "surface", "surfaces/ticket/"], {
+      ...data,
+      code: "ticket",
+      engine: null,
+      definition: { ...data.definition, columns: ["native:عنوان کار"] },
+      schema: { ...data.schema, fields: [{ ...data.schema.fields[0], code: "title", title: "موضوع درخواست" }] },
+    });
+    const titleHtml = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <SurfaceTable code="ticket">
+            <thead>
+              <tr>
+                <th>عنوان کار</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr key="ticket-1">
+                <td>خطای ورود</td>
+              </tr>
+            </tbody>
+          </SurfaceTable>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(titleHtml).toContain('<th data-column="native:عنوان کار">موضوع درخواست</th>');
     client.clear();
   });
 });

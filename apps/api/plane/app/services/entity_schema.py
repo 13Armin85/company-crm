@@ -177,7 +177,7 @@ def validate_field_config(kind, config):
                 raise ValidationError("حداقل و حداکثر معتبر وارد کنید.")
     if kind == "computed":
         formula_fields(config.get("formula"))
-    if config.get("default_dynamic") not in {None, "", "today", "current_user", "now"}:
+    if config.get("default_dynamic") not in {None, "", "today", "current_user", "now", "profile_name", "profile_unit", "profile_role"}:
         raise ValidationError("مقدار پیش‌فرض پویا معتبر نیست.")
     value = config.get("default")
     dynamic = config.get("default_dynamic") or (
@@ -187,6 +187,9 @@ def validate_field_config(kind, config):
         "current_user": {"user", "short_text", "long_text"},
         "today": {"date", "date_range", "datetime", "short_text", "long_text"},
         "now": {"datetime", "short_text", "long_text"},
+        "profile_name": {"short_text", "long_text"},
+        "profile_unit": {"short_text", "long_text"},
+        "profile_role": {"short_text", "long_text"},
     }
     if dynamic and kind not in allowed.get(dynamic, set()):
         raise ValidationError("پیش‌فرض پویا با نوع این فیلد سازگار نیست.")
@@ -404,19 +407,24 @@ def effective_layout(entity, subtype=None, draft=False):
     return result
 
 
-def schema_fields(entity, subtype=None, draft=False):
+def schema_fields(entity, subtype=None, draft=False, version=None):
     cache = schema_request_cache.get()
-    cache_key = ("schema", str(entity.id), str(subtype.id) if subtype else None, draft)
+    cache_key = ("schema", str(entity.id), str(subtype.id) if subtype else None, draft, str(version.id) if version else None)
     if cache is not None and cache_key in cache:
         return deepcopy(cache[cache_key])
-    layout = effective_layout(entity, subtype, draft)
+    layout = deepcopy(version.schema) if version else effective_layout(entity, subtype, draft)
+    frozen = layout.pop("_field_snapshot", None) if version else None
     codes = [binding["field"] for binding in bindings(layout)]
-    library = {
-        field.code: field_dict(field)
-        for field in FieldDefinition.objects.filter(
-            workspace=entity.workspace, code__in=codes
-        ).select_related("lookup", "relation_entity")
-    }
+    library = (
+        deepcopy(frozen)
+        if isinstance(frozen, dict)
+        else {
+            field.code: field_dict(field)
+            for field in FieldDefinition.objects.filter(
+                workspace=entity.workspace, code__in=codes
+            ).select_related("lookup", "relation_entity")
+        }
+    )
     result = {}
     for binding in bindings(layout):
         code = binding["field"]
@@ -489,8 +497,6 @@ def role_ids(user, workspace):
 
 
 def can_field(field, roles, edit=False):
-    if field.get("kind") == "relation":
-        return True
     binding = field.get("binding", {})
     view = binding.get("view_roles")
     if view is not None and not set(view).intersection(roles):
@@ -499,8 +505,8 @@ def can_field(field, roles, edit=False):
     return not edit or allowed is None or bool(set(allowed).intersection(roles))
 
 
-def present_schema(entity, user, subtype=None, values=None, draft=False, stage=""):
-    layout, fields = schema_fields(entity, subtype, draft)
+def present_schema(entity, user, subtype=None, values=None, draft=False, stage="", version=None):
+    layout, fields = schema_fields(entity, subtype, draft, version)
     roles, values = role_ids(user, entity.workspace), values or {}
     visible = {
         code

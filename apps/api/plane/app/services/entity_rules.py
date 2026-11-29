@@ -1,7 +1,7 @@
 """A small data-only rules language, shared by schema validation and record writes."""
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
 
 from django.core.validators import validate_email, URLValidator
@@ -19,6 +19,7 @@ FIELD_KINDS = {
     "money": "مبلغ",
     "percent": "درصد",
     "date": "تاریخ شمسی",
+    "time": "ساعت",
     "datetime": "تاریخ و ساعت",
     "date_range": "بازه تاریخ",
     "checkbox": "چک‌باکس",
@@ -251,6 +252,10 @@ def normalize(field, value):
             return value
         if kind == "date":
             return date.fromisoformat(value).isoformat()
+        if kind == "time":
+            if not isinstance(value, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
+                raise ValueError()
+            return time.fromisoformat(value).strftime("%H:%M")
         if kind == "datetime":
             parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
             if parsed.tzinfo is None:

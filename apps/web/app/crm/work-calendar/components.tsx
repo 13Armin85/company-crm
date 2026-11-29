@@ -18,6 +18,7 @@ import type {
   PresenceView,
   WeekDayInput,
   WorkEventKind,
+  WorkEventView,
   WorkMode,
 } from "../api/work-calendar";
 import { Button, EmptyState } from "../components";
@@ -496,6 +497,7 @@ const kindOptions: { id: WorkEventKind; title: string }[] = [
 ];
 
 export function WorkEventForm({
+  initial,
   people,
   defaultParticipant,
   fixedDate,
@@ -504,6 +506,7 @@ export function WorkEventForm({
   onSubmit,
   onCancel,
 }: {
+  initial?: WorkEventView;
   people: CalendarPerson[];
   defaultParticipant: string;
   fixedDate?: string;
@@ -521,13 +524,19 @@ export function WorkEventForm({
   }) => void;
   onCancel?: () => void;
 }) {
-  const [kind, setKind] = useState<WorkEventKind>("meeting");
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [privateNote, setPrivateNote] = useState("");
-  const [startsAt, setStartsAt] = useState(() => (fixedDate ? zonedDateTimeToISO(fixedDate, "09:00", timeZone) : ""));
-  const [endsAt, setEndsAt] = useState(() => (fixedDate ? zonedDateTimeToISO(fixedDate, "10:00", timeZone) : ""));
-  const [participants, setParticipants] = useState<string[]>([defaultParticipant]);
+  const [kind, setKind] = useState<WorkEventKind>(initial?.kind || "meeting");
+  const [title, setTitle] = useState(initial?.title || "");
+  const [description, setDescription] = useState(initial?.description || "");
+  const [privateNote, setPrivateNote] = useState(initial?.private_note || "");
+  const [startsAt, setStartsAt] = useState(
+    () => initial?.starts_at || (fixedDate ? zonedDateTimeToISO(fixedDate, "09:00", timeZone) : "")
+  );
+  const [endsAt, setEndsAt] = useState(
+    () => initial?.ends_at || (fixedDate ? zonedDateTimeToISO(fixedDate, "10:00", timeZone) : "")
+  );
+  const [participants, setParticipants] = useState<string[]>(
+    () => initial?.participants?.map((person) => person.id) || [defaultParticipant]
+  );
   const [submitted, setSubmitted] = useState(false);
   const errors = [
     ...(title.trim() ? [] : ["عنوان رویداد الزامی است."]),
@@ -544,7 +553,7 @@ export function WorkEventForm({
     <ConfiguredFields code="work-event-form">
       <form
         className="work-event-form"
-        aria-label="رویداد کاری جدید"
+        aria-label={initial ? "ویرایش رویداد کاری" : "رویداد کاری جدید"}
         onSubmit={(event) => {
           event.preventDefault();
           setSubmitted(true);
@@ -625,7 +634,7 @@ export function WorkEventForm({
         )}
         <div className="work-form-actions">
           <Button type="submit" disabled={saving}>
-            ثبت رویداد
+            {initial ? "ذخیره تغییرات رویداد" : "ثبت رویداد"}
           </Button>
           {onCancel && (
             <Button variant="ghost" onClick={onCancel}>

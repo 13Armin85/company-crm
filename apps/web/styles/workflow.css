@@ -816,3 +816,38 @@
   display: grid;
   gap: 0.5rem;
 }
+.engine-workflow-coverage {
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  direction: rtl;
+}
+.engine-workflow-coverage summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.engine-workflow-coverage p {
+  color: var(--text-secondary);
+  line-height: 1.8;
+}
+.engine-workflow-coverage-scroll {
+  overflow-x: auto;
+}
+.engine-workflow-coverage table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  text-align: right;
+}
+.engine-workflow-coverage th,
+.engine-workflow-coverage td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  line-height: 1.7;
+}
+.engine-workflow-coverage td:last-child {
+  min-width: 240px;
+}

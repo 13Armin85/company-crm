@@ -33,6 +33,7 @@ from plane.db.models import (
     OrganizationUnit,
     OrganizationUnitDelegate,
     OrganizationUnitMember,
+    Project,
     RolePermission,
     User,
     UserAbsence,
@@ -121,6 +122,59 @@ def org(workspace, create_user):
 
 def url(workspace, suffix=""):
     return f"/api/workspaces/{workspace.slug}/workflows/{suffix}"
+
+
+def test_workflow_support_matrix_explains_supported_and_unsupported_operations(org):
+    custom = EntityType.objects.create(workspace=org["workspace"], code="custom-request", title="درخواست سفارشی")
+    EntityType.objects.create(workspace=org["workspace"], parent=custom, code="custom-subtype", title="زیرنوع")
+    EntityType.objects.create(workspace=org["workspace"], code="leave-request", title="مرخصی", adapter="leave_request")
+    response = client_for(org["admin"]).get(url(org["workspace"], "meta/"))
+    assert response.status_code == 200, response.data
+    rows = {row["code"]: row for row in response.data["support_matrix"]}
+    assert rows["portal_request"]["support"] == "dedicated"
+    assert rows["custom-request"]["support"] == "general"
+    assert rows["custom-subtype"]["support"] == "general"
+    assert rows["leave-request"]["support"] == "dedicated"
+    assert rows["calendar_event"]["support"] == "unsupported"
+    assert rows["internal_correspondence"]["reason"]
+
+
+def test_ticket_workflow_can_be_scoped_to_a_project_with_global_fallback(org):
+    workspace = org["workspace"]
+    ticket = EntityType.objects.filter(workspace=workspace, adapter="ticket", parent__isnull=True).first()
+    assert ticket is not None
+    first = Project.objects.create(workspace=workspace, name="Project A", identifier="PRA")
+    second = Project.objects.create(workspace=workspace, name="Project B", identifier="PRB")
+    common = WorkflowDefinition.objects.create(workspace=workspace, entity=ticket, title="Common")
+    WorkflowVersion.objects.create(definition=common, number=1, status="published", graph={})
+    created = client_for(org["admin"]).post(url(workspace, "definitions/"), {
+        "entity": ticket.code, "project": str(first.id), "title": "Project A route",
+    }, format="json")
+    assert created.status_code == 201, created.data
+    specific = WorkflowDefinition.objects.get(id=created.data["id"])
+    specific.versions.update(status="published")
+    assert engine.definition_for(ticket, project_id=first.id).id == specific.id
+    assert engine.definition_for(ticket, project_id=second.id).id == common.id
+    assert engine.definition_for(ticket).id == common.id
+    duplicate = client_for(org["admin"]).post(url(workspace, "definitions/"), {
+        "entity": ticket.code, "project": str(first.id), "title": "Duplicate",
+    }, format="json")
+    assert duplicate.status_code == 400
+
+
+def test_workflow_version_settings_do_not_follow_later_definition_changes(org):
+    workspace = org["workspace"]
+    record_type = EntityType.objects.create(workspace=workspace, code="versioned-settings", title="درخواست نسخه‌دار")
+    definition = WorkflowDefinition.objects.create(
+        workspace=workspace, entity=record_type, title="مسیر نمونه", settings={"withdraw_steps": ["review"]},
+    )
+    version = WorkflowVersion.objects.create(
+        definition=definition, number=1, status="published", graph={},
+        settings_snapshot={"withdraw_steps": ["review"]},
+    )
+    definition.settings = {"withdraw_steps": []}
+    definition.save(update_fields=["settings"])
+    assert engine.version_settings(version)["withdraw_steps"] == ["review"]
 
 
 def entity(workspace, code="ticket"):
@@ -220,6 +274,19 @@ def submitted(org, graph=None, **kwargs):
     assert act(org["employee"], instance, "transition", workspace, transition="submit").status_code == 200
     instance.refresh_from_db()
     return issue, instance
+
+
+def test_started_instance_uses_published_target_settings_after_definition_edit(org):
+    workspace = org["workspace"]
+    definition, version = create_workflow(
+        org["admin"], workspace, approval_graph(), settings={"instance_target_minutes": 60},
+    )
+    assert version.settings_snapshot["instance_target_minutes"] == 60
+    definition.settings = {"instance_target_minutes": 180}
+    definition.save(update_fields=["settings"])
+    issue = ticket(workspace, org["employee"])
+    instance = start(workspace, issue, org["employee"])
+    assert instance.target_minutes == 60
 
 
 # ------------------------------------------------------------------ 1. validation
@@ -334,9 +401,9 @@ def test_design_and_publish_require_permissions(org):
     workspace, manager = org["workspace"], org["manager"]
     body = {"entity": "ticket", "kind": "standard", "title": "بی‌اجازه"}
     assert client_for(manager).post(url(workspace, "definitions/"), body, format="json").status_code == 403
-    grant(manager, "Workflow.Design")
+    grant(manager, "FormDesigner.Access", "Workflow.Design")
     created = client_for(manager).post(url(workspace, "definitions/"), body, format="json")
-    assert created.status_code == 201
+    assert created.status_code == 201, created.data
     version_id = created.data["versions"][0]["id"]
     assert (
         client_for(manager).post(url(workspace, f"versions/{version_id}/publish/"), {}, format="json").status_code
@@ -872,11 +939,13 @@ def test_ticket_subtype_workflow_wins_over_general_fast_path(org):
     assert engine.definition_for(root) == general
 
 
-def test_support_solved_fast_path_requires_confirmed_activity_before_closing(org):
+@pytest.mark.parametrize("ticket_type_name", ["با پشتیبانی حل شد", "تماس تلفنی"])
+def test_support_solved_fast_path_requires_confirmed_activity_before_closing(org, ticket_type_name):
     workspace, admin, employee = org["workspace"], org["admin"], org["employee"]
+    grant(employee, "Issue.Edit")
     create_workflow(admin, workspace, None, kind="fast_path", title="مسیر کوتاه")
     issue = ticket(workspace, employee)
-    issue.type = IssueType.objects.create(workspace=workspace, name="با پشتیبانی حل شد")
+    issue.type = IssueType.objects.create(workspace=workspace, name=ticket_type_name)
     issue.save(disable_auto_set_user=True)
     instance = start(workspace, issue, employee)
     response = act(
@@ -884,7 +953,7 @@ def test_support_solved_fast_path_requires_confirmed_activity_before_closing(org
         channel="phone", contact_name="مشتری", contact_at=timezone.now().isoformat(),
         summary="راه‌حل ثبت شد", outcome="حل شد",
     )
-    assert response.status_code == 400
+    assert response.status_code == 400, response.data
     instance.refresh_from_db()
     issue.refresh_from_db()
     assert instance.status == "running" and issue.status != "done"
@@ -892,6 +961,7 @@ def test_support_solved_fast_path_requires_confirmed_activity_before_closing(org
     grant(employee, "Issue.Edit")
     customer_type = EntityType.objects.create(workspace=workspace, code="customer", title="مشتری")
     customer = EntityRecord.objects.create(workspace=workspace, entity=customer_type, number="C-1", data={"title": "مشتری الف"})
+    EntityRecord.objects.filter(id=customer.id).update(created_by=employee)
     left = FieldDefinition.objects.create(workspace=workspace, code="support_customer", title="مشتری", kind="relation")
     right = FieldDefinition.objects.create(workspace=workspace, code="support_ticket", title="تیکت", kind="relation")
     relation = EntityRelation.objects.create(

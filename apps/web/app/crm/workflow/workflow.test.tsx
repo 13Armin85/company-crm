@@ -70,6 +70,7 @@ const noActions: InstanceActions = {
   can_contact_resolve: false,
   can_to_standard: false,
   can_migrate: false,
+  can_cancel: false,
 };
 
 const run = {

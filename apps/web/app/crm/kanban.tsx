@@ -1,8 +1,9 @@
 import { useCurrentUser, useWorkspaceAccess } from "./api";
+import { SearchableSelect } from "@plane/ui";
 import { TicketDeadlineBadge } from "./ticket/deadline-badge";
 import { CATEGORY_TITLES, UI_STATUS_CATEGORY, workCategory } from "./ticket/model";
 import type { WorkCategoryId } from "./ticket/model";
-import { canChangeIssueStatus } from "./task-access";
+import { canChangeIssueStatus, canTransferIssue } from "./task-access";
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import {
@@ -76,6 +77,7 @@ export const kanbanGroups = (columns: ReturnType<typeof kanbanColumns>) =>
 function KanbanCard({
   issue,
   project,
+  transferPresentation,
   transferMembers,
   transferDisabled,
   onAssigneeChange,
@@ -94,6 +96,8 @@ function KanbanCard({
   const { data: user } = useCurrentUser();
   const { data: access } = useWorkspaceAccess();
   const canChangeStatus = !readOnly && canChangeIssueStatus(issue, user?.id, (code) => access?.can(code) === true);
+  const canTransfer =
+    !readOnly && canTransferIssue(issue, user?.id, (code) => access?.can(code) === true, project ? [project] : []);
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: issue.id,
     disabled: !canChangeStatus,
@@ -127,10 +131,24 @@ function KanbanCard({
               transferMembers={transferMembers}
               transferDisabled={transferDisabled}
               onAssigneeChange={onAssigneeChange}
+              transferPresentation={transferPresentation}
             />
           }
         </div>
       </div>
+      {transferPresentation === "inline" && canTransfer && onAssigneeChange && (
+        <div className="kanban-transfer-control" onPointerDown={(event) => event.stopPropagation()}>
+          <SearchableSelect
+            label="انتقال به مسئول"
+            value={issue.assignee?.id || ""}
+            options={(transferMembers ?? []).map((member) => ({ id: member.id, title: member.displayName }))}
+            disabled={transferDisabled}
+            onChange={(assigneeId) => {
+              if (assigneeId && assigneeId !== issue.assignee?.id) onAssigneeChange(issue, assigneeId);
+            }}
+          />
+        </div>
+      )}
       <h3>{issue.name}</h3>
       <TicketDeadlineBadge badge={issue.deadline ?? undefined} />
       <p className="issue-people">

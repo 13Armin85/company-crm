@@ -75,10 +75,17 @@ class TaskTableEndpoint(BaseAPIView):
         user = request.user
         admin = is_workspace_administrator(user, slug)
         visible = visible_projects(Project.objects.filter(workspace__slug=slug), user, slug).values("id")
+        from plane.app.services.task_visibility import managed_issue_q
+
+        managed = managed_issue_q(user, slug, request)
         assigned_to_me = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=user)
         rows = (
             Issue.objects.filter(workspace__slug=slug, is_draft=False)
-            .filter(Q(project_id__in=visible, project__deleted_at__isnull=True) | Q(project__isnull=True))
+            .filter(
+                Q(project_id__in=visible, project__deleted_at__isnull=True)
+                | Q(project__isnull=True)
+                | (managed & Q(project__deleted_at__isnull=True))
+            )
             .exclude(state__group="triage")
             .annotate(
                 was_assigned_to_me=Exists(
@@ -111,8 +118,11 @@ class TaskTableEndpoint(BaseAPIView):
             if not has_permission(user, slug, "Issue.ViewAll", request=request):
                 rows = rows.filter(Q(project__isnull=False) | Q(assignee=user) | Q(created_by=user))
         else:
-            # Everyone else sees their own history: work they were given or sent.
-            rows = rows.filter(Q(was_assigned_to_me=True) | Q(created_by=user))
+            # Members may browse tickets in projects they belong to. Standalone
+            # workspace tasks remain limited to work they received or created.
+            rows = rows.filter(
+                Q(project__isnull=False) | Q(was_assigned_to_me=True) | Q(created_by=user) | managed
+            )
 
         view = request.query_params.get("view", "all")
         today = parse_day(request.query_params.get("today")) or timezone.localdate()
@@ -135,6 +145,7 @@ class TaskTableEndpoint(BaseAPIView):
                 {"all": rows}
                 if admin
                 else {
+                    "all": rows,
                     "received": rows.filter(received),
                     "history": rows.filter(Q(was_assigned_to_me=True) | Q(mine=True)),
                     "sent": rows.filter(created_by=user, mine=False),

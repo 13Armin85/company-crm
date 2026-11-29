@@ -8,10 +8,15 @@ from plane.db.models import (
     FormVersion,
     Issue,
     IssueAssignee,
+    OrganizationPermission,
+    OrganizationRole,
     Project,
     ProjectMember,
+    RolePermission,
     State,
     User,
+    UserOrganizationRole,
+    UserPermissionException,
     WorkspaceMember,
     WorkspaceTask,
 )
@@ -21,6 +26,13 @@ def add_member(workspace, email):
     user = User.objects.create_user(email=email, username=email.split("@", 1)[0], password="SafePass123!")
     WorkspaceMember.objects.create(workspace=workspace, member=user, role=15)
     return user
+
+
+def allow_ticket_creation(workspace, user):
+    role = OrganizationRole.objects.create(workspace=workspace, name=f"Ticket creator {user.id}")
+    permission = OrganizationPermission.objects.get(workspace=workspace, code="Issue.Create")
+    RolePermission.objects.create(role=role, permission=permission)
+    UserOrganizationRole.objects.create(workspace=workspace, user=user, role=role)
 
 
 @pytest.mark.django_db
@@ -41,6 +53,7 @@ def test_legacy_single_recipient_form_creates_real_tasks_for_member_and_admin(se
     form.save(update_fields=["published"])
 
     sender = add_member(workspace, "alias-sender@example.com")
+    allow_ticket_creation(workspace, sender)
     recipient = add_member(workspace, "alias-recipient@example.com")
     path = f"/api/workspaces/{workspace.slug}/engine/entities/ticket/records/"
     session_client.force_authenticate(user=sender)
@@ -153,8 +166,9 @@ def test_workspace_admin_creates_standalone_task_and_assignee_sees_it(session_cl
 
 
 @pytest.mark.django_db
-def test_normal_member_can_create_and_transfer_standalone_tasks(session_client, workspace):
+def test_authorized_member_can_create_and_transfer_standalone_tasks(session_client, workspace):
     first_assignee = add_member(workspace, "first-assignee@example.com")
+    allow_ticket_creation(workspace, first_assignee)
     next_assignee = add_member(workspace, "next-assignee@example.com")
     task = WorkspaceTask.objects.create(
         workspace=workspace,
@@ -260,3 +274,25 @@ def test_normal_member_can_transfer_own_project_issue_to_active_project_member(s
     ).exists()
     assert IssueAssignee.objects.filter(issue=issue, assignee=next_assignee, deleted_at__isnull=True).exists()
     assert not IssueAssignee.objects.filter(issue=issue, assignee=first_assignee, deleted_at__isnull=True).exists()
+
+
+@pytest.mark.django_db
+def test_project_member_with_direct_delete_permission_can_delete_visible_ticket(session_client, workspace):
+    member = add_member(workspace, "direct-delete@example.com")
+    project = Project.objects.create(workspace=workspace, name="Deletion Project", identifier="DEL")
+    ProjectMember.objects.create(workspace=workspace, project=project, member=member, role=15)
+    state = State.objects.create(
+        workspace=workspace, project=project, name="Todo", group="unstarted", color="#999999", default=True
+    )
+    issue = Issue.objects.create(workspace=workspace, project=project, state=state, name="Delete with grant")
+    path = f"/api/workspaces/{workspace.slug}/projects/{project.id}/issues/{issue.id}/"
+    session_client.force_authenticate(user=member)
+    assert session_client.delete(path).status_code == 403
+    UserPermissionException.objects.create(
+        workspace=workspace,
+        user=member,
+        permission=OrganizationPermission.objects.get(workspace=workspace, code="Issue.Delete"),
+        effect="ALLOW",
+    )
+    assert session_client.delete(path).status_code == 204
+    assert not Issue.objects.filter(id=issue.id).exists()

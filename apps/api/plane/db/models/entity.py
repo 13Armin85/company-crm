@@ -198,6 +198,13 @@ class EntityRecord(BaseModel):
         on_delete=models.PROTECT,
         related_name="records",
     )
+    workflow_version = models.ForeignKey(
+        "db.WorkflowVersion",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="pinned_correspondence_records",
+    )
 
     class Meta:
         db_table = "crm_entity_records"

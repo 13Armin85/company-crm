@@ -622,7 +622,9 @@ export function ReferTargetPicker({
 
 type Dialog =
   | { kind: "transition"; code: string; label: string; required: boolean; refer: boolean }
-  | { kind: "pause" | "resume" | "delay" | "extension" | "contact" | "to_standard" | "reassign" | "migrate" };
+  | {
+      kind: "pause" | "resume" | "delay" | "extension" | "contact" | "to_standard" | "reassign" | "migrate" | "cancel";
+    };
 
 /** Presentational panel; ``onAction`` posts to the server, which re-checks every action. */
 export function WorkflowPanelView({
@@ -632,6 +634,7 @@ export function WorkflowPanelView({
   pending,
   onAction,
   onDecideExtension,
+  signedTransitions = false,
 }: {
   instance: WorkflowInstanceView;
   members?: Person[];
@@ -639,6 +642,7 @@ export function WorkflowPanelView({
   pending?: boolean;
   onAction: (action: InstanceAction, body: Record<string, unknown>) => void;
   onDecideExtension: (approve: boolean, reason: string) => void;
+  signedTransitions?: boolean;
 }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [pauseKind, setPauseKind] = useState(instance.actions.pause_kinds[0] ?? "customer");
@@ -647,7 +651,11 @@ export function WorkflowPanelView({
   const [role, setRole] = useState("");
   const [followupTitle, setFollowupTitle] = useState("");
   const run = instance.run;
-  const groups = visibleActions(instance.actions);
+  const transitions = signedTransitions
+    ? instance.actions.transitions.filter((row) => !["approve", "advance", "end"].includes(row.kind))
+    : instance.actions.transitions;
+  const groups = visibleActions({ ...instance.actions, transitions });
+  if (signedTransitions && instance.actions.can_cancel) groups.push("cancel");
   const send = (action: InstanceAction, body: Record<string, unknown>) => {
     onAction(action, { revision: instance.revision, ...body });
     setDialog(null);
@@ -725,7 +733,7 @@ export function WorkflowPanelView({
       </dl>
       {groups.length > 0 && (
         <div className="workflow-actions" role="group" aria-label="اقدام‌های مجاز">
-          {instance.actions.transitions.map((row) => (
+          {transitions.map((row) => (
             <Button
               key={row.code}
               variant={row.kind === "reject" ? "danger" : row.kind === "return" ? "secondary" : "primary"}
@@ -736,7 +744,7 @@ export function WorkflowPanelView({
                       kind: "transition",
                       code: row.code,
                       label: row.label,
-                      required: row.reason_required || row.kind === "refer",
+                      required: row.kind !== "refer" && row.reason_required,
                       refer: row.kind === "refer",
                     })
                   : send("transition", { transition: row.code, reason: "" })
@@ -785,6 +793,11 @@ export function WorkflowPanelView({
               انتقال به {versionLabel(instance.migration_target.number)}
             </Button>
           )}
+          {signedTransitions && instance.actions.can_cancel && (
+            <Button variant="secondary" onClick={() => setDialog({ kind: "cancel" })}>
+              پس‌گرفتن درخواست
+            </Button>
+          )}
         </div>
       )}
       {instance.actions.transitions.some((row) => row.blocked) && (
@@ -818,6 +831,16 @@ export function WorkflowPanelView({
               ...(dialog.refer ? (referTo === "role" ? { role } : { user: target[0] }) : {}),
             })
           }
+        />
+      )}
+      {dialog?.kind === "cancel" && (
+        <ReasonForm
+          title="پس‌گرفتن درخواست"
+          submitLabel="تأیید پس‌گرفتن"
+          required={false}
+          pending={pending}
+          onCancel={() => setDialog(null)}
+          onSubmit={(reason) => send("cancel", { reason })}
         />
       )}
       {dialog?.kind === "pause" && (
@@ -931,7 +954,15 @@ export function WorkflowPanelView({
   );
 }
 
-export function WorkflowPanel({ code, id }: { code: string; id: string }) {
+export function WorkflowPanel({
+  code,
+  id,
+  signedTransitions = false,
+}: {
+  code: string;
+  id: string;
+  signedTransitions?: boolean;
+}) {
   const query = useRecordWorkflow(code, id);
   const meta = useWorkflowMeta();
   const action = useWorkflowAction();
@@ -940,7 +971,7 @@ export function WorkflowPanel({ code, id }: { code: string; id: string }) {
   if (query.isLoading || query.error || !query.data) return null;
   const instance = query.data.instance;
   if (!instance) {
-    if (!query.data.can_start) return null;
+    if (!query.data.can_start || signedTransitions) return null;
     return (
       <section className="workflow-panel" dir="rtl" aria-label="گردش‌کار">
         <p>برای این رکورد گردش‌کار منتشرشده‌ای وجود دارد اما هنوز شروع نشده است.</p>
@@ -961,6 +992,7 @@ export function WorkflowPanel({ code, id }: { code: string; id: string }) {
         instance.pending_extension &&
         decide.mutate({ id: instance.pending_extension.id, approve, reason, revision: instance.revision })
       }
+      signedTransitions={signedTransitions}
     />
   );
 }

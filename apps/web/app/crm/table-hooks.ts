@@ -143,14 +143,16 @@ export function useTasksTable({
         await Promise.all(
           projectIds.map(async (id) => [
             id,
-            await client.fetchQuery({
-              queryKey: ["project-states", workspace, id],
-              staleTime: 5 * 60_000,
-              queryFn: async () =>
-                unwrap<Raw[]>((await api.get(`/api/workspaces/${workspace}/projects/${id}/states/`)).data).map(
-                  mapState
-                ),
-            }),
+            await client
+              .fetchQuery({
+                queryKey: ["project-states", workspace, id],
+                staleTime: 5 * 60_000,
+                queryFn: async () =>
+                  unwrap<Raw[]>((await api.get(`/api/workspaces/${workspace}/projects/${id}/states/`)).data).map(
+                    mapState
+                  ),
+              })
+              .catch(() => []),
           ])
         )
       );

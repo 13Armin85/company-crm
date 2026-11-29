@@ -47,19 +47,26 @@ DEFAULT_NAVIGATION = json.loads(r"""
           "end": false
         },
         {
-          "code": "leave-requests",
-          "path": "/leave-requests",
-          "label": "درخواست مرخصی",
-          "icon": "CalendarOff",
-          "end": false
-        },
-        {
           "code": "calendar",
           "path": "/calendar",
           "label": "تقویم",
           "icon": "CalendarDays",
           "end": false
         }
+      ]
+    },
+    {
+      "id": "correspondence",
+      "label": "مکاتبات داخلی",
+      "title": "مکاتبات داخلی",
+      "icon": "FileText",
+      "items": [
+        {"code": "correspondence-mine", "path": "/correspondence", "label": "درخواست‌های من", "icon": "FileText", "end": true},
+        {"code": "correspondence-new", "path": "/correspondence/new", "label": "ایجاد درخواست", "icon": "Plus", "end": true},
+        {"code": "correspondence-drafts", "path": "/correspondence/drafts", "label": "پیش‌نویس‌ها", "icon": "FileText", "end": true},
+        {"code": "correspondence-action", "path": "/correspondence/action", "label": "موارد نیازمند اقدام", "icon": "Inbox", "end": true},
+        {"code": "correspondence-history", "path": "/correspondence/history", "label": "تاریخچه", "icon": "History", "end": true},
+        {"code": "leave-requests", "path": "/leave-requests", "label": "درخواست مرخصی", "icon": "CalendarOff", "end": false}
       ]
     },
     {

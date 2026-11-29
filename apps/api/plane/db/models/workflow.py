@@ -25,6 +25,9 @@ class WorkflowDefinition(BaseModel):
     subtype = models.ForeignKey(
         "db.EntityType", null=True, blank=True, on_delete=models.PROTECT, related_name="subtype_workflow_definitions"
     )
+    project = models.ForeignKey(
+        "db.Project", null=True, blank=True, on_delete=models.PROTECT, related_name="ticket_workflow_definitions"
+    )
     title = models.CharField(max_length=255)
     kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.STANDARD)
     is_active = models.BooleanField(default=True)
@@ -38,13 +41,23 @@ class WorkflowDefinition(BaseModel):
             # One definition of each kind per entity (without subtype) and per subtype.
             models.UniqueConstraint(
                 fields=["entity", "kind"],
-                condition=Q(subtype__isnull=True, deleted_at__isnull=True),
+                condition=Q(subtype__isnull=True, project__isnull=True, deleted_at__isnull=True),
                 name="crm_workflow_def_entity_kind",
             ),
             models.UniqueConstraint(
                 fields=["entity", "subtype", "kind"],
-                condition=Q(subtype__isnull=False, deleted_at__isnull=True),
+                condition=Q(subtype__isnull=False, project__isnull=True, deleted_at__isnull=True),
                 name="crm_workflow_def_subtype_kind",
+            ),
+            models.UniqueConstraint(
+                fields=["entity", "project", "kind"],
+                condition=Q(subtype__isnull=True, project__isnull=False, deleted_at__isnull=True),
+                name="crm_workflow_def_project_kind",
+            ),
+            models.UniqueConstraint(
+                fields=["entity", "project", "subtype", "kind"],
+                condition=Q(subtype__isnull=False, project__isnull=False, deleted_at__isnull=True),
+                name="crm_workflow_def_project_subtype_kind",
             ),
         ]
 
@@ -59,6 +72,7 @@ class WorkflowVersion(BaseModel):
     number = models.PositiveIntegerField()
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
     graph = models.JSONField(default=dict)
+    settings_snapshot = models.JSONField(null=True, blank=True)
     change_note = models.TextField(blank=True)
     published_at = models.DateTimeField(null=True, blank=True)
     published_by = models.ForeignKey(

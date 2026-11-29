@@ -90,6 +90,12 @@ describe("CRM authentication", () => {
     expect(html).not.toContain("ثبت نام");
   });
 
+  it("shows the deployed build date on the login form", () => {
+    const html = renderToStaticMarkup(<LoginForm csrf="csrf-test" updatedAt="2026-11-28T10:00:00Z" />);
+    expect(html).toContain("آخرین به‌روزرسانی سامانه");
+    expect(html).toContain('dateTime="2026-11-28T10:00:00Z"');
+  });
+
   it("disables submission while CSRF is unavailable and exposes login errors", () => {
     const html = renderToStaticMarkup(<LoginForm csrf="" errorKey="AUTHENTICATION_FAILED_SIGN_IN" />);
     expect(html).toContain('disabled=""');

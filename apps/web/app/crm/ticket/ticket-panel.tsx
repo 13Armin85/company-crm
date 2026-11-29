@@ -631,13 +631,15 @@ export function ContactDialog({
   const [resolved, setResolved] = useState<boolean | null>(null);
   const [notifyCustomer, setNotifyCustomer] = useState(false);
   const [customerId, setCustomerId] = useState(card.details.customers?.[0]?.id ?? "");
-  const [activityKind, setActivityKind] = useState<"support" | "phone">("support");
+  const [activityKind, setActivityKind] = useState<"support" | "phone">(
+    card.details.type === "تماس تلفنی" ? "phone" : "support"
+  );
   const [activityStart, setActivityStart] = useState("");
   const [activityEnd, setActivityEnd] = useState("");
   const [confirmActivity, setConfirmActivity] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const mutation = useContactResolve(id);
-  const needsActivity = resolved === true && card.details.type === "با پشتیبانی حل شد";
+  const needsActivity = resolved === true && ["با پشتیبانی حل شد", "تماس تلفنی"].includes(card.details.type ?? "");
   const startMs = Date.parse(activityStart);
   const endMs = Date.parse(activityEnd);
   const errors = [
@@ -796,10 +798,12 @@ function MemberSelect({
   value,
   onChange,
   exclude = [],
+  allowed,
 }: {
   value: string;
   onChange: (id: string) => void;
   exclude?: string[];
+  allowed?: string[];
 }) {
   const members = useMembers();
   return (
@@ -809,7 +813,7 @@ function MemberSelect({
       value={value}
       onChange={onChange}
       options={(members.data ?? [])
-        .filter((member) => !exclude.includes(member.id))
+        .filter((member) => !exclude.includes(member.id) && (!allowed || allowed.includes(member.id)))
         .map((member) => ({ id: member.id, title: member.displayName, description: member.email }))}
     />
   );
@@ -834,7 +838,7 @@ export function ReferDialog({
   const mutation = mode === "refer" ? refer : respond;
   const errors = [
     ...(mode !== "reject" && !userId ? ["گیرنده را انتخاب کنید."] : []),
-    ...(!reason.trim() ? ["دلیل الزامی است."] : []),
+    ...(mode === "reject" && !reason.trim() ? ["دلیل رد ارجاع الزامی است."] : []),
   ];
   const titles = { refer: "ارجاع تیکت", forward: "ارجاع به فرد دیگر", reject: "رد ارجاع" };
   return (
@@ -861,14 +865,15 @@ export function ReferDialog({
           value={userId}
           onChange={setUserId}
           exclude={card.active_referral ? [card.active_referral.to_id] : []}
+          allowed={card.referral_targets}
         />
       )}
       {mode === "reject" && card.active_referral && (
         <p className="ticket-muted">تیکت به ارجاع‌دهنده ({card.active_referral.by}) برمی‌گردد.</p>
       )}
       <label>
-        <span>دلیل (اجباری)</span>
-        <textarea value={reason} onChange={(event) => setReason(event.target.value)} required />
+        <span>{mode === "reject" ? "دلیل رد (اجباری)" : "توضیح ارجاع (اختیاری)"}</span>
+        <textarea value={reason} onChange={(event) => setReason(event.target.value)} required={mode === "reject"} />
       </label>
       <Errors items={submitted ? errors : []} />
       {mutation.error && <Errors items={[errorMessage(mutation.error, "ارجاع انجام نشد.")]} />}

@@ -97,7 +97,7 @@ describe("choice lists in form design", () => {
       />
     );
     expect(html).toContain("منبع گزینه‌ها (لیست پایه)");
-    expect(html).not.toContain("نام لیست جدید");
+    expect(html).toContain("ساخت لیست جدید");
     expect(html).toContain("گزینه‌های «شهرها»");
     expect(html).toContain("افزودن سریع گزینه‌ها (هر گزینه در یک خط)");
     expect(html).toContain("ساخت گزینه با تنظیمات کامل");
@@ -110,7 +110,7 @@ describe("choice lists in form design", () => {
     expect(html).toContain("مقدار پیش‌فرض");
     expect(html).toContain("گزینه فعال است");
     expect(html).toContain("پیش‌نمایش ورودی");
-    expect(html.indexOf("engine-inline-lookup")).toBeLessThan(html.indexOf("<fieldset disabled"));
+    expect(html.indexOf("engine-inline-lookup")).toBeLessThan(html.indexOf('class="engine-config-fields"'));
     expect(html).not.toContain("فیلد والد برای محدود کردن گزینه‌ها");
     expect(html).not.toContain("مقدار والد");
   });

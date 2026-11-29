@@ -3777,8 +3777,8 @@ h4 {
   background: var(--surface);
   box-shadow: var(--shadow-lg);
 }
-.action-menu button,
-.action-menu a {
+.action-menu > button,
+.action-menu > a {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3794,8 +3794,8 @@ h4 {
   text-align: right;
   text-decoration: none;
 }
-.action-menu button:hover,
-.action-menu a:hover {
+.action-menu > button:hover,
+.action-menu > a:hover {
   background: var(--surface-hover);
 }
 .action-menu .danger-action {
@@ -4278,6 +4278,13 @@ h4 {
   justify-content: center;
   font-size: var(--fs-md);
 }
+.auth-build-date {
+  margin: 14px 0 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
 .auth-card footer {
   display: flex;
   justify-content: center;
@@ -4390,7 +4397,7 @@ h4 {
   inset-block-start: auto;
   inset-inline-end: auto;
   z-index: 160;
-  width: min(300px, calc(100vw - 24px));
+  width: min(340px, calc(100vw - 24px));
   min-width: 0;
   max-height: min(520px, var(--anchor-max-height, 520px));
   overflow-y: auto;
@@ -4402,8 +4409,9 @@ h4 {
   color: var(--text-muted);
 }
 .issue-action-menu {
-  width: min(270px, calc(100vw - 24px));
-  padding: 4px;
+  padding: 6px;
+  color: var(--text-primary);
+  background: var(--surface-raised);
 }
 .issue-action-head {
   display: grid;
@@ -4413,10 +4421,9 @@ h4 {
   border-bottom: 1px solid var(--border);
 }
 .issue-action-head strong {
-  overflow: hidden;
   font-size: var(--fs-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 .issue-action-head small {
   justify-self: end;
@@ -4427,6 +4434,44 @@ h4 {
   gap: 8px;
   padding: 8px 9px;
   font-size: var(--fs-sm);
+  line-height: 1.6;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.issue-action-transfer {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 9px;
+  border-block: 1px solid var(--border);
+}
+.issue-action-transfer .searchable-select {
+  width: 100%;
+  min-width: 0;
+}
+.issue-action-transfer .searchable-select > label {
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.issue-action-transfer .selector-input-row {
+  color: var(--text-primary);
+  background: var(--surface);
+}
+.issue-action-transfer .selector-input-row input {
+  color: var(--text-primary);
+}
+.issue-transfer-options {
+  z-index: 180;
+  width: max(260px, var(--input-width, 260px));
+  max-width: calc(100vw - 24px);
+  color: var(--text-primary);
+  background: var(--surface-raised);
+}
+.issue-transfer-options .selector-single-option {
+  white-space: normal;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 .issue-action-item svg {
   flex-shrink: 0;

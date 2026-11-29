@@ -10,9 +10,11 @@ from rest_framework.response import Response
 
 from plane.app.services import workflow_actions as actions
 from plane.app.services import workflow_engine as engine
+from plane.app.services.project_visibility import visible_projects
 from plane.db.models import (
     EntityType,
     OrganizationRole,
+    Project,
     User,
     WorkflowDefinition,
     WorkflowInstance,
@@ -67,11 +69,17 @@ class WorkflowMetaEndpoint(WorkflowBase):
         code = request.query_params.get("entity")
         entities = EntityType.objects.filter(workspace=workspace, parent__isnull=True, is_active=True).order_by("title")
         result = {
+            "support_matrix": engine.support_matrix(workspace),
+            "projects": [
+                {"id": str(row.id), "name": row.name}
+                for row in visible_projects(Project.objects.filter(workspace=workspace), request.user, slug).order_by("name")
+            ],
             "entities": [
                 {
                     "code": row.code,
                     "title": row.title,
                     "adapter": row.adapter,
+                    "internal_correspondence": row.view_settings.get("internal_correspondence") is True,
                     "subtypes": [{"code": s.code, "title": s.title} for s in row.subtypes.filter(is_active=True)],
                 }
                 for row in entities
@@ -214,8 +222,10 @@ class WorkflowRecordEndpoint(WorkflowBase):
             return Response({"instance": engine.instance_payload(instance, request.user, request), "can_start": False})
         from plane.app.services.entity_records import get_record
 
-        row, _ = get_record(entity, request.user, record_id, request)
-        definition = engine.definition_for(entity, row.subtype if row else None)
+        row, native = get_record(entity, request.user, record_id, request)
+        definition = engine.definition_for(
+            entity, row.subtype if row else None, project_id=getattr(native, "project_id", None)
+        )
         return Response({"instance": None, "can_start": definition is not None})
 
     def post(self, request, slug, entity_code, record_id):

@@ -110,6 +110,7 @@ export function DefinitionEditor({
                 "numbering",
                 "record_permissions",
                 "navigation_category",
+                "navigation_order",
               ]
             : kind === "lookups"
               ? ["code", "title", "description", "is_active"]
@@ -132,28 +133,7 @@ export function DefinitionEditor({
                     "hidden_from_form",
                   ];
         const payload = Object.fromEntries(
-          keys
-            .filter(
-              (key) =>
-                key in data &&
-                !(
-                  locked &&
-                  ![
-                    "title",
-                    "help_text",
-                    "placeholder",
-                    "is_active",
-                    "show_in_summary",
-                    "searchable",
-                    "filterable",
-                    "table_visible",
-                    "hidden_from_form",
-                    "code",
-                    "config",
-                  ].includes(key)
-                )
-            )
-            .map((key) => [key, data[key as keyof EditableDefinition]])
+          keys.filter((key) => key in data).map((key) => [key, data[key as keyof EditableDefinition]])
         );
         try {
           const saved = await mutation.mutateAsync({
@@ -259,6 +239,18 @@ export function DefinitionEditor({
               </select>
             </label>
           ) : null}
+          {!data.adapter && data.navigation_category === "correspondence" && (
+            <label>
+              ترتیب نمایش نوع درخواست
+              <input
+                type="number"
+                min={0}
+                max={9999}
+                value={data.navigation_order ?? 0}
+                onChange={(event) => set("navigation_order", Number(event.target.value))}
+              />
+            </label>
+          )}
           <label>
             آیکون یا ایموجی
             <input value={data.icon || ""} onChange={(e) => set("icon", e.target.value)} />
@@ -368,16 +360,9 @@ export function DefinitionEditor({
       )}
       {kind === "fields" && (
         <>
-          {locked && (
-            <p className="engine-notice">
-              این فیلد استفاده شده است؛ نوع و قواعد اصلی آن ثابت می‌مانند. نام، نمایش و مقدار اولیه را می‌توانید ویرایش
-              کنید.
-            </p>
-          )}
           <SearchableSelect
             label="نوع ورودی"
             value={data.kind || "short_text"}
-            disabled={locked}
             options={catalog?.field_kinds.map((k) => ({ id: k.code, title: k.title })) || []}
             onChange={(v) => {
               set("kind", v as FieldKind);
@@ -416,16 +401,15 @@ export function DefinitionEditor({
                 onChange={(id) => set("lookup", id)}
                 lookups={lookups}
                 values={lookupValues}
-                selectionDisabled={locked}
+                selectionDisabled={false}
               />
             )}
-            <fieldset disabled={locked} className="engine-config-fields">
+            <fieldset className="engine-config-fields">
               <legend>قواعد پر کردن</legend>
               {data.kind === "relation" && (
                 <>
                   <SearchableSelect
                     label="به کدام بخش متصل شود؟"
-                    disabled={locked}
                     value={data.relation_entity || ""}
                     options={
                       catalog?.entities.filter((e) => !e.parent).map((e) => ({ id: e.id, title: e.title })) || []
@@ -546,17 +530,28 @@ export function DefinitionEditor({
                   <legend>مقدار اولیه</legend>
                   <SearchableSelect
                     label="ورودی با چه مقداری پر شود؟"
-                    disabled={locked}
                     value={defaultMode}
                     options={[
                       { id: "constant", title: "خالی یا یک مقدار ثابت" },
                       { id: "current_user", title: "کاربر جاری" },
                       { id: "today", title: "امروز" },
                       { id: "now", title: "زمان جاری" },
+                      { id: "profile_name", title: "نام کاربر از پروفایل" },
+                      { id: "profile_unit", title: "واحد سازمانی کاربر" },
+                      { id: "profile_role", title: "سمت کاربر" },
                     ].filter((option) => option.id === "constant" || dynamicDefaultsFor(data.kind).includes(option.id))}
                     onChange={(mode) =>
                       updateConfig({
-                        default_dynamic: mode === "constant" ? "" : (mode as "today" | "now" | "current_user"),
+                        default_dynamic:
+                          mode === "constant"
+                            ? ""
+                            : (mode as
+                                | "today"
+                                | "now"
+                                | "current_user"
+                                | "profile_name"
+                                | "profile_unit"
+                                | "profile_role"),
                         default: null,
                       })
                     }
@@ -573,7 +568,6 @@ export function DefinitionEditor({
                       }}
                       value={constant ?? null}
                       onChange={(value) => updateConfig({ default: value })}
-                      disabled={locked}
                     />
                   )}
                 </fieldset>
@@ -616,41 +610,6 @@ export function DefinitionEditor({
                   label="نمونهٔ ورودی"
                   showClear={false}
                 />
-              </fieldset>
-            )}
-            {locked && data.kind !== "computed" && (
-              <fieldset>
-                <legend>مقدار اولیه ورودی</legend>
-                <SearchableSelect
-                  label="ورودی با چه مقداری پر شود؟"
-                  value={defaultMode}
-                  options={[
-                    { id: "constant", title: "خالی یا یک مقدار ثابت" },
-                    { id: "current_user", title: "کاربر جاری" },
-                    { id: "today", title: "امروز" },
-                    { id: "now", title: "زمان جاری" },
-                  ].filter((option) => option.id === "constant" || dynamicDefaultsFor(data.kind).includes(option.id))}
-                  onChange={(mode) =>
-                    updateConfig({
-                      default_dynamic: mode === "constant" ? "" : (mode as "today" | "now" | "current_user"),
-                      default: null,
-                    })
-                  }
-                />
-                {defaultMode === "constant" && (
-                  <DefaultValueEditor
-                    field={{
-                      id: row?.id,
-                      code: data.code || "",
-                      kind: data.kind!,
-                      config,
-                      lookup: data.lookup,
-                      relation_entity: data.relation_entity,
-                    }}
-                    value={constant ?? null}
-                    onChange={(value) => updateConfig({ default: value })}
-                  />
-                )}
               </fieldset>
             )}
             <fieldset>
