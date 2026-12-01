@@ -7,13 +7,25 @@ an envelope with the current slice and the totals needed for the pager.
 
 from math import ceil
 
-from django.db.models import Q
+from django.db.models import Count, Q
 from rest_framework.response import Response
 
 PAGE_SIZES = (10, 25, 50, 100)
 DEFAULT_PAGE_SIZE = 25
 # Persian keyboards and imported data mix Arabic and Persian letter forms.
 _VARIANTS = (("ي", "ی"), ("ك", "ک"), ("ة", "ه"), ("ۀ", "ه"))
+
+
+def count_by_filters(queryset, filters):
+    """Count overlapping views in one round trip, preserving distinct issue IDs."""
+    # Scope by IDs first: reverse relations can duplicate rows, and correlated
+    # EXISTS predicates must bind to the outer issue, not a DISTINCT wrapper.
+    scoped = queryset.model.objects.filter(pk__in=queryset.order_by().values("pk"))
+    counts = scoped.aggregate(**{
+        f"count_{key}": Count("pk", filter=condition, distinct=True)
+        for key, condition in filters.items()
+    })
+    return {key: counts[f"count_{key}"] for key in filters}
 
 
 def wants_page(request):

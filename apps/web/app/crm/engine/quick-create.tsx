@@ -15,11 +15,15 @@ export default function QuickCreate() {
   const projectId = location.pathname.match(/^\/projects\/([^/]+)/)?.[1];
   const code = kind === "project" ? "project" : "ticket";
   const ticket = catalog.data?.entities.find((entity) => entity.code === "ticket" && !entity.parent);
-  const ticketTypes = (catalog.data?.entities.filter((entity) => entity.parent === ticket?.id && entity.is_active) ?? [])
+  const ticketTypes = (
+    catalog.data?.entities.filter((entity) => entity.parent === ticket?.id && entity.is_active) ?? []
+  )
     .slice()
-    .toSorted((left, right) =>
-      (left.ticket_type_order ?? Number.MAX_SAFE_INTEGER) - (right.ticket_type_order ?? Number.MAX_SAFE_INTEGER) ||
-      left.title.localeCompare(right.title, "fa")
+    // oxlint-disable-next-line unicorn/no-array-sort -- Keep compatibility with the ES2022 browser target.
+    .sort(
+      (left, right) =>
+        (left.ticket_type_order ?? Number.MAX_SAFE_INTEGER) - (right.ticket_type_order ?? Number.MAX_SAFE_INTEGER) ||
+        left.title.localeCompare(right.title, "fa")
     );
   return (
     <AccessModal title={kind === "project" ? "پروژه جدید" : "تیکت جدید"} onClose={() => close(false)}>

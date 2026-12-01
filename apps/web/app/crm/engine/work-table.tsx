@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { memo, useContext } from "react";
 import { TicketDeadlineBadge } from "../ticket/deadline-badge";
 import { Link } from "react-router";
 import { IdentifierBadge, SearchableSelect } from "@plane/ui";
@@ -81,7 +81,7 @@ function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolean }) {
   );
 }
 
-export function WorkTable({
+export const WorkTable = memo(function WorkTable({
   issues,
   code = "ticket",
   readOnly = false,
@@ -193,4 +193,4 @@ export function WorkTable({
       </tbody>
     </SurfaceTable>
   );
-}
+});

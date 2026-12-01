@@ -7,17 +7,19 @@ mirror the browser code they replace (filter-rules.ts and task-access.ts).
 
 import re
 from datetime import timedelta
+from uuid import UUID
 
 from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.utils import timezone
 from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError
 
 from plane.app.permissions.crm import require_permission
 from plane.app.serializers.workspace_task import WorkspaceTaskSerializer
 from plane.app.services.access_control import has_permission
 from plane.app.services.project_visibility import visible_projects
 from plane.app.services.table_filters import UNASSIGNED, WORKSPACE_TASKS, deadline_q, parse_day, status_q
-from plane.app.services.table_page import list_values, normalize, paginate
+from plane.app.services.table_page import count_by_filters, list_values, normalize, paginate
 from plane.app.services.task_policy import is_workspace_administrator
 from plane.app.services.task_visibility import visible_issues, personal_issue_q
 from plane.app.views.base import BaseAPIView
@@ -34,6 +36,16 @@ STANDALONE_STATUS = {
 PRIORITIES = {"urgent", "high", "medium", "low", "none"}
 DONE = Q(project__isnull=False, state__group="completed") | Q(project__isnull=True, status="done")
 ARCHIVED = Q(archived_at__isnull=False) | Q(project__archived_at__isnull=False)
+
+
+def _identifier_values(request, param, sentinel):
+    values = list_values(request, param)
+    if len(values) > 100:
+        raise ValidationError({param: "حداکثر ۱۰۰ مورد انتخاب کنید."})
+    try:
+        return [str(UUID(value)) if value != sentinel else value for value in values]
+    except (ValueError, AttributeError):
+        raise ValidationError({param: "شناسهٔ انتخاب‌شده معتبر نیست."})
 
 
 def _statuses(values):
@@ -74,74 +86,73 @@ class TaskTableEndpoint(BaseAPIView):
     @require_permission("Issue.View")
     def get(self, request, slug):
         user = request.user
+        project_ids = _identifier_values(request, "project_ids", WORKSPACE_TASKS)
+        assignee_ids = _identifier_values(request, "assignee_ids", UNASSIGNED)
+        search = request.query_params.get("q", "").strip()
+        if len(search) > 300 or len(search.split()) > 20:
+            raise ValidationError({"q": "جست‌وجو حداکثر ۳۰۰ نویسه و ۲۰ واژه باشد."})
         admin = is_workspace_administrator(user, slug)
         sent_ids = TicketRoutingDecision.objects.filter(issue__workspace__slug=slug, outcome="referred", referred_by=user).values("issue_id")
         all_referred_ids = TicketRoutingDecision.objects.filter(issue__workspace__slug=slug, outcome="referred").values("issue_id")
         referred_by_me = Q(pk__in=sent_ids)
         assigned_to_me = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=user)
-        rows = (
-            visible_issues(Issue.objects.filter(workspace__slug=slug, is_draft=False, project__deleted_at__isnull=True), user, slug, request=request)
-            .exclude(state__group="triage")
-            .annotate(
-                was_assigned_to_me=Exists(
-                    IssueAssignee.all_objects.filter(workspace__slug=slug, issue_id=OuterRef("pk"), assignee=user)
-                )
-                | Exists(
-                    IssueActivity.all_objects.filter(
-                        workspace__slug=slug, issue_id=OuterRef("pk"), field="assignees"
-                    ).filter(Q(old_identifier=user.id) | Q(new_identifier=user.id))
-                )
-                | Exists(
-                    Notification.all_objects.filter(
-                        workspace__slug=slug,
-                        receiver=user,
-                        entity_name="workspace_task",
-                        sender="crm:workspace_task",
-                        entity_identifier=OuterRef("pk"),
-                        data__issue_activity__field="assignees",
-                    ).filter(
-                        Q(data__issue_activity__new_identifier=str(user.id))
-                        | Q(data__issue_activity__old_identifier=str(user.id))
-                    )
-                ),
-                mine=Exists(assigned_to_me),
-            )
+        was_assigned = (
+            Exists(IssueAssignee.all_objects.filter(workspace__slug=slug, issue_id=OuterRef("pk"), assignee=user))
+            | Exists(IssueActivity.all_objects.filter(
+                workspace__slug=slug, issue_id=OuterRef("pk"), field="assignees"
+            ).filter(Q(old_identifier=user.id) | Q(new_identifier=user.id)))
+            | Exists(Notification.all_objects.filter(
+                workspace__slug=slug, receiver=user, entity_name="workspace_task", sender="crm:workspace_task",
+                entity_identifier=OuterRef("pk"), data__issue_activity__field="assignees",
+            ).filter(
+                Q(data__issue_activity__new_identifier=str(user.id))
+                | Q(data__issue_activity__old_identifier=str(user.id))
+            ))
         )
+        assigned = Q(Exists(assigned_to_me))
+        rows = visible_issues(
+            Issue.objects.filter(workspace__slug=slug, is_draft=False, project__deleted_at__isnull=True),
+            user, slug, request=request,
+        ).exclude(state__group="triage")
         can_view_all = has_permission(user, slug, "Issue.ViewAll", request=request)
         view = request.query_params.get("view", "all") if can_view_all else "mine"
         today = parse_day(request.query_params.get("today")) or timezone.localdate()
-        received = Q(mine=True) & ~Q(created_by=user) & ~DONE & ~ARCHIVED
+        received = assigned & ~Q(created_by=user) & ~DONE & ~ARCHIVED
         if view == "mine":
             # A sent task remains in the sender's own work alongside the recipient's.
-            personal = rows.filter(personal_issue_q(user, slug))
-            mine = personal.filter(Q(mine=True) | Q(assignee=user) | Q(created_by=user)).exclude(ARCHIVED)
-            open_rows = mine.exclude(DONE)
-            tabs = {
+            personal = personal_issue_q(user, slug)
+            mine = personal & (assigned | Q(assignee=user) | Q(created_by=user)) & ~ARCHIVED
+            open_rows = mine & ~DONE
+            tab_filters = {
                 "all": open_rows,
                 "history": personal,
-                "done": personal.filter(DONE),
-                "referred": rows.filter(referred_by_me).exclude(ARCHIVED),
-                "today": open_rows.filter(target_date__isnull=False, target_date__lte=today),
-                "upcoming": open_rows.filter(Q(target_date__isnull=True) | Q(target_date__gt=today)),
+                "done": personal & DONE,
+                "referred": referred_by_me & ~ARCHIVED,
+                "today": open_rows & Q(target_date__isnull=False, target_date__lte=today),
+                "upcoming": open_rows & (Q(target_date__isnull=True) | Q(target_date__gt=today)),
             }
-            completed_week = mine.filter(completed_at__gte=timezone.now() - timedelta(days=7))
-            extra = {"stats": {"completed_this_week": completed_week.count()}}
+            counts = count_by_filters(rows, {
+                **tab_filters,
+                "completed_week": mine & Q(completed_at__gte=timezone.now() - timedelta(days=7)),
+            })
+            extra = {"stats": {"completed_this_week": counts.pop("completed_week")}}
         else:
             rows = rows.exclude(ARCHIVED)
-            tabs = (
-                {"all": rows, "referred": rows.filter(pk__in=all_referred_ids)}
+            tab_filters = (
+                {"all": Q(), "referred": Q(pk__in=all_referred_ids)}
                 if admin
                 else {
-                    "all": rows,
-                    "received": rows.filter(received),
-                    "history": rows.filter(Q(was_assigned_to_me=True) | Q(mine=True)),
-                    "sent": rows.filter(created_by=user, mine=False),
+                    "all": Q(),
+                    "received": received,
+                    "history": Q(was_assigned) | assigned,
+                    "sent": (Q(created_by=user) & ~assigned),
                 }
             )
             extra = {}
-        extra["tab_counts"] = {key: queryset.count() for key, queryset in tabs.items()}
+            counts = count_by_filters(rows, tab_filters)
+        extra["tab_counts"] = counts
         tab = request.query_params.get("tab", "")
-        rows = tabs.get(tab) if tab in tabs else next(iter(tabs.values()))
+        rows = rows.filter(tab_filters.get(tab, next(iter(tab_filters.values()))))
 
         statuses = list_values(request, "statuses")
         if statuses:
@@ -149,13 +160,11 @@ class TaskTableEndpoint(BaseAPIView):
         priorities = [value.lower() for value in list_values(request, "priorities") if value.lower() in PRIORITIES]
         if priorities:
             rows = rows.filter(priority__in=priorities)
-        project_ids = list_values(request, "project_ids")
         if project_ids:
             rows = rows.filter(
                 Q(project_id__in=[value for value in project_ids if value != WORKSPACE_TASKS])
                 | (Q(project__isnull=True) if WORKSPACE_TASKS in project_ids else Q(pk__in=[]))
             )
-        assignee_ids = list_values(request, "assignee_ids")
         if assignee_ids:
             named = [value for value in assignee_ids if value != UNASSIGNED]
             query = Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee_id__in=named))
@@ -163,7 +172,6 @@ class TaskTableEndpoint(BaseAPIView):
                 query = query | ~Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk")))
             rows = rows.filter(query)
         rows = rows.filter(deadline_q(request, "target_date", completed=DONE))
-        search = request.query_params.get("q", "").strip()
         if search:
             rows = rows.filter(pk__in=rows.filter(_search(search)).values("pk"))
         # Ticket 5 ready filters (من / بدون مسئول / عقب‌افتاده / بسته‌شده) on top of the same visibility,
@@ -177,6 +185,7 @@ class TaskTableEndpoint(BaseAPIView):
         rows = rows.order_by("-created_at", "id")
 
         def serialize(chunk):
+            chunk = list(chunk.annotate(was_assigned_to_me=was_assigned))
             ids = [row.id for row in chunk]
             project_items = {
                 row.id: row
@@ -223,4 +232,6 @@ class TaskTableEndpoint(BaseAPIView):
                     )
             return results
 
-        return paginate(request, rows, serialize, extra={**extra, "is_admin": admin})
+        response = paginate(request, rows, serialize, extra={**extra, "is_admin": admin})
+        response["Cache-Control"] = "private, no-store"
+        return response

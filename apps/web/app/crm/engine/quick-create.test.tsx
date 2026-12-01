@@ -63,12 +63,16 @@ describe("quick create ticket type", () => {
     state.entities = [
       entity("ticket", "تیکت"),
       { ...entity("ticket-phone", "تماس تلفنی", "ticket"), ticket_type_order: 7 },
-      { ...entity("ticket-support-solved", "با پشتیبانی حل شد", "ticket"), ticket_type_order: 1 },
+      { ...entity("ticket-support-solved", "حل پشتیبانی", "ticket"), ticket_type_order: 1 },
       { ...entity("ticket-bug", "خطا", "ticket"), ticket_type_order: 2 },
+      { ...entity("ticket-other", "سایر", "ticket"), ticket_type_order: 6 },
     ];
     const html = renderToStaticMarkup(<QuickCreate />);
     expect(html.indexOf('value="ticket-support-solved"')).toBeLessThan(html.indexOf('value="ticket-bug"'));
     expect(html.indexOf('value="ticket-bug"')).toBeLessThan(html.indexOf('value="ticket-phone"'));
+    expect(html).toContain("حل پشتیبانی");
+    expect(html).toContain('value="ticket-other">سایر</option>');
+    expect(html).not.toContain("با پشتیبانی حل شد");
   });
 
   it("keeps the project form available without ticket types", () => {

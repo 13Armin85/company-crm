@@ -44,12 +44,12 @@ def endpoint(workspace, suffix):
 def test_standard_ticket_types_are_seeded_once_and_have_published_forms(engine):
     workspace, _, _ = engine
     initialize_engine(workspace)
-    expected = {"با پشتیبانی حل شد", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر مشکلات", "تماس تلفنی"}
+    expected = {"حل پشتیبانی", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر", "تماس تلفنی"}
     native = IssueType.objects.filter(workspace=workspace, name__in=expected)
     assert set(native.values_list("name", flat=True)) == expected
     assert native.count() == 7
     assert list(native.order_by("level").values_list("name", flat=True)) == [
-        "با پشتیبانی حل شد", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر مشکلات", "تماس تلفنی"
+        "حل پشتیبانی", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر", "تماس تلفنی"
     ]
     for ticket_type in native:
         subtype = EntityType.objects.get(

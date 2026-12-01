@@ -373,14 +373,14 @@ def test_type_default_target_needs_permission(org):
 
 def test_ticket_type_order_starts_with_support_solved_and_manager_can_reorder(org):
     workspace = org["workspace"]
-    names = ["سایر مشکلات", "خطا", "با پشتیبانی حل شد"]
+    names = ["سایر", "خطا", "حل پشتیبانی"]
     for name in names:
         IssueType.objects.get_or_create(workspace=workspace, name=name)
     url = f"/api/workspaces/{workspace.slug}/ticket-types/"
     admin = client_for(org["admin"])
     before = admin.get(url)
     assert before.status_code == 200
-    assert {"با پشتیبانی حل شد", "خطا", "سایر مشکلات"}.issubset({row["name"] for row in before.data})
+    assert {"حل پشتیبانی", "خطا", "سایر"}.issubset({row["name"] for row in before.data})
     order = [row["id"] for row in reversed(before.data)]
     assert client_for(org["employee"]).patch(url, {"order": order}, format="json").status_code == 403
     assert admin.patch(url, {"order": order[:-1]}, format="json").status_code == 400

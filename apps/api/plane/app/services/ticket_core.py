@@ -115,29 +115,37 @@ def unassigned_q():
     return ~Q(Exists(active)) | Q(Exists(queued))
 
 
-def preset_filter(queryset, preset, user, now=None):
-    """Ready filters of ن۷; applied after the visibility filter, never instead of it."""
+def preset_q(preset, user, now=None):
+    """Shared predicates for the ready filters and their counters."""
     if preset in (None, "", "all"):
-        return queryset
+        return Q()
     if preset == "mine":
-        return queryset.filter(issue_assignee__assignee=user, issue_assignee__deleted_at__isnull=True).distinct()
+        return Q(Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=user)))
     if preset == "unassigned":
-        return queryset.filter(unassigned_q())
+        return unassigned_q()
     if preset == "overdue":
-        return queryset.filter(overdue_q(now))
+        return overdue_q(now)
     if preset == "closed":
-        return queryset.exclude(open_q())
+        return ~open_q()
     if preset == "portal":
         # Ticket 7: the portal triage queue is a filter on the same work list, not a separate page.
-        return queryset.filter(portal_account__isnull=False, portal_stage__in=("pending", "awaiting_customer"))
+        return Q(portal_account__isnull=False, portal_stage__in=("pending", "awaiting_customer"))
     raise ValidationError({"preset": "فیلتر آماده معتبر نیست."})
+
+
+def preset_filter(queryset, preset, user, now=None):
+    """Ready filters of ن۷; applied after visibility, never instead of it."""
+    return queryset.filter(preset_q(preset, user, now)).distinct()
 
 
 PRESETS = ("all", "mine", "unassigned", "overdue", "closed", "portal")
 
 
 def preset_counts(queryset, user, now=None):
-    return {name: preset_filter(queryset, name, user, now).order_by().values("pk").distinct().count() for name in PRESETS}
+    from .table_page import count_by_filters
+
+    now = now or timezone.now()
+    return count_by_filters(queryset, {name: preset_q(name, user, now) for name in PRESETS})
 
 
 # ---------------------------------------------------------------- helpers

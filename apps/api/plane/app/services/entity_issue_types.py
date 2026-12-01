@@ -21,12 +21,12 @@ from plane.db.models import (
 
 SOURCE = "crm-entity-engine"
 DEFAULT_TICKET_TYPES = (
-    ("support-solved", "با پشتیبانی حل شد"),
+    ("support-solved", "حل پشتیبانی"),
     ("bug", "خطا"),
     ("feature", "قابلیت جدید"),
     ("update", "به‌روزرسانی"),
     ("it-service", "خدمات IT"),
-    ("other", "سایر مشکلات"),
+    ("other", "سایر"),
     ("phone", "تماس تلفنی"),
 )
 PHONE_REASON_FIELD = "ticket_phone_reason"
@@ -105,7 +105,11 @@ def _with_phone_reason(layout):
 def ensure_default_ticket_types(workspace):
     """Seed standard ticket choices without changing administrator types."""
     for position, (code, name) in enumerate(DEFAULT_TICKET_TYPES, 1):
-        native = IssueType.objects.filter(workspace=workspace, name=name, deleted_at__isnull=True).first()
+        native = IssueType.objects.filter(
+            workspace=workspace, external_source=SOURCE, external_id=f"ticket-{code}", deleted_at__isnull=True
+        ).first()
+        if native is None:
+            native = IssueType.objects.filter(workspace=workspace, name=name, deleted_at__isnull=True).first()
         if native is None:
             native = IssueType.objects.create(
                 workspace=workspace,

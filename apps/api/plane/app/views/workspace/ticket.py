@@ -98,7 +98,7 @@ class TicketTargetEndpoint(TicketAPIView):
 
 
 class TicketTypeListEndpoint(TicketAPIView):
-    DEFAULT_ORDER = ("با پشتیبانی حل شد", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر مشکلات", "تماس تلفنی")
+    DEFAULT_ORDER = ("حل پشتیبانی", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر", "تماس تلفنی")
 
     def rows(self, workspace):
         from plane.db.models import IssueType

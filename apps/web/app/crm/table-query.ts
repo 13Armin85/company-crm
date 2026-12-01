@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { useUIStore } from "./store";
 
@@ -56,6 +56,18 @@ export function useTablePaging(table: string, resetKey: unknown) {
 
 type Params = Record<string, string | number | boolean | string[] | undefined | null>;
 
+/** Never keep another workspace's rows visible during a workspace switch. */
+export function canKeepTablePage(
+  previousKey: readonly unknown[] | undefined,
+  key: string,
+  slug: string,
+  view?: unknown
+) {
+  if (previousKey?.[0] !== key || previousKey[1] !== slug) return false;
+  const previousParams = previousKey[3] as Params | undefined;
+  return previousParams?.view === view;
+}
+
 const toQuery = (params: Params) =>
   Object.fromEntries(
     Object.entries(params)
@@ -77,10 +89,11 @@ export function usePagedTable<Row, Mapped = Row, Extra extends object = object>(
 }) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
   const query = toQuery(options.params);
-  return useQuery({
+  return useQuery<PageEnvelope<Row> & Extra & { rows: Mapped[] }>({
     queryKey: [options.key, slug, "page", query, options.page, options.pageSize],
     enabled: Boolean(slug) && options.enabled !== false,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, previousQuery) =>
+      canKeepTablePage(previousQuery?.queryKey, options.key, slug, query.view) ? previous : undefined,
     queryFn: async ({ signal }) => {
       const envelope = (
         await api.get<PageEnvelope<Row> & Extra>(options.path(slug), {

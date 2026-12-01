@@ -1207,7 +1207,7 @@ def timeline(instance):
     ]
 
 
-FAST_PATH_TICKET_TITLES = {"با پشتیبانی حل شد", "تماس تلفنی"}
+FAST_PATH_TICKET_TITLES = {"حل پشتیبانی", "با پشتیبانی حل شد", "تماس تلفنی"}
 
 
 def is_fast_path_ticket_type(subtype=None, native=None):
