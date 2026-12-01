@@ -70,36 +70,18 @@ beforeEach(() => {
 });
 
 describe.each(["overview", "issues", "board"])("project task menu in %s", (tab) => {
-  it.each(["createdById", "projectLeadId"])("offers transfers for the %s owner using the current project", (field) => {
+  it.each(["createdById", "projectLeadId"])("keeps operations and removes direct assignment for %s", (field) => {
     state.project = { id: "project", name: "پروژه", identifier: "PRJ", [field]: "project-owner" };
     const html = renderTab(tab);
-    if (tab === "board") {
-      expect(html).not.toContain('aria-label="عملیات کار"');
-      expect(html).toContain("kanban-transfer-control");
-    } else {
-      expect(html).toContain('aria-label="عملیات کار"');
-      expect(html).toContain('aria-haspopup="menu"');
-      expect(html).not.toContain("kanban-transfer-control");
-    }
-    expect(html).not.toContain("issue-status-control");
+    expect(html).toContain('aria-label="عملیات کار"');
+    expect(html).not.toContain("kanban-transfer-control");
+    expect(html).not.toContain("مسئول جدید");
+    expect(html).not.toContain("حذف کار");
   });
-
-  it("offers the same menu to the assignee and authorized editor", () => {
-    state.userId = "assignee";
-    const control = tab === "board" ? "kanban-transfer-control" : 'aria-label="عملیات کار"';
-    expect(renderTab(tab)).toContain(control);
-    state.userId = "editor";
-    state.permissions.push("Issue.Edit");
-    expect(renderTab(tab)).toContain(control);
-  });
-
-  it("does not offer another member's task actions or bypass the assignment permission", () => {
+  it("keeps details available without an assignment grant", () => {
     state.userId = "unrelated";
-    expect(renderTab(tab)).not.toContain('aria-label="عملیات کار"');
-    expect(renderTab(tab)).not.toContain("kanban-transfer-control");
-    state.userId = "project-owner";
     state.permissions = [];
-    expect(renderTab(tab)).not.toContain('aria-label="عملیات کار"');
+    expect(renderTab(tab)).toContain('aria-label="عملیات کار"');
     expect(renderTab(tab)).not.toContain("kanban-transfer-control");
   });
 });

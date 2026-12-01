@@ -179,15 +179,11 @@ export const useReassignIssue = (slug: string) => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ issue, assigneeId }: { issue: Issue; assigneeId: string }) =>
-      issue.scope === "workspace"
-        ? api.patch(`/api/workspaces/${slug}/tasks/${issue.id}/`, { assignee_id: assigneeId })
-        : api.patch(`/api/workspaces/${slug}/projects/${issue.projectId}/issues/${issue.id}/`, {
-            assignee_ids: [assigneeId],
-          }),
+      api.post(`/api/workspaces/${slug}/tickets/${issue.id}/refer/`, { user_id: assigneeId, reason: "" }),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["issues", slug] });
       client.invalidateQueries({ queryKey: ["task-history", slug] });
-      toastSuccess("مسئول کار تغییر کرد");
+      toastSuccess("تیکت ارجاع شد");
       client.invalidateQueries({ queryKey: ["notifications", slug] });
     },
     onError: (error) => toastError(error, "انتقال کار انجام نشد"),

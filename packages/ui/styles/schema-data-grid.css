@@ -95,6 +95,13 @@
   max-width: 100%;
   min-width: 0;
 }
+.schema-data-grid .schema-grid-text {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .schema-data-grid .schema-grid-selection {
   position: sticky;
   right: 0;

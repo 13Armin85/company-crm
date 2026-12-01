@@ -146,6 +146,9 @@ class WorkspaceUserProfileIssuesEndpoint(BaseAPIView):
             project__project_projectmember__is_active=True,
         )
 
+        from plane.app.services.task_visibility import visible_issues
+
+        issue_queryset = visible_issues(issue_queryset, request.user, slug, request=request)
         # Apply filtering from filterset
         issue_queryset = self.filter_queryset(issue_queryset)
 
@@ -387,6 +390,11 @@ class WorkspaceUserActivityEndpoint(BaseAPIView):
             actor=user_id,
         ).select_related("actor", "workspace", "issue", "project")
 
+        from plane.app.services.task_visibility import visible_issues
+
+        queryset = queryset.filter(issue_id__in=visible_issues(
+            Issue.objects.filter(workspace__slug=slug), request.user, slug, request=request,
+        ).values("id"))
         if projects:
             queryset = queryset.filter(project__in=projects)
 

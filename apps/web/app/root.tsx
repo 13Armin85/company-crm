@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useEffect } from "react";
 import { localizeError } from "./crm/error-messages";
 import { clearFieldValidation, localizeInvalidField } from "./crm/form-validation";
+import { OverflowTooltip } from "./overflow-tooltip";
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
 import type { LinksFunction, MetaFunction } from "react-router";
 import appStyles from "@/styles/index.css?url";
@@ -51,6 +52,7 @@ export function Layout({ children }: { children: ReactNode }) {
       </head>
       <body>
         {children}
+        <OverflowTooltip />
         <ScrollRestoration />
         <Scripts />
       </body>

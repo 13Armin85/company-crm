@@ -1,0 +1,53 @@
+/* Single-line controls must fit Persian ascenders/descenders as well as padding.
+   A font-relative minimum also keeps enlarged text and compact density readable. */
+:root
+  :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):not(
+        [type="hidden"]
+      ):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),
+    select:not([multiple])
+  ) {
+  box-sizing: border-box;
+  height: auto;
+  min-height: calc(1.9em + 14px);
+  max-height: none;
+  padding-block: 6px;
+  line-height: 1.9;
+}
+:root textarea,
+:root select[multiple] {
+  line-height: 1.9;
+  padding-block: 8px;
+}
+:root
+  :is(
+    .selector-input-row,
+    .crm-member-select-control,
+    .schema-tag-input,
+    .selector-trigger,
+    .persian-date-trigger,
+    .schema-picker-trigger,
+    .search-box,
+    .engine-entity-search-control
+  ) {
+  height: auto;
+  min-height: calc(1.9em + 14px);
+  max-height: none;
+  line-height: 1.9;
+}
+:root :is(.selector-input-row, .crm-member-select-control) > input {
+  flex: 1 1 0%;
+  min-width: 0;
+  padding-inline: 12px;
+}
+:root :is(.selector-input-row, .crm-member-select-control) > button {
+  flex: 0 0 36px;
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+  align-self: stretch;
+}
+:root :is(.selector-option-text, .crm-member-select-name, .selector-trigger > span) {
+  line-height: 1.9;
+  padding-block: 2px;
+}

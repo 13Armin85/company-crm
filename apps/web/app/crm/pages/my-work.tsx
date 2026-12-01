@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router";
 import { ErrorState } from "../error-state";
 import { TicketPresetBar } from "../ticket/preset-bar";
 import type { PresetId } from "../ticket/model";
@@ -15,14 +16,14 @@ import { useDebouncedValue, useTablePaging } from "../table-query";
 import { TablePagination } from "../table-pagination";
 
 export default function MyWorkPage() {
-  const [tab, setTab] = useState("all");
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState(searchParams.get("tab") === "referred" ? "referred" : "all");
   const [view, setView] = useState<"list" | "board">("list");
   const [query, setQuery] = useState("");
   const { data: currentUser, isLoading: userLoading } = useCurrentUser();
   const { data: access } = useWorkspaceAccess();
   const canCreate = access?.can("Issue.Create") === true;
   const setCreate = useUIStore((state) => state.setCreateOpen);
-  const isAdmin = access?.is_admin === true;
   const slug = useUIStore((state) => state.workspaceSlug) ?? "";
   const updateStatus = useUpdateIssueStatus(slug);
   const reassign = useReassignIssue(slug);
@@ -37,9 +38,11 @@ export default function MyWorkPage() {
   const isLoading = !access || table.isLoading;
   const items = [
     { id: "all", label: "دریافتی‌های فعلی", count: counts.all },
+    { id: "referred", label: "ارجاع شده توسط من", count: counts.referred },
     { id: "today", label: "امروز و عقب‌افتاده", count: counts.today },
     { id: "upcoming", label: "پیش‌رو", count: counts.upcoming },
-    ...(isAdmin ? [{ id: "done", label: "انجام‌شده", count: counts.done }] : []),
+    { id: "done", label: "انجام‌شده", count: counts.done },
+    { id: "history", label: "همهٔ کارهای من", count: counts.history },
   ];
   const pager = (
     <TablePagination
@@ -177,14 +180,20 @@ export default function MyWorkPage() {
           <IssueKanbanBoard
             issues={visible}
             onStatusChange={(issue, status) => updateStatus.mutate({ issue, status })}
-            readOnly={tab === "done"}
+            readOnly={tab === "done" || tab === "history"}
             allowTransfer
             transferMembers={members}
             transferDisabled={reassign.isPending}
             onAssigneeChange={(issue, assigneeId) => reassign.mutate({ issue, assigneeId })}
           />
         ) : (
-          <WorkTable issues={visible} code="task" readOnly={tab === "done"} allowTransfer personal />
+          <WorkTable
+            issues={visible}
+            code="task"
+            readOnly={tab === "done" || tab === "history"}
+            allowTransfer
+            personal
+          />
         )}
         {!isLoading && visible.length > 0 && pager}
       </section>

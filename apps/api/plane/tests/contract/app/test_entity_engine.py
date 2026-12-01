@@ -13,6 +13,7 @@ from plane.db.models import (
     FormVersion,
     EntityRecord,
     EntityEvent,
+    IssueType,
     LookupCategory,
     LookupValue,
     OrganizationRole,
@@ -38,6 +39,63 @@ def engine(workspace, create_user, session_client):
 
 def endpoint(workspace, suffix):
     return f"/api/workspaces/{workspace.slug}/engine/{suffix}"
+
+
+def test_standard_ticket_types_are_seeded_once_and_have_published_forms(engine):
+    workspace, _, _ = engine
+    initialize_engine(workspace)
+    expected = {"با پشتیبانی حل شد", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر مشکلات", "تماس تلفنی"}
+    native = IssueType.objects.filter(workspace=workspace, name__in=expected)
+    assert set(native.values_list("name", flat=True)) == expected
+    assert native.count() == 7
+    assert list(native.order_by("level").values_list("name", flat=True)) == [
+        "با پشتیبانی حل شد", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر مشکلات", "تماس تلفنی"
+    ]
+    for ticket_type in native:
+        subtype = EntityType.objects.get(
+            workspace=workspace, parent__code="ticket", code=ticket_type.external_id
+        )
+        assert FormLayout.objects.get(entity=subtype).published_id is not None
+    phone = EntityType.objects.get(workspace=workspace, code="ticket-phone")
+    phone_form = FormLayout.objects.get(entity=phone).published.schema
+    required_phone_fields = {
+        binding["field"]
+        for section in phone_form["sections"]
+        for binding in section["bindings"]
+        if binding.get("required")
+    }
+    assert {"ticket_phone_reason", "ticket_phone_started_at", "ticket_phone_ended_at"} <= required_phone_fields
+    category = LookupCategory.objects.get(workspace=workspace, code="ticket-phone-reason")
+    assert set(LookupValue.objects.filter(category=category).values_list("code", flat=True)) == {
+        "guidance", "follow_up", "support"
+    }
+
+
+def test_phone_ticket_requires_one_customer_and_rolls_back_without_one(engine):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from plane.db.models import Issue, SupportActivity
+
+    workspace, _, client = engine
+    end = timezone.now().replace(second=0, microsecond=0) - timedelta(minutes=1)
+    response = client.post(
+        endpoint(workspace, "entities/ticket/records/"),
+        {
+            "subtype": "ticket-phone",
+            "values": {
+                "title": "تماس آزمایشی",
+                "ticket_phone_reason": "guidance",
+                "ticket_phone_started_at": (end - timedelta(minutes=30)).isoformat(),
+                "ticket_phone_ended_at": end.isoformat(),
+            },
+        },
+        format="json",
+    )
+    assert response.status_code == 400 and "customer" in response.data
+    assert not Issue.objects.filter(workspace=workspace, name="تماس آزمایشی").exists()
+    assert not SupportActivity.objects.filter(workspace=workspace).exists()
 
 
 def test_ticket_recipient_options_are_limited_to_project_members(engine):
@@ -402,8 +460,10 @@ def test_readonly_frozen_values_limits_and_regex_cannot_be_bypassed_by_patch(eng
         client.patch(
             endpoint(workspace, f"definitions/fields/{field.id}/"), {"config": {"min": -10}}, format="json"
         ).status_code
-        == 400
+        == 200
     )
+    # Administrators may change validation rules; historical values stay intact.
+    assert EntityRecord.objects.get(id=data["id"]).data["amount"] == 0
 
 
 def test_used_field_immutable_and_unbound_data_survives_publish(engine):
@@ -933,6 +993,14 @@ def test_default_attachment_reuse_permissions_and_portable_bytes(engine, tmp_pat
     first = create_record(engine, entity, {"title": "اول"})
     viewer = User.objects.create_user(email="default-file-member@example.com", username="default-file-member")
     WorkspaceMember.objects.create(workspace=workspace, member=viewer, role=15)
+    from plane.db.models import OrganizationPermission, RolePermission
+
+    creator_role = OrganizationRole.objects.create(workspace=workspace, name="ثبت رکورد آزمایشی")
+    RolePermission.objects.create(
+        role=creator_role,
+        permission=OrganizationPermission.objects.get(workspace=workspace, code="Issue.Create"),
+    )
+    UserOrganizationRole.objects.create(workspace=workspace, user=viewer, role=creator_role)
     client.force_authenticate(viewer)
     second = create_record(engine, entity, {"title": "دوم"})
     assert first["values"][field.code] == second["values"][field.code] == [uploaded.data["id"]]

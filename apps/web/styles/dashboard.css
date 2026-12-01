@@ -1559,3 +1559,29 @@ body:has(.dashboard-overlay) .selector-single-options {
     opacity: 1;
   }
 }
+.dashboard-referred-widget {
+  padding: 0;
+}
+.dashboard-referred-widget h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dashboard-referred-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.dashboard-referred-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--crm-border, #8883);
+}
+@media (max-width: 640px) {
+  .dashboard-referred-list li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}

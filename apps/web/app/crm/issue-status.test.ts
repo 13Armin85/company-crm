@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { issueStatusFromState, stateNameFa } from "./issue-status";
+import { issueStatusFromState, stateNameFa, statusDisplayFa } from "./issue-status";
 
 describe("Persian state labels", () => {
+  it("uses a Persian semantic label for an untranslated custom state in work lists", () => {
+    expect(statusDisplayFa("Custom state", "In Progress")).toBe("در حال انجام");
+    expect(statusDisplayFa("بازبینی مدیر", "Review")).toBe("بازبینی مدیر");
+  });
   it.each([
     ["Backlog", "فهرست انتظار"],
     [" backlog ", "فهرست انتظار"],

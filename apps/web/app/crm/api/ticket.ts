@@ -42,6 +42,9 @@ export interface TicketDeadline {
   category: WorkCategory;
   category_title: string;
   target_minutes: number | null;
+  due_date?: string | null;
+  start_date?: string;
+  duration_days?: number | null;
   target_origin: "ticket" | "type" | null;
   ticket_minutes: number | null;
   type_minutes: number | null;
@@ -72,6 +75,7 @@ export interface ReferralStep {
   to_id: string | null;
   by: string;
   reason: string;
+  details?: { progress_percent?: number | null };
   response: "" | "pending" | "accepted" | "rejected" | "forwarded";
   response_title: string;
   response_reason: string;
@@ -81,7 +85,7 @@ export interface ReferralStep {
 }
 
 export interface TicketDetails {
-  customers?: { id: string; title: string }[];
+  customers?: { id: string; title: string; entity?: string }[];
   creator: string;
   type: string | null;
   project: string | null;
@@ -102,6 +106,8 @@ export interface TicketStatusOption {
 
 export interface TicketCard {
   id: string;
+  progress_percent?: number;
+  due_date?: string | null;
   title?: string;
   number?: string;
   status?: {
@@ -189,6 +195,9 @@ function useTicketMutation<TBody, TResult = unknown>(
       void client.invalidateQueries({ queryKey: ["ticket-core", slug, id] });
       void client.invalidateQueries({ queryKey: ["ticket-history", slug, id] });
       void client.invalidateQueries({ queryKey: ["entity-engine"] });
+      void client.invalidateQueries({ queryKey: ["issues", slug] });
+      void client.invalidateQueries({ queryKey: ["task-history", slug] });
+      void client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
       void client.invalidateQueries({ queryKey: ["ticket-extension-inbox", slug] });
       toastSuccess(messages.success);
     },
@@ -197,7 +206,13 @@ function useTicketMutation<TBody, TResult = unknown>(
 }
 
 export const useSetTicketTarget = (id: string) =>
-  useTicketMutation<{ minutes: number | null; reason: string }>(id, (slug) => `${base(slug, id)}target/`, {
+  useTicketMutation<{
+    minutes?: number | null;
+    reason: string;
+    due_date?: string | null;
+    start_date?: string | null;
+    days?: number;
+  }>(id, (slug) => `${base(slug, id)}target/`, {
     success: "مدت هدف ذخیره شد",
     error: "تغییر مدت هدف انجام نشد",
   });
@@ -222,6 +237,9 @@ export function useChangeTicketStatus(id: string) {
       void client.invalidateQueries({ queryKey: ["ticket-core", slug, id] });
       void client.invalidateQueries({ queryKey: ["ticket-history", slug, id] });
       void client.invalidateQueries({ queryKey: ["entity-engine"] });
+      void client.invalidateQueries({ queryKey: ["issues", slug] });
+      void client.invalidateQueries({ queryKey: ["task-history", slug] });
+      void client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
       void client.invalidateQueries({ queryKey: ["issues"] });
       toastSuccess("وضعیت تغییر کرد");
     },
@@ -258,17 +276,35 @@ export const useContactResolve = (id: string) =>
   }>(id, (slug) => `${base(slug, id)}contact/`, { success: "تماس ثبت شد", error: "ثبت تماس انجام نشد" });
 
 export const useReferTicket = (id: string) =>
-  useTicketMutation<{ user_id: string; reason: string }>(id, (slug) => `${base(slug, id)}refer/`, {
+  useTicketMutation<{
+    user_id: string;
+    reason: string;
+    progress_percent: number;
+    status?: string;
+    due_date?: string | null;
+    start_date?: string | null;
+    days?: number;
+    target_minutes?: number;
+  }>(id, (slug) => `${base(slug, id)}refer/`, {
     success: "تیکت ارجاع شد",
     error: "ارجاع انجام نشد",
   });
 
 export const useRespondReferral = (id: string) =>
-  useTicketMutation<{ action: "accept" | "reject" | "forward"; reason?: string; user_id?: string }>(
-    id,
-    (slug) => `${base(slug, id)}referral/respond/`,
-    { success: "پاسخ ارجاع ثبت شد", error: "پاسخ به ارجاع انجام نشد" }
-  );
+  useTicketMutation<{
+    action: "accept" | "reject" | "forward";
+    reason?: string;
+    user_id?: string;
+    progress_percent?: number;
+    status?: string;
+    due_date?: string | null;
+    start_date?: string | null;
+    days?: number;
+    target_minutes?: number;
+  }>(id, (slug) => `${base(slug, id)}referral/respond/`, {
+    success: "پاسخ ارجاع ثبت شد",
+    error: "پاسخ به ارجاع انجام نشد",
+  });
 
 export const useDecideTicketExtension = (id: string) => {
   const slug = useSlug() ?? "";

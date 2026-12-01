@@ -8,9 +8,115 @@ Portable imports keep that code and resolve/create the destination IssueType.
 
 from django.db import transaction, ProgrammingError
 
-from plane.db.models import EntityType, IssueType, FormLayout, FormVersion, Workspace
+from plane.db.models import (
+    EntityType,
+    FieldDefinition,
+    FormLayout,
+    FormVersion,
+    IssueType,
+    LookupCategory,
+    LookupValue,
+    Workspace,
+)
 
 SOURCE = "crm-entity-engine"
+DEFAULT_TICKET_TYPES = (
+    ("support-solved", "با پشتیبانی حل شد"),
+    ("bug", "خطا"),
+    ("feature", "قابلیت جدید"),
+    ("update", "به‌روزرسانی"),
+    ("it-service", "خدمات IT"),
+    ("other", "سایر مشکلات"),
+    ("phone", "تماس تلفنی"),
+)
+PHONE_REASON_FIELD = "ticket_phone_reason"
+PHONE_START_FIELD = "ticket_phone_started_at"
+PHONE_END_FIELD = "ticket_phone_ended_at"
+PHONE_REASON_CATEGORY = "ticket-phone-reason"
+PHONE_REASONS = (
+    ("guidance", "راهنمایی"),
+    ("follow_up", "پیگیری"),
+    ("support", "رفع مشکل"),
+)
+
+
+def ensure_phone_ticket_reason(workspace, subtype):
+    """Give phone tickets an administrator-managed required choice."""
+    category, _ = LookupCategory.objects.get_or_create(
+        workspace=workspace,
+        code=PHONE_REASON_CATEGORY,
+        defaults={"title": "موضوع تماس تلفنی"},
+    )
+    for position, (code, title) in enumerate(PHONE_REASONS):
+        LookupValue.objects.get_or_create(
+            category=category,
+            code=code,
+            defaults={"title": title, "position": position},
+        )
+    FieldDefinition.objects.get_or_create(
+        workspace=workspace,
+        code=PHONE_REASON_FIELD,
+        defaults={
+            "title": "موضوع تماس تلفنی",
+            "kind": "select",
+            "config": {"required": True, "lookup_codes": True},
+            "lookup": category,
+        },
+    )
+    for code, title in (
+        (PHONE_START_FIELD, "شروع تماس"),
+        (PHONE_END_FIELD, "پایان تماس"),
+    ):
+        FieldDefinition.objects.get_or_create(
+            workspace=workspace,
+            code=code,
+            defaults={"title": title, "kind": "datetime", "config": {"required": True}},
+        )
+    form = FormLayout.objects.get(entity=subtype)
+    published_layout = dict(form.published.schema if form.published else {"tabs": [], "sections": []})
+    published_layout, changed = _with_phone_reason(published_layout)
+    if not changed:
+        return
+    form.draft, _ = _with_phone_reason(dict(form.draft or {"tabs": [], "sections": []}))
+    form.published = FormVersion.objects.create(
+        layout=form,
+        number=(form.versions.order_by("-number").first().number if form.versions.exists() else 0) + 1,
+        schema=published_layout,
+        change_note="افزودن موضوع تماس تلفنی",
+    )
+    form.save(update_fields=["draft", "published", "updated_at"])
+
+
+def _with_phone_reason(layout):
+    sections = list(layout.get("sections") or [])
+    bound = {binding.get("field") for section in sections for binding in section.get("bindings", [])}
+    fields = [PHONE_REASON_FIELD, PHONE_START_FIELD, PHONE_END_FIELD]
+    missing = [field for field in fields if field not in bound]
+    if not missing:
+        return layout, False
+    section = next((item for item in sections if item.get("id") == "phone_details"), None)
+    if section is None:
+        section = {"id": "phone_details", "title": "جزئیات تماس تلفنی", "columns": 1, "bindings": []}
+        sections.append(section)
+    section["bindings"] = [*section.get("bindings", []), *({"field": field, "required": True} for field in missing)]
+    return {**layout, "sections": sections}, True
+
+
+def ensure_default_ticket_types(workspace):
+    """Seed standard ticket choices without changing administrator types."""
+    for position, (code, name) in enumerate(DEFAULT_TICKET_TYPES, 1):
+        native = IssueType.objects.filter(workspace=workspace, name=name, deleted_at__isnull=True).first()
+        if native is None:
+            native = IssueType.objects.create(
+                workspace=workspace,
+                name=name,
+                level=position,
+                external_source=SOURCE,
+                external_id=f"ticket-{code}",
+            )
+        subtype = sync_native_subtype(native)
+        if code == "phone" and subtype:
+            ensure_phone_ticket_reason(workspace, subtype)
 
 
 def native_type_for_subtype(subtype, create=True):

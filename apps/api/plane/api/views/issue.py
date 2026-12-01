@@ -646,6 +646,8 @@ class IssueDetailAPIEndpoint(BaseAPIView):
                     external_id=external_id,
                     external_source=external_source,
                 )
+                if any(field in request.data for field in ("assignees", "assignee_ids")):
+                    return Response({"error": "تغییر گیرنده فقط از طریق ارجاع تیکت مجاز است."}, status=403)
                 for field in ("state", "state_id"):
                     require_field_permission(request, slug, field, "Issue.Status.Edit")
                 for field in ("assignees", "assignee_ids"):

@@ -8,7 +8,7 @@ export const pagePermissions: Record<string, string> = {
   "/organization": "OrganizationUnit.View",
   "/roles": "Role.View",
   "/absences": "Absence.View",
-  "/issues": "Issue.View",
+  "/issues": "Issue.ViewAll",
   "/routing": "Routing.Queue.View",
   "/projects": "Project.View",
   "/workflow-inbox": "Workflow.View",
@@ -26,8 +26,10 @@ export function permissionsForPath(pathname: string): string[] {
   return path === "/issues" ? ["Issue.View", pagePermissions[path]] : [pagePermissions[path]];
 }
 
-export function canAccessPath(pathname: string, can: (code: string) => boolean): boolean {
+export function canAccessPath(pathname: string, can: (code: string) => boolean, isAdmin = false): boolean {
   pathname = logicalPath(pathname);
+  if (pathname === "/issues" || pathname.startsWith("/issues/"))
+    return isAdmin && permissionsForPath(pathname).every(can);
   if (pathname.startsWith("/sections/")) return false;
   if (pathname.startsWith("/settings/engine"))
     return [

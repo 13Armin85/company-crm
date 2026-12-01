@@ -113,6 +113,7 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
     )
     # Legacy standalone work uses the same row, with an optional project.
     status = models.CharField(max_length=50, default="todo")
+    progress_percent = models.PositiveSmallIntegerField(default=0)
     assignee = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,

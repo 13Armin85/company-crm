@@ -8,6 +8,35 @@ from plane.tests.contract.app.test_surface_configuration import surface, path, p
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
+def test_operations_remain_in_tables_and_tabs_when_saved_columns_omit_them(surface):
+    from plane.app.services.surface_config import configuration
+    from plane.db.models import SurfaceConfiguration
+
+    workspace, _, _ = surface
+    SurfaceConfiguration.objects.update_or_create(workspace=workspace, code="ticket", defaults={
+        "definition": {"columns": ["native:عنوان کار"], "table_tabs": [{"id": "mine", "title": "من", "columns": ["native:وضعیت"]}]},
+    })
+    for code in ("ticket", "task"):
+        _, definition = configuration(workspace, code)
+        assert definition["columns"] == ["native:عنوان کار", "native:عملیات"]
+        assert definition["table_tabs"][0]["columns"] == ["native:وضعیت", "native:عملیات"]
+
+
+def test_daily_report_designer_replaces_legacy_minutes_with_time_range(surface):
+    from plane.db.models import SurfaceConfiguration
+
+    workspace, _, client = surface
+    SurfaceConfiguration.objects.update_or_create(
+        workspace=workspace, code="daily-report-form",
+        defaults={"definition": {"native": {"effort": {"title": "مدت قدیمی"}}, "fields": [], "columns": []}},
+    )
+    response = client.get(path(workspace, "daily-report-form"))
+    assert response.status_code == 200, response.data
+    assert "effort" not in response.data["definition"]["native"]
+    codes = {field["code"] for field in response.data["native_fields"]}
+    assert {"start_time", "end_time"}.issubset(codes) and "effort" not in codes
+
+
 def test_saved_native_labels_placeholders_and_visibility_survive_reload(surface):
     workspace, _, client = surface
     saved = publish(

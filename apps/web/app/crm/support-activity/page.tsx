@@ -11,6 +11,7 @@ import "../../../styles/support-activity.css";
 
 interface ActivityPage {
   results: SupportActivity[];
+  customer_entity: string;
   total: number;
   page: number;
   page_size: number;
@@ -44,25 +45,27 @@ function ActivityForm({
   setDraft,
   onSubmit,
   pending,
+  customerCode,
 }: {
   draft: ActivityDraft;
   setDraft: (draft: ActivityDraft | undefined) => void;
   onSubmit: (draft: ActivityDraft) => void;
   pending: boolean;
+  customerCode: string;
 }) {
   const slug = useSlug();
   const [customerSearch, setCustomerSearch] = useState("");
   const [issueSearch, setIssueSearch] = useState("");
   const [error, setError] = useState("");
   const customers = useQuery({
-    queryKey: ["support-activity-customers", slug, customerSearch],
+    queryKey: ["support-activity-customers", slug, customerCode, customerSearch],
     queryFn: async () =>
       (
-        await api.get<{ results: RecordOption[] }>(`/api/workspaces/${slug}/engine/entities/customer/records/`, {
+        await api.get<{ results: RecordOption[] }>(`/api/workspaces/${slug}/engine/entities/${customerCode}/records/`, {
           params: { search: customerSearch, page_size: 50 },
         })
       ).data.results,
-    enabled: Boolean(slug),
+    enabled: Boolean(slug && customerCode),
   });
   const issues = useQuery({
     queryKey: ["support-activity-tickets", slug, issueSearch],
@@ -319,6 +322,7 @@ export default function SupportActivitiesPage() {
           setDraft={setDraft}
           onSubmit={(values) => save.mutate(values)}
           pending={save.isPending}
+          customerCode={list.data?.customer_entity ?? ""}
         />
       )}
       <div className="support-activity-filters">
@@ -439,7 +443,13 @@ export default function SupportActivitiesPage() {
                 </span>
               </div>
               <div className="support-activity-row-actions">
-                <Link to={row.issue ? `/edit/ticket/${row.issue.id}` : `/entities/customer/${row.customer.id}`}>
+                <Link
+                  to={
+                    row.issue
+                      ? `/edit/ticket/${row.issue.id}`
+                      : `/entities/${list.data?.customer_entity || "customer"}/${row.customer.id}`
+                  }
+                >
                   {row.issue ? "دیدن تیکت" : "دیدن مشتری"}
                 </Link>
                 {row.supporter.id === currentUser?.id && access?.can("Issue.Edit") && (

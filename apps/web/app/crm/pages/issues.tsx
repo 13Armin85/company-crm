@@ -44,7 +44,7 @@ export default function IssuesPage() {
   const setCreate = useUIStore((state) => state.setCreateOpen);
   const today = zonedDateTime(new Date(), currentUser?.timeZone)!.date;
   const search = useDebouncedValue(query);
-  const activeTab = isAdmin ? "all" : tab;
+  const activeTab = tab;
   const paging = useTablePaging("issues", [search, activeTab, filters, preset]);
   const table = useTasksTable({
     view: "all",
@@ -54,7 +54,7 @@ export default function IssuesPage() {
     today,
     preset,
     ...paging,
-    enabled: Boolean(access),
+    enabled: isAdmin && access?.can("Issue.ViewAll") === true,
   });
   // The filter dialog previews how many tasks its draft would match.
   const preview = useTasksTable({
@@ -65,7 +65,7 @@ export default function IssuesPage() {
     today,
     page: 1,
     pageSize: 10,
-    enabled: filterOpen && !deadlineFilterError(draft),
+    enabled: isAdmin && access?.can("Issue.ViewAll") === true && filterOpen && !deadlineFilterError(draft),
   });
   const filtered = table.data?.rows ?? [];
   const counts = table.data?.tab_counts ?? {};
@@ -83,7 +83,7 @@ export default function IssuesPage() {
     />
   );
   if (accessLoading) return <Skeleton rows={7} />;
-  if (!access?.can("Issue.View")) return <Navigate to="/my-work" replace />;
+  if (!isAdmin || !access?.can("Issue.ViewAll")) return <Navigate to="/my-work" replace />;
   return (
     <div className="issues-page">
       <PageHeader
@@ -124,7 +124,17 @@ export default function IssuesPage() {
           </div>
         </div>
         <div className="work-list-controls">
-          {!isAdmin && (
+          {isAdmin ? (
+            <TabBar
+              chooserKey="issues-admin-status"
+              active={tab}
+              onChange={setTab}
+              items={[
+                { id: "all", label: "همه کارها", count: counts.all },
+                { id: "referred", label: "تمام تیکت‌های ارجاع شده", count: counts.referred },
+              ]}
+            />
+          ) : (
             <TabBar
               chooserKey="issues-status"
               active={tab}

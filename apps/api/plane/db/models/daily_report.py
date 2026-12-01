@@ -68,6 +68,9 @@ class DailyReportItem(BaseModel):
     project = models.ForeignKey("db.Project", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     # Effort estimate only (not working hours).
     effort_minutes = models.PositiveIntegerField(null=True, blank=True)
+    # Optional reported interval on the report's local date; kept separate from attendance.
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
     # Accepted draft suggestion: where the line came from (decision 8.6).
     source_kind = models.CharField(max_length=24, blank=True, default="")
     source_id = models.CharField(max_length=64, blank=True, default="")

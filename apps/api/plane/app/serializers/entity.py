@@ -102,6 +102,11 @@ class EntityTypeSerializer(ScopedDefinitionSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        if instance.parent_id and instance.parent.adapter == "ticket":
+            from plane.app.services.entity_issue_types import native_type_for_subtype
+
+            native = native_type_for_subtype(instance, create=False)
+            data["ticket_type_order"] = native.level if native else None
         data["navigation_category"] = instance.view_settings.get("navigation_category", "")
         data["navigation_order"] = instance.view_settings.get("navigation_order", 0)
         data["internal_correspondence"] = instance.view_settings.get("internal_correspondence") is True
@@ -224,6 +229,11 @@ class FieldDefinitionSerializer(ScopedDefinitionSerializer):
         read_only_fields = ("id", "used_at")
 
     def validate(self, attrs):
+        if self.instance and self.instance.used_at and any(
+            key in attrs and attrs[key] != getattr(self.instance, key)
+            for key in ("kind", "lookup", "relation_entity")
+        ):
+            raise serializers.ValidationError("نوع و منبع فیلدی که داده دارد قابل تغییر نیست؛ فیلد جدید بسازید.")
         if attrs.get("hidden_from_form") and self.instance:
             from plane.app.services.field_lifecycle import assert_can_hide
 

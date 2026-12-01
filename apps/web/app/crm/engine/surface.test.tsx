@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { configureNativeFields, SurfaceFieldValue, SurfaceTable } from "./surface";
+import { configureNativeFields, SurfaceFieldValue, SurfaceTable, visibleSurfaceColumns } from "./surface";
 import type { NativeField, SurfaceSchema } from "./surface";
 import { createTableTabId, reorderColumn } from "./page-studio";
 import { useUIStore } from "../store";
@@ -15,6 +15,27 @@ const native: NativeField = {
   locked: false,
   aliases: [],
 };
+
+describe("persistent table operations", () => {
+  it("keeps row operations when saved or personal columns omit them", () => {
+    expect(
+      visibleSurfaceColumns(["native:عنوان کار"], ["native:عنوان کار", "native:عملیات"], ["native:عملیات"], false)
+    ).toEqual(["native:عنوان کار", "native:عملیات"]);
+  });
+  it("preserves hidden data columns without duplicating operations", () => {
+    expect(
+      visibleSurfaceColumns(
+        ["native:عنوان کار", "native:عملیات"],
+        ["native:عنوان کار", "native:عملیات"],
+        ["native:عنوان کار"],
+        true
+      )
+    ).toEqual(["native:عملیات"]);
+  });
+  it("does not add operations to a table that never provided them", () => {
+    expect(visibleSurfaceColumns(["native:نام"], ["native:نام"], [], false)).toEqual(["native:نام"]);
+  });
+});
 
 describe("native form customization", () => {
   it("shows the configured lookup color beside a table value", () => {

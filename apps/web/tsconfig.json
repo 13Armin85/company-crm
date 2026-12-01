@@ -21,6 +21,7 @@
     "app/root.tsx",
     "app/entry.client.tsx",
     "app/routes.ts",
+    "app/overflow-tooltip*.tsx",
     "app/crm/**/*.ts",
     "app/crm/**/*.tsx",
     "app/portal/**/*.ts",

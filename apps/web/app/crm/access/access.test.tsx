@@ -27,8 +27,15 @@ const canAssignRolePermission = (code: string) => code === "Role.Permission.Assi
 const memberCan = (code: string) => code === "Issue.View" || code === "DailyReport.Submit";
 
 describe("effective permission UI", () => {
+  it("reserves All Work for administrators while keeping personal work available", () => {
+    expect(canAccessPath("/issues", () => true)).toBe(false);
+    expect(canAccessPath("/issues", () => true, true)).toBe(true);
+    expect(canAccessPath("/issues", memberCan, true)).toBe(false);
+    expect(canAccessPath("/my-work", memberCan)).toBe(true);
+  });
   it("opens the scoped page directory while keeping administrator tools closed", () => {
-    for (const path of ["/reports", "/routing", "/settings/engine"]) expect(canAccessPath(path, memberCan)).toBe(false);
+    for (const path of ["/reports", "/routing", "/settings/engine", "/issues", "/sections/work/issues"])
+      expect(canAccessPath(path, memberCan)).toBe(false);
     for (const path of ["/entities", "/entities/", "/sections/data/entities"])
       expect(canAccessPath(path, memberCan)).toBe(true);
     expect(canAccessPath("/entities/approved-page", memberCan)).toBe(true);

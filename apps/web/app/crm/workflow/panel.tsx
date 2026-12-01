@@ -12,7 +12,7 @@ import {
   useWorkflowMeta,
 } from "../api/workflow";
 import type { InstanceAction, MigrationPreview, Person, TimelineEntry, WorkflowInstanceView } from "../api/workflow";
-import { Button } from "../components";
+import { Button, Skeleton } from "../components";
 import {
   TIMELINE_LABELS,
   contactErrors,
@@ -968,10 +968,31 @@ export function WorkflowPanel({
   const action = useWorkflowAction();
   const decide = useDecideExtension();
   const start = useStartWorkflow();
-  if (query.isLoading || query.error || !query.data) return null;
+  if (query.isLoading) return <Skeleton rows={2} />;
+  if (query.error)
+    return (
+      <section className="workflow-panel" role="alert" dir="rtl">
+        <h3>گردش کار دریافت نشد</h3>
+        <p>دریافت مرحله و مسئول فعلی انجام نشد؛ دسترسی و اتصال خود را بررسی کنید و دوباره تلاش کنید.</p>
+        <Button variant="secondary" onClick={() => void query.refetch()}>
+          تلاش دوباره
+        </Button>
+      </section>
+    );
+  if (!query.data) return null;
   const instance = query.data.instance;
   if (!instance) {
-    if (!query.data.can_start || signedTransitions) return null;
+    if (signedTransitions) return null;
+    if (!query.data.can_start)
+      return code === "ticket" ? (
+        <section className="workflow-panel" dir="rtl" aria-label="گردش‌کار">
+          <h3>گردش کار مرحله‌ای</h3>
+          <p>
+            برای این تیکت مسیر مرحله‌ای فعالی در دسترس شما نیست. برای تعیین مسیر و مسئول مراحل، با مدیر مربوط هماهنگ
+            کنید.
+          </p>
+        </section>
+      ) : null;
     return (
       <section className="workflow-panel" dir="rtl" aria-label="گردش‌کار">
         <p>برای این رکورد گردش‌کار منتشرشده‌ای وجود دارد اما هنوز شروع نشده است.</p>

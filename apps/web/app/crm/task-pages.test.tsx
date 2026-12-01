@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Issue, Member } from "./types";
 
-const state = vi.hoisted(() => ({ issues: [] as Issue[], admin: false, canCreate: true }));
+const state = vi.hoisted(() => ({ issues: [] as Issue[], admin: false, canCreate: true, viewAll: false }));
 const user: Member = {
   id: "owner",
   displayName: "Receiver",
@@ -18,7 +18,11 @@ vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
   useCurrentUser: () => ({ data: user, isLoading: false }),
   useWorkspaceAccess: () => ({
-    data: { is_admin: state.admin, can: (code: string) => code !== "Issue.Create" || state.canCreate },
+    data: {
+      is_admin: state.admin,
+      can: (code: string) =>
+        code === "Issue.ViewAll" ? state.admin || state.viewAll : code !== "Issue.Create" || state.canCreate,
+    },
     isLoading: false,
   }),
   useTaskHistory: () => ({ data: state.issues, isLoading: false }),
@@ -34,12 +38,18 @@ vi.mock("./table-hooks", async () => {
   // Mirrors the server's tab rules for these rendering tests.
   return {
     useTasksTable: ({ view, tab }: { view: "all" | "mine"; tab: string }) => {
-      const mine = state.issues.filter((issue) =>
-        state.admin ? issue.assignee?.id === user.id : isCurrentReceivedIssue(issue, user.id)
-      );
+      const mine = state.issues.filter((issue) => issue.assignee?.id === user.id || issue.senderId === user.id);
       const tabs: Record<string, Issue[]> =
         view === "mine"
-          ? { all: mine.filter((issue) => issue.status !== "Done"), today: [], upcoming: [], done: [] }
+          ? {
+              all: mine.filter((issue) => issue.status !== "Done"),
+              today: [],
+              upcoming: [],
+              done: mine.filter((issue) => issue.status === "Done"),
+              history: state.issues.filter(
+                (issue) => isPersonalHistoryIssue(issue, user.id) || issue.senderId === user.id
+              ),
+            }
           : state.admin
             ? { all: state.issues }
             : {
@@ -89,6 +99,7 @@ const renderPage = (element: ReactNode) =>
   );
 beforeEach(() => {
   state.admin = false;
+  state.viewAll = false;
   state.canCreate = true;
   state.issues = [
     task("received-from-manager"),
@@ -102,7 +113,7 @@ describe("member task pages", () => {
   it("shows current received work and a task creation action in My Work", () => {
     const html = renderPage(<MyWorkPage />);
     expect(html).toContain("received-from-manager");
-    expect(html).not.toContain("legacy-self-created");
+    expect(html).toContain("legacy-self-created");
     expect(html).not.toContain("historical-completed");
     expect(html).not.toContain("historical-transferred");
     expect(html).not.toContain('aria-label="انتقال به عضو دیگر"');
@@ -128,14 +139,18 @@ describe("member task pages", () => {
     expect(html).not.toContain("personal-work-row");
     expect(html).toContain("در این بخش کاری ندارید");
   });
-  it("exposes current work, complete history and sent-work tabs in All Tasks", () => {
-    const html = renderPage(<IssuesPage />);
-    expect(html).toContain("received-from-manager");
-    expect(html).toContain("تاریخچهٔ من (همهٔ زمان‌ها)");
-    expect(html).toContain("ارسالی‌های من");
-    expect(html).toContain("کار جدید");
+  it("keeps All Tasks closed to ordinary users and offers complete history in My Work", () => {
+    expect(renderPage(<IssuesPage />)).not.toContain('class="issues-page"');
+    const html = renderPage(<MyWorkPage />);
+    expect(html).toContain("همهٔ کارهای من");
+    expect(html).toContain("انجام‌شده");
+  });
+  it("keeps All Tasks hidden for non-administrators even with broader record access", () => {
+    state.viewAll = true;
+    expect(renderPage(<IssuesPage />)).not.toContain("همه کارها");
   });
   it("keeps task actions in one compact table column", () => {
+    state.admin = true;
     const html = renderPage(<IssuesPage />);
     expect(html).toContain('<th scope="col" data-column="native:عملیات">عملیات</th>');
     expect(html).toContain('class="surface-work-actions"');
@@ -167,7 +182,8 @@ describe("member task pages", () => {
   });
   it.each([false, true])("offers task creation in All Tasks for administrator=%s", (admin) => {
     state.admin = admin;
-    expect(renderPage(<IssuesPage />)).toContain("کار جدید");
+    if (admin) expect(renderPage(<IssuesPage />)).toContain("کار جدید");
+    else expect(renderPage(<IssuesPage />)).not.toContain("همه کارها");
   });
   it("omits transfer controls on My Work kanban while status dragging and creation remain disabled", () => {
     const html = renderToStaticMarkup(

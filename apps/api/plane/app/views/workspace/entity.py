@@ -579,7 +579,7 @@ class EngineSchemaEndpoint(EngineAPIView):
 
         request.user._engine_workspace = entity.workspace
         schema["defaults"] = {
-            field["code"]: default_value(field, request.user)
+            field["code"]: default_value(field, request.user, entity)
             for field in schema["fields"]
             if field["is_active"] and not field["config"].get("readonly")
         }

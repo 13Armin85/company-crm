@@ -1,4 +1,5 @@
 import type { Status } from "./types";
+import { statusFa } from "./utils";
 
 /** Keep persisted state names and group keys intact; translate only their labels. */
 export function stateNameFa(name: unknown): string {
@@ -12,6 +13,12 @@ export function stateNameFa(name: unknown): string {
   if (/^(?:done|completed)$/i.test(normalized)) return "انجام‌شده";
   if (/^blocked$/i.test(normalized)) return "مسدود";
   return label;
+}
+
+/** Work lists never expose an untranslated status title. */
+export function statusDisplayFa(name: unknown, status: Status): string {
+  const translated = stateNameFa(name);
+  return /[A-Za-z]/.test(translated) ? statusFa[status] : translated || statusFa[status];
 }
 
 export function issueStatusFromState(group: unknown, name: unknown): Status {

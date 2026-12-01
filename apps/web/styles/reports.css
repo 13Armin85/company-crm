@@ -214,7 +214,7 @@ section.dr-notice p {
 }
 .dr-item textarea,
 .dr-add input,
-.dr-effort input,
+.dr-time-range input,
 .dr-picker-menu input,
 .rp-builder select,
 .rp-builder input,
@@ -240,16 +240,22 @@ section.dr-notice p {
   gap: 6px 12px;
   font-size: var(--fs-sm);
 }
-.dr-effort {
+.dr-time-range,
+.dr-time-range label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
-.dr-effort span {
+.dr-time-range {
+  flex-wrap: wrap;
+}
+.dr-time-range span,
+.dr-time-range small {
   color: var(--text-secondary);
 }
-.dr-effort input {
-  width: 72px;
+.dr-time-range input {
+  width: 118px;
+  color-scheme: light dark;
 }
 .dr-source {
   color: var(--text-secondary);

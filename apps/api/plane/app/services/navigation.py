@@ -34,7 +34,7 @@ PAGE_PERMISSIONS = {
     "/correspondence/history": (),
     "/leave-requests": ("Workflow.View",),
     "/calendar": ("Issue.View",),
-    "/issues": ("Issue.View",),
+    "/issues": ("Issue.ViewAll",),
     "/projects": ("Project.View",),
     "/reports": ("Report.View", "Report.ViewAll"),
     "/entities": (),  # Read-only directory; catalog and records enforce their own scope.
@@ -104,6 +104,8 @@ def navigation_payload(request, workspace):
             if not registered:
                 continue
             path = registered["path"]
+            if path == "/issues" and not (is_admin and can("Issue.View") and can("Issue.ViewAll")):
+                continue
             item = {
                 "code": registered["code"],
                 "path": path,
@@ -158,6 +160,8 @@ def navigation_payload(request, workspace):
         if not designer and not permission(root, request.user, "view", request):
             continue
         path = entity_paths.get(root.adapter, f"/entities/{entity.code}")
+        if root.adapter == "ticket" and (not is_admin or not can("Issue.ViewAll")):
+            path = "/my-work"
         requested = entity.view_settings.get("navigation_category") or assignments.get(
             entity.code, assignments.get(root.code)
         )

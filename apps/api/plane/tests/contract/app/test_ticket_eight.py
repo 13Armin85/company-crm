@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.db import IntegrityError, connection, migrations, transaction
 from django.test.utils import CaptureQueriesContext
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
 from plane.app.services import daily_report_draft as draft
@@ -269,6 +269,53 @@ def test_quick_report_with_items_linked_to_ticket_and_project(org):
     assert data["effort_label"] == "تخمین تلاش (نه ساعت کاری)"
 
 
+def test_daily_report_interval_is_saved_and_validated(org):
+    incomplete = put_day(org, org["employee"], submit=True, items=[item(start_time="08:30")])
+    assert incomplete.status_code == 400 and "هر دو ساعت" in str(incomplete.data)
+    reversed_time = put_day(
+        org, org["employee"], submit=True,
+        items=[item(start_time="10:15", end_time="08:30")],
+    )
+    assert reversed_time.status_code == 400 and "بعد از شروع" in str(reversed_time.data)
+    response = put_day(
+        org, org["employee"], submit=True,
+        items=[item(start_time="08:30", end_time="10:15")],
+    )
+    assert response.status_code == 200, response.data
+    saved = response.data["report"]["items"][0]
+    assert saved["start_time"] == "08:30" and saved["end_time"] == "10:15"
+    assert saved["duration_minutes"] == 105
+    stored = DailyReportItem.objects.get(report__user=org["employee"], report__work_date=D)
+    assert stored.start_time == time(8, 30) and stored.end_time == time(10, 15)
+    details = run(
+        org, org["admin"], "daily_report_items",
+        {"range": {"type": "absolute", "from": D.isoformat(), "to": D.isoformat()}},
+    )
+    row = dict(zip((column["key"] for column in details["columns"]), details["rows"][0]["cells"]))
+    assert row["start_time"] == "08:30" and row["end_time"] == "10:15"
+
+
+def test_my_work_report_status_is_persian_for_english_state(org):
+    issue = ticket(org, org["employee"], status="todo")
+    assert sources._status(issue, {"todo": "In Progress"}) == "در حال انجام"
+    assert sources._status(issue, {"todo": "Custom Open State"}) == "انجام‌نشده"
+    result = run(org, org["admin"], "my_work", {
+        "columns": ["created_at", "creator", "started_at", "completed_at"], "filters": [],
+    })
+    assert result["rows"]
+    assert [column["key"] for column in result["columns"]] == ["created_at", "creator", "started_at", "completed_at"]
+
+
+def test_personal_report_permission_does_not_expand_the_data_scope(org):
+    own = ticket(org, org["employee"], name="کار شخصی مجاز")
+    ticket(org, org["outsider"], name="کار خارج از دسترسی")
+    result = run(org, org["employee"], "my_work", {"columns": ["title"], "filters": []})
+    assert [row["cells"][0] for row in result["rows"]] == [own.name]
+    revoke(org["employee"], "Report.View")
+    with pytest.raises(PermissionDenied):
+        run(org, org["employee"], "my_work", {"filters": []})
+
+
 def test_submitted_report_is_complete_in_summary_detail_and_export_rows(org):
     issue = ticket(org, org["employee"], name="تیکت نصب")
     project = Project.objects.create(workspace=ws(org), name="پروژهٔ نصب", identifier="RPI")
@@ -305,7 +352,7 @@ def test_submitted_report_is_complete_in_summary_detail_and_export_rows(org):
     }
     assert next(row for row in rows if row["kind"] == "انجام‌شده")["ticket"]
     assert next(row for row in rows if row["kind"] == "در حال انجام")["project"] == "پروژهٔ نصب"
-    assert next(row for row in rows if row["kind"] == "گام بعدی")["estimated_minutes"] == 90
+    assert DailyReportItem.objects.get(report__user=org["employee"], kind="next_step").effort_minutes == 90
     detail_source = sources.get_source("daily_report_items")
     normalized = sources.validate(detail_source, definition)
     columns, exported = sources.all_rows(ws(org), org["manager"], detail_source, normalized, now=NOW)
@@ -1497,6 +1544,7 @@ def test_migration_is_additive_and_creates_no_parallel_leave_calendar_or_activit
         "crm_work_schedule_exceptions",
         "crm_presence_declarations",
         "crm_activity_confirmations",
+        "crm_support_activities",
         "crm_entity_view_exports",
         "crm_workflow_delay_reports",
         "crm_daily_reports",

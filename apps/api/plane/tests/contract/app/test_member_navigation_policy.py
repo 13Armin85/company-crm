@@ -48,7 +48,7 @@ def legacy_grants(workspace, user):
     UserPermissionException.objects.create(
         workspace=workspace,
         user=user,
-        permission=permissions.get(code="Report.View"),
+        permission=permissions.first(),
         effect="ALLOW",
     )
 
@@ -65,7 +65,7 @@ def test_historical_grants_and_allow_cannot_reopen_administrator_modules(ordinar
     assert not access["is_admin"]
     assert not set(access["permissions"]).intersection(ADMIN_ONLY_PERMISSIONS)
     assert {"Issue.View", "DailyReport.Submit", "LeaveRequest.Create", "Workflow.View"} <= set(access["permissions"])
-    assert any(row["code"] == "Report.View" for row in access["role_grants"])
+    assert any(row["code"] in ADMIN_ONLY_PERMISSIONS for row in access["role_grants"])
     assert all(
         not row["granted"] and row["source"] == "admin_only"
         for row in access["explanations"]

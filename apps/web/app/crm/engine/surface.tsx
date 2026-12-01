@@ -473,6 +473,14 @@ type SurfaceTableProps = {
   children: ReactNode;
 } & React.TableHTMLAttributes<HTMLTableElement>;
 
+export function visibleSurfaceColumns(available: string[], provided: string[], hidden: string[], dynamic: boolean) {
+  const actions = "native:عملیات";
+  const columns = available.filter(
+    (column) => column !== actions && !hidden.includes(column) && (!dynamic || provided.includes(column))
+  );
+  return provided.includes(actions) ? [...columns, actions] : columns;
+}
+
 export function SurfaceTable(props: SurfaceTableProps) {
   const client = useContext(QueryClientContext);
   if (client) return <ConnectedTable {...props} />;
@@ -522,9 +530,7 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
   const availableColumns = selectedTab?.columns || baseColumns;
   const activeColumnKey = selectedTab?.id || MAIN_TABLE_TAB;
   const hiddenColumns = columnChoicesByTab.find((item) => item.tabId === activeColumnKey)?.hidden || [];
-  const columns = availableColumns.filter(
-    (column) => !hiddenColumns.includes(column) && (!dynamicColumns || providedColumns.includes(column))
-  );
+  const columns = visibleSurfaceColumns(availableColumns, providedColumns, hiddenColumns, dynamicColumns);
   const values = useSurfaceValues(code, columns.some((c) => !c.startsWith("native:")) ? rows.map(surfaceRowId) : []);
   const fields: (SchemaField & { options_surface?: string })[] = config.data?.table_fields || [
     ...(config.data?.schema.fields || []),
@@ -590,10 +596,12 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
             hidden={tabView.hidden}
             onChange={tabView.setHidden}
             activeTabTitle={selectedTab?.title || "جدول اصلی"}
-            activeColumns={availableColumns.map((id) => ({
-              id,
-              title: columnChoices.find((choice) => choice.id === id)?.title || id,
-            }))}
+            activeColumns={availableColumns
+              .filter((id) => id !== "native:عملیات")
+              .map((id) => ({
+                id,
+                title: columnChoices.find((choice) => choice.id === id)?.title || id,
+              }))}
             hiddenColumns={hiddenColumns}
             onHiddenColumnsChange={(hidden) =>
               setColumnChoicesByTab([

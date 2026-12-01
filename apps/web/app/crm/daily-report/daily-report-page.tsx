@@ -193,6 +193,8 @@ export default function DailyReportPage() {
         ...emptyItem("done", `شرکت در ${event.kind_label} «${event.title}»`),
         source_kind: "event",
         source_id: event.id,
+        start_time: event.starts_at.slice(0, 10) === event.ends_at.slice(0, 10) ? event.starts_at.slice(11, 16) : null,
+        end_time: event.starts_at.slice(0, 10) === event.ends_at.slice(0, 10) ? event.ends_at.slice(11, 16) : null,
       },
     ]);
 
@@ -320,6 +322,7 @@ export default function DailyReportPage() {
                     disabled={!editable}
                     options={options.data}
                     onSearch={setQuery}
+                    dateText={data.date_text}
                     onChange={(next) => setItems((rows) => [...rows.filter((row) => row.kind !== kind.code), ...next])}
                   />
                 ))}

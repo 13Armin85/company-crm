@@ -20,7 +20,7 @@ def moment(hour, minute=0):
 @pytest.fixture
 def setup(workspace, create_user, session_client):
     sync_permission_catalog(workspace)
-    customer_entity = EntityType.objects.create(workspace=workspace, code="customer", title="مشتری")
+    customer_entity = EntityType.objects.create(workspace=workspace, code="customers", title="مشتریان")
     customer = EntityRecord(workspace=workspace, entity=customer_entity, number="CUS-1", data={"title": "مشتری الف"})
     customer.save(created_by_id=create_user.id)
     url = f"/api/workspaces/{workspace.slug}/support-activities/"
@@ -72,7 +72,9 @@ def test_explicit_confirmation_duration_overlap_correction_and_history(setup):
         "support_activity.corrected",
     ]
     assert SupportActivity.objects.count() == 1
-    assert client.get(url).data["results"][0]["duration_minutes"] == 120
+    listed = client.get(url).data
+    assert listed["customer_entity"] == "customers"
+    assert listed["results"][0]["duration_minutes"] == 120
     second = client.post(url, payload(customer, start=10, end=11, kind="support"), format="json")
     assert second.status_code == 201, second.data
     summary = client.get(url + "summary/")

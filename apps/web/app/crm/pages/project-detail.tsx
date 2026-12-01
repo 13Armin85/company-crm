@@ -81,7 +81,9 @@ export default function ProjectDetailPage() {
   const { data: currentUser } = useCurrentUser();
   const canManage = access?.can("Project.Edit") === true;
   const cyclesQuery = useCycles(id);
-  const project = projectQuery.isError ? undefined : projectQuery.data;
+  const projectErrorStatus = (projectQuery.error as { response?: { status?: number } } | null)?.response?.status;
+  const accessRevoked = projectQuery.isError && (projectErrorStatus === 403 || projectErrorStatus === 404);
+  const project = accessRevoked ? undefined : projectQuery.data;
   const issues = issuesQuery.data ?? [];
   const members = membersQuery.data ?? [];
   const activityQuery = useActivities(id, issues);
@@ -100,10 +102,8 @@ export default function ProjectDetailPage() {
   }, [params]);
 
   if (projectQuery.isLoading) return <Skeleton rows={5} />;
-  if (projectQuery.isError) {
-    const status = (projectQuery.error as { response?: { status?: number } } | null)?.response?.status;
-    if (status === 403 || status === 404)
-      return <EmptyState title="پروژه پیدا نشد" description="پروژه حذف شده یا به آن دسترسی ندارید." />;
+  if (accessRevoked) return <EmptyState title="پروژه پیدا نشد" description="پروژه حذف شده یا به آن دسترسی ندارید." />;
+  if (projectQuery.isError && !project) {
     return (
       <ErrorState
         message={errorMessage(projectQuery.error, "دریافت جزئیات پروژه انجام نشد.")}
@@ -114,6 +114,12 @@ export default function ProjectDetailPage() {
   if (!project) return <Skeleton rows={5} />;
   return (
     <div>
+      {projectQuery.isError && (
+        <ErrorState
+          message={errorMessage(projectQuery.error, "دریافت جزئیات تازهٔ پروژه انجام نشد.")}
+          onRetry={() => void projectQuery.refetch()}
+        />
+      )}
       <div className="project-hero">
         <div className="project-title">
           <span style={{ background: `${project.color}18`, color: project.color }}>{project.identifier[0]}</span>

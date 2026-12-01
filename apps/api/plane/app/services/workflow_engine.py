@@ -229,6 +229,31 @@ def support_matrix(workspace):
             "reason": "برای هر نوع مکاتبه باید فرم و مسیر تأیید جداگانه منتشر شود و تصویر امضای مجاز ثبت شده باشد.",
         },
     ])
+    # Native settings, report tables and account forms also belong in the matrix:
+    # each visible surface explicitly says whether it has a workflow adapter.
+    from .surface_config import SURFACES
+
+    entities_by_code = {row["code"]: row for row in rows}
+    for code, spec in sorted(SURFACES.items()):
+        target = entities_by_code.get(spec.get("engine"))
+        if spec.get("path") == "/leave-requests":
+            target = {
+                "title": "درخواست مرخصی", "support": "dedicated",
+                "start_event": "ثبت و امضا", "actions": ["ارسال", "تأیید", "رد", "بازگشت", "لغو"],
+                "reason": "مسیر اختصاصی مرخصی و امضای نسخهٔ درخواست از موتور مشترک گردش کار استفاده می‌کنند.",
+            }
+        rows.append({
+            "code": f"surface:{code}",
+            "title": spec["title"],
+            "support": target["support"] if target else "unsupported",
+            "start_event": target["start_event"] if target else "—",
+            "actions": target["actions"] if target else [],
+            "reason": (
+                f"از مسیر مشترک «{target['title']}» استفاده می‌کند. {target['reason']}"
+                if target else
+                "این فرم یا جدول مسیر تأیید مستقل ندارد؛ ثبت و مجوزها در سرویس اختصاصی همان بخش کنترل می‌شوند."
+            ),
+        })
     return rows
 
 

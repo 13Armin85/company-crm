@@ -41,6 +41,8 @@ export const emptyItem = (kind: ItemKind, text = ""): ReportItem => ({
   issue: null,
   project: null,
   effort_minutes: null,
+  start_time: null,
+  end_time: null,
   source_kind: "",
   source_id: "",
 });
@@ -50,6 +52,7 @@ export const itemsOf = (items: ReportItem[], kind: ItemKind) => items.filter((it
 
 /** A kept suggestion becomes an ordinary line that remembers where it came from. */
 export function itemFromSuggestion(suggestion: Suggestion, text = suggestion.text): ReportItem {
+  const sameDay = suggestion.starts_at?.slice(0, 10) === suggestion.ends_at?.slice(0, 10);
   return {
     ...emptyItem(suggestion.kind, text),
     issue: suggestion.issue
@@ -57,6 +60,8 @@ export function itemFromSuggestion(suggestion: Suggestion, text = suggestion.tex
       : null,
     source_kind: suggestion.source_kind,
     source_id: suggestion.source_id,
+    start_time: sameDay ? suggestion.starts_at?.slice(11, 16) : null,
+    end_time: sameDay ? suggestion.ends_at?.slice(11, 16) : null,
   };
 }
 
@@ -70,6 +75,9 @@ export function itemsFromPrevious(items: ReportItem[]): ReportItem[] {
         clientKey: newItemKey(),
         kind: item.kind === "next_step" ? ("in_progress" as const) : item.kind,
         issue: item.issue?.hidden ? null : item.issue,
+        effort_minutes: null,
+        start_time: null,
+        end_time: null,
         source_kind: "previous",
       })
     );
@@ -89,6 +97,12 @@ export function itemErrors(items: ReportItem[], submit: boolean): string[] {
     if (item.text.length > MAX_TEXT) errors.push(`متن مورد ${toFa(index + 1)} بیش از ${toFa(MAX_TEXT)} نویسه است.`);
     if (item.effort_minutes !== null && (item.effort_minutes < 1 || item.effort_minutes > 1440))
       errors.push(`${EFFORT_LABEL} مورد ${toFa(index + 1)} باید بین ۱ و ۱۴۴۰ دقیقه باشد.`);
+    const start = item.start_time || "";
+    const end = item.end_time || "";
+    if (Boolean(start) !== Boolean(end))
+      errors.push(`برای مورد ${toFa(index + 1)} هر دو ساعت شروع و پایان را وارد کنید.`);
+    else if (start && (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end) || end <= start))
+      errors.push(`ساعت پایان مورد ${toFa(index + 1)} باید بعد از شروع باشد.`);
   });
   return errors;
 }
@@ -107,6 +121,8 @@ export function savePayload(items: ReportItem[], day: DayPayload | undefined, su
         issue_id: item.issue?.id ?? null,
         project_id: item.project?.id ?? null,
         effort_minutes: item.effort_minutes,
+        start_time: item.start_time || null,
+        end_time: item.end_time || null,
         source_kind: item.source_kind,
         source_id: item.source_id,
       })) as unknown as ReportItem[],

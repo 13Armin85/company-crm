@@ -179,7 +179,8 @@
   )
   select:not([multiple]) {
   appearance: none;
-  padding-inline-start: 36px;
+  padding-inline-start: 13px;
+  padding-inline-end: 36px;
   background-image: var(--form-chevron);
   background-repeat: no-repeat;
   background-position: left 12px center;

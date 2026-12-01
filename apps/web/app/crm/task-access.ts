@@ -1,19 +1,13 @@
 import type { Issue, Project } from "./types";
 
 export function canTransferIssue(
-  issue: Issue,
-  userId: string | undefined,
-  can: (code: string) => boolean,
-  projects: Project[]
+  _issue: Issue,
+  _userId: string | undefined,
+  _can: (code: string) => boolean,
+  _projects: Project[]
 ) {
-  const ownsProject =
-    issue.scope === "project" &&
-    Boolean(userId) &&
-    projects.some(
-      (project) =>
-        project.id === issue.projectId && (project.createdById === userId || project.projectLeadId === userId)
-    );
-  return can("Issue.Assign") && (can("Issue.Edit") || ownsProject || Boolean(userId && issue.assignee?.id === userId));
+  // Existing tickets move only through the referral action.
+  return false;
 }
 
 export function canChangeIssueStatus(issue: Issue, userId: string | undefined, can: (code: string) => boolean) {

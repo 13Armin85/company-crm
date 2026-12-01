@@ -30,16 +30,7 @@ import type {
 } from "../api/reports";
 import { Button, IconButton } from "../components";
 import { persianDate, toFa } from "../utils";
-import {
-  EFFORT_LABEL,
-  FULL_LEAVE_TEXT,
-  KINDS,
-  PRESENCE_LABEL,
-  emptyItem,
-  minutesText,
-  parseEffort,
-  sourceKindLabel,
-} from "./model";
+import { FULL_LEAVE_TEXT, KINDS, PRESENCE_LABEL, emptyItem, sourceKindLabel } from "./model";
 
 export type Tone = "success" | "warning" | "danger" | "neutral" | "info";
 
@@ -248,6 +239,7 @@ export function ItemSection({
   disabled,
   options,
   onSearch,
+  dateText,
 }: {
   kind: ItemKind;
   items: ReportItem[];
@@ -255,6 +247,7 @@ export function ItemSection({
   disabled?: boolean;
   options?: WorkOptions;
   onSearch: (query: string) => void;
+  dateText?: string;
 }) {
   const meta = KINDS.find((entry) => entry.code === kind)!;
   const [draft, setDraft] = useState("");
@@ -309,18 +302,39 @@ export function ItemSection({
                     نیاز به کمک دارم
                   </label>
                 )}
-                <label className="dr-effort" title={EFFORT_LABEL}>
-                  <span>{EFFORT_LABEL}</span>
-                  <input
-                    inputMode="numeric"
-                    placeholder="دقیقه"
-                    disabled={disabled}
-                    value={item.effort_minutes === null ? "" : toFa(item.effort_minutes)}
-                    onChange={(event) => update(index, { effort_minutes: parseEffort(event.target.value) })}
-                  />
-                  {item.effort_minutes ? <small>{minutesText(item.effort_minutes)}</small> : null}
-                </label>
+                <div className="dr-time-range" role="group" aria-label={`بازهٔ زمانی مورد ${toFa(index + 1)}`}>
+                  {dateText && <small>تاریخ: {dateText}</small>}
+                  <label data-surface-field="start_time">
+                    <span>از ساعت</span>
+                    <input
+                      type="time"
+                      dir="ltr"
+                      step={60}
+                      aria-label={`ساعت شروع مورد ${toFa(index + 1)}`}
+                      disabled={disabled}
+                      value={item.start_time || ""}
+                      onChange={(event) => update(index, { start_time: event.target.value || null })}
+                    />
+                  </label>
+                  <label data-surface-field="end_time">
+                    <span>تا ساعت</span>
+                    <input
+                      type="time"
+                      dir="ltr"
+                      step={60}
+                      aria-label={`ساعت پایان مورد ${toFa(index + 1)}`}
+                      disabled={disabled}
+                      value={item.end_time || ""}
+                      onChange={(event) => update(index, { end_time: event.target.value || null })}
+                    />
+                  </label>
+                </div>
                 {item.source_kind && <small className="dr-source">{sourceKindLabel(item.source_kind)}</small>}
+                {item.recorded_at && (
+                  <time className="dr-source" dateTime={item.recorded_at}>
+                    ذخیره‌شده: {persianDate(item.recorded_at, { hour: "2-digit", minute: "2-digit" })}
+                  </time>
+                )}
                 {!disabled && (
                   <IconButton
                     label="حذف این مورد"

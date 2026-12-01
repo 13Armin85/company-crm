@@ -3,6 +3,7 @@
   max-width: 1160px;
   margin: 0 auto;
   padding: 24px;
+  color: var(--text-primary);
 }
 .support-activity-actions {
   display: flex;
@@ -13,8 +14,8 @@
 }
 .support-activity-form,
 .support-activity-list {
-  background: var(--color-surface-1, #fff);
-  border: 1px solid var(--color-border, #d8dde5);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 14px;
   padding: 20px;
   margin-block: 16px;
@@ -39,10 +40,22 @@
   width: 100%;
   min-width: 0;
   padding: 9px 11px;
-  border: 1px solid var(--color-border, #b8c0cc);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  color: inherit;
-  background: var(--color-surface-1, #fff);
+  color: var(--text-primary);
+  background: var(--surface);
+}
+.support-activity-form input:not([type="checkbox"])::placeholder,
+.support-activity-form textarea::placeholder,
+.support-activity-filters input::placeholder {
+  color: var(--text-muted);
+}
+.support-activity-form :is(input:not([type="checkbox"]), select, textarea):focus,
+.support-activity-filters :is(input, select):focus {
+  border-color: var(--accent);
+}
+.support-activity-form input[type="checkbox"] {
+  accent-color: var(--accent);
 }
 .support-activity-wide {
   grid-column: 1 / -1;
@@ -54,7 +67,7 @@
   margin-top: 16px;
 }
 .support-activity-error {
-  color: #b42318;
+  color: var(--danger);
   overflow-wrap: anywhere;
 }
 .support-activity-row {
@@ -64,7 +77,7 @@
   align-items: center;
   gap: 16px;
   padding: 15px 0;
-  border-bottom: 1px solid var(--color-border, #e2e6eb);
+  border-bottom: 1px solid var(--border);
 }
 .support-activity-row:last-child {
   border-bottom: 0;
@@ -76,7 +89,7 @@
   overflow-wrap: anywhere;
 }
 .support-activity-row span {
-  color: var(--color-text-secondary, #596579);
+  color: var(--text-secondary);
 }
 .support-activity-row-actions {
   display: flex !important;

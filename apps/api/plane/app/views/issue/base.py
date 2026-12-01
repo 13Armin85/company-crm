@@ -1334,8 +1334,7 @@ class IssueDetailIdentifierEndpoint(BaseAPIView):
 
         # Fetch the issue
         issue = (
-            Issue.objects.filter(project_id=project.id)
-            .filter(workspace__slug=slug)
+            visible_issues(Issue.objects.filter(project_id=project.id, workspace__slug=slug), request.user, slug, request=request)
             .select_related("workspace", "project", "state", "parent")
             .prefetch_related("assignees", "labels", "issue_module__module")
             .annotate(cycle_id=Subquery(CycleIssue.objects.filter(issue=OuterRef("id")).values("cycle_id")[:1]))

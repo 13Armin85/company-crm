@@ -122,6 +122,10 @@ def prepare_native_request(request):
     )
     if identifier and native is None:
         return  # Let the native endpoint preserve its existing missing-record response.
+    if native is not None and entity.adapter in {"ticket", "task"} and any(
+        field in request.data for field in ("assignee_id", "assignee_ids", "assignees")
+    ):
+        raise PermissionDenied("تغییر گیرنده فقط از طریق ارجاع تیکت مجاز است.")
     sidecar = (
         EntityRecord.objects.filter(entity=entity, source_id=native.id)
         .select_related("subtype")
@@ -594,6 +598,21 @@ class EntityPolicyMixin:
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
+        match = re.match(r"/api/(?:v1/)?workspaces/([^/]+)/(?:projects/[a-fA-F0-9-]+/)?(?:issues|tickets|tasks)/([a-fA-F0-9-]{36})(?:/|$)", request.path)
+        if match and request.user.is_authenticated:
+            from django.http import Http404
+            from plane.db.models import Issue
+            from .task_visibility import visible_issues
+
+            rows = Issue.objects.filter(workspace__slug=match[1], id=match[2])
+            if not visible_issues(rows, request.user, match[1], request=request).exists():
+                raise Http404
+        profile_match = re.match(r"/api/(?:v1/)?workspaces/([^/]+)/user-(?:issues|activity|stats)/([a-fA-F0-9-]{36})(?:/|$)", request.path)
+        if profile_match and request.user.is_authenticated and str(request.user.id) != profile_match[2]:
+            from .access_control import has_permission
+
+            if not has_permission(request.user, profile_match[1], "Issue.ViewAll", request=request):
+                raise PermissionDenied("مجوز مشاهدهٔ کارهای دیگران را ندارید.")
         prepare_native_request(request)
 
     def finalize_response(self, request, response, *args, **kwargs):

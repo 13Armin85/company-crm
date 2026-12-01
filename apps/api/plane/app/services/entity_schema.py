@@ -524,7 +524,15 @@ def present_schema(entity, user, subtype=None, values=None, draft=False, stage="
 
         if not lookup_allowed(entity, user, field):
             continue
+        if entity.adapter in {"ticket", "task"} and field["binding"].get("source") == "target_date":
+            field["title"] = "مهلت انجام"
         config = field["config"]
+        if entity.adapter in {"ticket", "task"} and (
+            field["binding"].get("source") in {"assignee_id", "assignee_ids"}
+            or is_ticket_recipient_alias(entity, field)
+        ):
+            config.pop("default", None)
+            config.pop("default_dynamic", None)
         restricted_formula = config.get("formula") and not formula_fields(
             config["formula"]
         ).issubset(visible)
@@ -809,6 +817,8 @@ def initialize_engine(workspace):
             form.published = version
             form.save(update_fields=["published", "updated_at"])
     from .leave_requests import ensure_leave_entity
+    from .entity_issue_types import ensure_default_ticket_types
 
     types["leave_request"] = ensure_leave_entity(workspace)
+    ensure_default_ticket_types(workspace)
     return types

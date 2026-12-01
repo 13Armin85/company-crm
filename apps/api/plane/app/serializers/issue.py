@@ -131,11 +131,9 @@ class IssueCreateSerializer(BaseSerializer):
         allow_triage = self.context.get("allow_triage_state", False)
         state_manager = State.triage_objects if allow_triage else State.objects
 
-        if (
-            attrs.get("start_date", None) is not None
-            and attrs.get("target_date", None) is not None
-            and attrs.get("start_date", None) > attrs.get("target_date", None)
-        ):
+        planned_start = attrs.get("start_date", getattr(self.instance, "start_date", None))
+        planned_end = attrs.get("target_date", getattr(self.instance, "target_date", None))
+        if planned_start is not None and planned_end is not None and planned_start > planned_end:
             raise serializers.ValidationError(
                 "تاریخ شروع نمی‌تواند بیش از تاریخ هدف باشد"
             )
@@ -238,7 +236,6 @@ class IssueCreateSerializer(BaseSerializer):
 
         project_id = self.context["project_id"]
         workspace_id = self.context["workspace_id"]
-        default_assignee_id = self.context["default_assignee_id"]
 
         # Create Issue
         if project_id is None:
@@ -270,29 +267,6 @@ class IssueCreateSerializer(BaseSerializer):
                 )
             except IntegrityError:
                 pass
-        else:
-            # Then assign it to default assignee, if it is a valid assignee
-            if (
-                default_assignee_id is not None
-                and ProjectMember.objects.filter(
-                    member_id=default_assignee_id,
-                    project_id=project_id,
-                    role__gte=15,
-                    is_active=True,
-                ).exists()
-            ):
-                try:
-                    IssueAssignee.objects.create(
-                        assignee_id=default_assignee_id,
-                        issue=issue,
-                        project_id=project_id,
-                        workspace_id=workspace_id,
-                        created_by_id=created_by_id,
-                        updated_by_id=updated_by_id,
-                    )
-                except IntegrityError:
-                    pass
-
         if labels is not None and len(labels):
             try:
                 IssueLabel.objects.bulk_create(

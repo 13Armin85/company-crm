@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 
-/** Keeps the full text visible, wrapping long content inside its cell. */
+/** Single-line data value; the global overflow tooltip reveals clipped text. */
 export function AutoScrollText({ children, title }: { children: ReactNode; title?: string }) {
   return (
-    <span className="crm-auto-scroll" title={title}>
+    <span className="crm-auto-scroll" data-overflow-text={title}>
       {children}
     </span>
   );

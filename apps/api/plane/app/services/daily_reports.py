@@ -22,6 +22,7 @@ attendance, lateness or overtime anywhere.
 from copy import copy, deepcopy
 from datetime import date, datetime, time, timedelta
 from math import ceil
+import re
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
@@ -410,9 +411,17 @@ def item_payload(item, labels):
         "issue": issue,
         "project": {"id": str(item.project_id), "name": item.project.name} if item.project_id else None,
         "effort_minutes": item.effort_minutes,
+        "start_time": item.start_time.strftime("%H:%M") if item.start_time else None,
+        "end_time": item.end_time.strftime("%H:%M") if item.end_time else None,
+        "duration_minutes": (
+            (item.end_time.hour * 60 + item.end_time.minute) - (item.start_time.hour * 60 + item.start_time.minute)
+            if item.start_time and item.end_time else None
+        ),
         "source_kind": item.source_kind,
         "source_id": item.source_id,
         "position": item.position,
+        "recorded_at": item.created_at.isoformat(),
+        "recorded_by": str(item.created_by_id) if item.created_by_id else None,
     }
 
 
@@ -427,6 +436,8 @@ def snapshot(report):
                 "issue_id": str(item.issue_id) if item.issue_id else None,
                 "project_id": str(item.project_id) if item.project_id else None,
                 "effort_minutes": item.effort_minutes,
+                "start_time": item.start_time.strftime("%H:%M") if item.start_time else None,
+                "end_time": item.end_time.strftime("%H:%M") if item.end_time else None,
                 "source_kind": item.source_kind,
                 "source_id": item.source_id,
             }
@@ -655,6 +666,23 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
             effort = None
         elif not isinstance(effort, int) or isinstance(effort, bool) or not 1 <= effort <= 24 * 60:
             raise ValidationError({"items": f"{EFFORT_LABEL} باید بین ۱ و ۱۴۴۰ دقیقه باشد."})
+        interval = []
+        for key in ("start_time", "end_time"):
+            value = raw.get(key)
+            if value in ("", None):
+                interval.append(None)
+            elif not isinstance(value, str) or not re.fullmatch(r"\d{2}:\d{2}", value):
+                raise ValidationError({"items": f"ساعت شروع و پایان مورد {fa(index + 1)} معتبر نیست."})
+            else:
+                try:
+                    interval.append(time.fromisoformat(value))
+                except ValueError:
+                    raise ValidationError({"items": f"ساعت شروع و پایان مورد {fa(index + 1)} معتبر نیست."})
+        start_time, end_time = interval
+        if (start_time is None) != (end_time is None):
+            raise ValidationError({"items": f"برای مورد {fa(index + 1)} هر دو ساعت شروع و پایان را وارد کنید."})
+        if start_time and end_time <= start_time:
+            raise ValidationError({"items": f"ساعت پایان مورد {fa(index + 1)} باید بعد از شروع باشد."})
         needs_help = bool(raw.get("needs_help")) and kind == DailyReportItem.Kind.BLOCKER
         item = {
             "kind": kind,
@@ -663,6 +691,8 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
             "issue_id": None,
             "project_id": None,
             "effort_minutes": effort,
+            "start_time": start_time,
+            "end_time": end_time,
             "source_kind": source_kind,
             "source_id": source_id,
             "position": positions.setdefault(kind, 0),

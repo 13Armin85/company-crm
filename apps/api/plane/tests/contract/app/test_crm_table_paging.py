@@ -94,13 +94,12 @@ def test_member_task_tabs_follow_received_history_and_sent_rules(workspace, crea
         assert response.status_code == 200, response.data
         return sorted(row["item"]["name"] for row in response.data["results"]), response.data
 
-    received, data = names(view="all", tab="received")
-    assert received == ["received"]
-    assert data["tab_counts"] == {"all": 5, "received": 1, "history": 3, "sent": 1}
-    assert "teammate-ticket" in names(view="all", tab="all")[0]
-    assert names(view="all", tab="sent")[0] == ["sent-to-manager"]
+    current, data = names(view="mine", tab="all")
+    assert current == ["received", "self-created", "sent-to-manager"]
+    assert data["tab_counts"]["history"] == 4
+    assert data["tab_counts"]["done"] == 1
+    assert "teammate-ticket" not in names(view="all", tab="all")[0]
     assert "someone-elses" not in names(view="all", tab="history")[0]
-    assert names(view="mine", tab="all")[0] == ["received", "self-created", "sent-to-manager"]
     assert names(view="all", tab="history", statuses="Done")[0] == ["finished"]
 
 
@@ -120,8 +119,14 @@ def test_unit_manager_sees_subordinate_tickets_across_project_membership(workspa
     response = client.get(f"/api/workspaces/{workspace.slug}/tasks/table/", {"view": "all", "tab": "all", "page": 1})
     assert response.status_code == 200, response.data
     names = {row["item"]["name"] for row in response.data["results"]}
-    assert "managed-ticket" in names
+    assert "managed-ticket" not in names
     assert "other-ticket" not in names
+    assert client.get(f"/api/workspaces/{workspace.slug}/tickets/{managed.id}/core/").status_code == 404
+    role = UserOrganizationRole.objects.filter(workspace=workspace, user=manager).select_related("role").first().role
+    RolePermission.objects.create(role=role, permission=OrganizationPermission.objects.get(workspace=workspace, code="Issue.ViewAll"))
+    allowed = client.get(f"/api/workspaces/{workspace.slug}/tasks/table/", {"view": "all"})
+    assert allowed.status_code == 200 and "managed-ticket" in str(allowed.data)
+    assert "other-ticket" not in str(allowed.data)
     assert client.get(f"/api/workspaces/{workspace.slug}/tickets/{managed.id}/core/").status_code == 200
 
 

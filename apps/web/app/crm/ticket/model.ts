@@ -108,6 +108,11 @@ export function minutesFrom(hours: string | number, minutes: string | number): n
   return total > 0 ? total : null;
 }
 
+export function referralDurationErrors(hours: string, minutes: string): string[] {
+  if (!hours && !minutes) return [];
+  return minutesFrom(hours, minutes) === null ? ["مدت انجام را با ساعت و دقیقهٔ معتبر و بزرگ‌تر از صفر وارد کنید."] : [];
+}
+
 export function extensionErrors(minutes: number | null, reason: string): string[] {
   const errors = [];
   if (!minutes) errors.push("مدت اضافه را به ساعت یا دقیقهٔ کاری وارد کنید.");
@@ -166,19 +171,21 @@ export const BADGE_LABELS: Record<string, { label: string; tone: Tone }> = {
   not_started: { label: "شروع‌نشده", tone: "neutral" },
 };
 
+/** User-facing history omits form fill logs; the audit API still retains all events. */
+export function isTicketTimelineEvent(event: { type: string; kind: string }): boolean {
+  return (
+    event.type === "record.created" ||
+    event.kind === "status" ||
+    ["ticket.referred", "ticket.routed", "ticket.referral_accepted", "ticket.referral_rejected"].includes(event.type)
+  );
+}
+
 // ---------------------------------------------------------------- history (۶.۹)
 
 export const HISTORY_KINDS = [
   { id: "", label: "همه" },
   { id: "status", label: "وضعیت" },
   { id: "assignee", label: "مسئول و ارجاع" },
-  { id: "deadline", label: "موعد" },
-  { id: "extension", label: "تمدید" },
-  { id: "delay", label: "تأخیر" },
-  { id: "contact", label: "تماس" },
-  { id: "lifecycle", label: "بستن/بازگشایی" },
-  { id: "fields", label: "فیلدها" },
-  { id: "portal", label: "درگاه و برآورد" },
 ] as const;
 
 export const EVENT_TITLES: Record<string, string> = {
@@ -390,4 +397,28 @@ export function moveRule(ids: string[], id: string, delta: -1 | 1): string[] {
   const next = [...ids];
   [next[index], next[target]] = [next[target], next[index]];
   return next;
+}
+
+/** Calendar-day ranges include both endpoints; UTC arithmetic avoids DST drift. */
+export function scheduleDays(start: string, end: string): number | null {
+  const a = Date.parse(`${start}T00:00:00Z`),
+    b = Date.parse(`${end}T00:00:00Z`);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(start) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(end) ||
+    !Number.isFinite(a) ||
+    !Number.isFinite(b) ||
+    new Date(a).toISOString().slice(0, 10) !== start ||
+    new Date(b).toISOString().slice(0, 10) !== end ||
+    b < a
+  )
+    return null;
+  return Math.round((b - a) / 86400000) + 1;
+}
+
+export function scheduleEnd(start: string, days: string): string {
+  if (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > 36600 || scheduleDays(start, start) === null) return "";
+  const date = new Date(`${start}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + Number(days) - 1);
+  return date.toISOString().slice(0, 10);
 }

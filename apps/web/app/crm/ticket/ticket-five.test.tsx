@@ -116,10 +116,10 @@ describe("target card states (section 6.2)", () => {
       total_minutes: null,
       can: { ...base.can, request_extension: false },
     });
-    expect(html).toContain("مدت هدف تعیین نشده");
-    expect(html).not.toContain("تعیین مدت هدف");
+    expect(html).toContain("تعیین نشده");
+    expect(html).not.toContain("تعیین مهلت و مدت انجام");
     const manager = target({ state: "none", target_minutes: null, can: { ...base.can, set_target: true } });
-    expect(manager).toContain("تعیین مدت هدف");
+    expect(manager).toContain("تعیین مهلت و مدت انجام");
   });
 
   it("explains that the clock starts with the first start", () => {
@@ -305,6 +305,41 @@ describe("first-contact resolution (section 6.6)", () => {
 });
 
 describe("referral card", () => {
+  it("shows the recorded progress beside a referral", () => {
+    const html = renderToStaticMarkup(
+      <ReferralCard
+        card={card(
+          {},
+          {
+            referrals: [
+              {
+                id: "d",
+                outcome: "referred",
+                method: "manual",
+                rule: "",
+                to: "colleague",
+                to_id: "u2",
+                by: "employee",
+                reason: "",
+                details: { progress_percent: 45 },
+                response: "accepted",
+                response_title: "پذیرفته شد",
+                response_reason: "",
+                responded_at: null,
+                created_at: null,
+                created_text: "",
+              },
+            ],
+          }
+        )}
+        onRefer={noop}
+        onRespond={noop}
+        onAccept={noop}
+      />
+    );
+    expect(html).toContain("پیشرفت: 45٪");
+  });
+
   it("target sees accept / reject / forward; others wait", () => {
     const active = { id: "d", to_id: "u2", to: "colleague", by: "employee", reason: "تخصص", mine: true };
     const mine = renderToStaticMarkup(
@@ -436,9 +471,9 @@ describe("core fields (ن۱)", () => {
     expect(html).toContain("colleague");
     expect(html).toContain("پشتیبانی");
     expect(html).toContain("فوری");
-    expect(html).toContain('href="/entities/ticket/p1"');
-    expect(html).toContain("زیرتیکت‌ها");
-    expect(html).toContain("تغییر تیکت والد");
+    expect(html).not.toContain('href="/entities/ticket/p1"');
+    expect(html).not.toContain("زیرتیکت‌ها");
+    expect(html).not.toContain("تغییر تیکت والد");
     const hidden = renderToStaticMarkup(
       <MemoryRouter>
         <TicketDetailsCard
@@ -447,7 +482,7 @@ describe("core fields (ن۱)", () => {
         />
       </MemoryRouter>
     );
-    expect(hidden).toContain("تیکت والد خارج از دسترسی شماست");
+    expect(hidden).not.toContain("تیکت والد خارج از دسترسی شماست");
     expect(hidden).not.toContain("تعیین تیکت والد");
   });
 });
@@ -485,7 +520,7 @@ describe("ticket header and tabs (۶.۲)", () => {
           {
             title: "قطعی سامانه",
             number: "TT1921",
-            details: { ...details, customers: [{ id: "c1", title: "بانک نمونه" }] },
+            details: { ...details, customers: [{ id: "c1", title: "بانک نمونه", entity: "customers" }] },
             status: {
               field: "ticket_state",
               current: "in_progress",
@@ -508,6 +543,7 @@ describe("ticket header and tabs (۶.۲)", () => {
     expect(html).toContain('aria-label="وضعیت"');
     expect(html).not.toContain("<optgroup");
     expect(html).toContain("بانک نمونه");
+    expect(html).toContain("/entities/customers/c1");
     for (const label of ["نوع", "اولویت", "مشتری", "پروژه", "ثبت‌کننده"]) expect(html).toContain(`<dt>${label}</dt>`);
     expect(html).toContain('aria-label="اقدام‌های دیگر تیکت"');
     const locked = withClient(

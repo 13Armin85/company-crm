@@ -36,6 +36,54 @@ export function reorderColumn(columns: string[], index: number, direction: -1 | 
   return next;
 }
 export const createTableTabId = () => `tab-${crypto.getRandomValues(new Uint32Array(4)).join("-")}`;
+export function tableColumnChoices(
+  surface: SurfaceSchema,
+  formLayout: FormLayoutSchema | undefined,
+  bindings: FieldBinding[],
+  createdFields: FieldDefinition[] = []
+) {
+  const findField = (code: string) =>
+    createdFields.find((field) => field.code === code) ||
+    surface.table_fields?.find((field) => field.code === code) ||
+    surface.schema.fields.find((field) => field.code === code) ||
+    surface.engine_fields.find((field) => field.code === code);
+  const columns = formLayout
+    ? bindings.flatMap((binding) => {
+        const field = findField(binding.field);
+        const nativeField = surface.native_fields.find((item) => item.code === binding.field);
+        if (field && (!field.is_active || field.table_visible === false)) return [];
+        const title = binding.title || field?.title || nativeField?.title;
+        if (!title) return [];
+        const names = new Set([title, nativeField?.title, ...(nativeField?.aliases || [])]
+          .filter((name): name is string => Boolean(name))
+          .map(normalizePersianSearch));
+        const native = surface.native_columns.find((column) => names.has(normalizePersianSearch(column)));
+        if (!native && !field) return [];
+        return [
+          {
+            id: native
+              ? `native:${native}`
+              : `${field && "options_surface" in field && field.options_surface ? "engine" : "field"}:${binding.field}`,
+            title,
+          },
+        ];
+      })
+    : [
+        ...surface.native_columns.map((title) => ({ id: `native:${title}`, title })),
+        ...(surface.table_fields || [...surface.schema.fields, ...surface.engine_fields])
+          .filter((field) => field.table_visible !== false)
+          .map((field) => ({
+            id: `${"options_surface" in field && field.options_surface ? "engine" : "field"}:${field.code}`,
+            title: bindings.find((binding) => binding.field === field.code)?.title || field.title,
+          })),
+      ];
+  return columns.filter((column, index) => columns.findIndex((other) => other.id === column.id) === index);
+}
+export function keepFormColumns(columns: string[], choices: { id: string }[]) {
+  const allowed = new Set(choices.map((choice) => choice.id));
+  const selected = columns.filter((column) => allowed.has(column));
+  return selected.length || !columns.length || !choices.length ? selected : [choices[0].id];
+}
 function StudioSwitch({
   title,
   checked,
@@ -222,10 +270,12 @@ export function PageEditor({
   code,
   tableOnly = false,
   embedded = false,
+  formLayout,
 }: {
   code: string;
   tableOnly?: boolean;
   embedded?: boolean;
+  formLayout?: FormLayoutSchema;
 }) {
   const query = useSurface(code),
     mutation = useEngineMutation();
@@ -276,34 +326,25 @@ export function PageEditor({
     designer = query.data.designer,
     tabs = draft.table_tabs || [],
     activeTab = tabs.find((tab) => tab.id === selectedTab);
-  const columns = activeTab?.columns || draft.columns;
   const setColumns = (next: string[]) =>
     setDraft(
       activeTab
         ? { ...draft, table_tabs: tabs.map((tab) => (tab.id === activeTab.id ? { ...tab, columns: next } : tab)) }
         : { ...draft, columns: next }
     );
-  const bindingList = form ? form.sections.flatMap((section) => section.bindings) : draft.fields;
+  const effectiveLayout = formLayout || form;
+  const bindingList = effectiveLayout ? effectiveLayout.sections.flatMap((section) => section.bindings) : draft.fields;
   const findField = (fieldCode: string) =>
     createdFields.find((field) => field.code === fieldCode) ||
     surface.table_fields?.find((field) => field.code === fieldCode) ||
     surface.schema.fields.find((field) => field.code === fieldCode) ||
     surface.engine_fields.find((field) => field.code === fieldCode);
-  const allColumns = [
-    ...surface.native_columns.map((title) => ({ id: `native:${title}`, title })),
-    ...(surface.table_fields || [...surface.schema.fields, ...surface.engine_fields])
-      .filter((field) => field.table_visible !== false)
-      .map((field) => ({
-        id: `${"options_surface" in field && field.options_surface ? "engine" : "field"}:${field.code}`,
-        title: bindingList.find((binding) => binding.field === field.code)?.title || field.title,
-      })),
-    ...bindingList.flatMap((binding) => {
-      const field = findField(binding.field);
-      return field && field.table_visible !== false
-        ? [{ id: `${form ? "engine" : "field"}:${binding.field}`, title: binding.title || field.title }]
-        : [];
-    }),
-  ].filter((column, index, all) => all.findIndex((other) => other.id === column.id) === index);
+  const allColumns = tableColumnChoices(surface, effectiveLayout, bindingList, createdFields);
+  const cleanColumns = (list: string[]) => keepFormColumns(list, allColumns);
+  const columns = cleanColumns(activeTab?.columns || draft.columns);
+  const needsCleanup =
+    JSON.stringify(cleanColumns(draft.columns)) !== JSON.stringify(draft.columns) ||
+    tabs.some((tab) => JSON.stringify(cleanColumns(tab.columns)) !== JSON.stringify(tab.columns));
   const updateBinding = (field: string, patch: Partial<FieldBinding>) => {
     if (form)
       setForm({
@@ -330,7 +371,12 @@ export function PageEditor({
       });
     const clean = (list: string[]) => {
       const next = list.filter((column) => column !== `field:${field}` && column !== `engine:${field}`);
-      return next.length || !surface.native_columns.length ? next : [`native:${surface.native_columns[0]}`];
+      return next.length
+        ? next
+        : allColumns
+            .filter((column) => column.id !== `field:${field}` && column.id !== `engine:${field}`)
+            .slice(0, 1)
+            .map((column) => column.id);
     };
     setDraft({
       ...draft,
@@ -350,6 +396,11 @@ export function PageEditor({
     )
       return;
     const submitted = draft,
+      submittedDefinition = {
+        ...draft,
+        columns: cleanColumns(draft.columns),
+        table_tabs: tabs.map((tab) => ({ ...tab, columns: cleanColumns(tab.columns) })),
+      },
       submittedForm = form;
     try {
       const result = (await mutation.mutateAsync({
@@ -357,7 +408,7 @@ export function PageEditor({
         method: "put",
         data: {
           revision,
-          definition: draft,
+          definition: submittedDefinition,
           ...(form && !tableOnly ? { form: { layout: form, revision: formRevision } } : {}),
         },
       })) as SurfaceSchema;
@@ -702,7 +753,11 @@ export function PageEditor({
                       ...draft,
                       table_tabs: [
                         ...tabs,
-                        { id, title: newTab.trim(), columns: columns.length ? [...columns] : [allColumns[0].id] },
+                        {
+                          id,
+                          title: newTab.trim(),
+                          columns: columns.length ? [...columns] : allColumns[0] ? [allColumns[0].id] : [],
+                        },
                       ],
                     });
                     setSelectedTab(id);
@@ -723,7 +778,7 @@ export function PageEditor({
                   <Button
                     type="submit"
                     icon={Plus}
-                    disabled={!newTab.trim() || tabs.length >= designer.limits.table_tabs}
+                    disabled={!newTab.trim() || !allColumns.length || tabs.length >= designer.limits.table_tabs}
                   >
                     افزودن تب
                   </Button>
@@ -831,7 +886,7 @@ export function PageEditor({
       )}
       <footer className="studio-save-bar">
         <span role="status" aria-live="polite">
-          {dirty ? "ذخیره‌نشده" : currentMode === "columns" ? "جدول ذخیره شد" : "تنظیمات صفحه ذخیره شد"}
+          {dirty || needsCleanup ? "ذخیره‌نشده" : currentMode === "columns" ? "جدول ذخیره شد" : "تنظیمات صفحه ذخیره شد"}
         </span>
         <div className="studio-save-actions">
           <Button
@@ -845,7 +900,10 @@ export function PageEditor({
           <Button
             icon={Check}
             disabled={
-              !dirty || mutation.isPending || !designer.can_publish || (currentMode === "columns" && !columns.length)
+              (!dirty && !needsCleanup) ||
+              mutation.isPending ||
+              !designer.can_publish ||
+              (currentMode === "columns" && !columns.length)
             }
             onClick={() => void save()}
           >

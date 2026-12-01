@@ -33,13 +33,13 @@ export function DashboardWidgetSettings({
   const entity = String(widget.config.entity || "ticket");
   const views = useQuery({
     queryKey: ["dashboard-views", slug, entity],
-    enabled: Boolean(slug && entity),
+    enabled: Boolean(slug && entity) && widget.type !== "referred-by-me",
     queryFn: async (): Promise<{ results: ViewOption[]; system: ViewOption[] }> =>
       (await api.get(`/api/workspaces/${slug}/engine/entities/${entity}/views/`)).data,
   });
   const schema = useQuery({
     queryKey: ["dashboard-fields", slug, entity],
-    enabled: Boolean(slug && entity),
+    enabled: Boolean(slug && entity) && widget.type !== "referred-by-me",
     queryFn: async (): Promise<{ fields: FieldOption[] }> =>
       (await api.get(`/api/workspaces/${slug}/engine/entities/${entity}/view-schema/`)).data,
   });
@@ -57,6 +57,26 @@ export function DashboardWidgetSettings({
     }
     set("filter", { field: filter?.field || "", op: filter?.op || "eq", value: filter?.value || "", [key]: value });
   }
+  if (widget.type === "referred-by-me")
+    return (
+      <div className="dashboard-settings">
+        <label>
+          عنوان
+          <input value={widget.title || ""} onChange={(event) => update({ ...widget, title: event.target.value })} />
+        </label>
+        <label>
+          تعداد ردیف
+          <input
+            type="number"
+            min={1}
+            max={50}
+            value={Number(widget.config.rows || 8)}
+            onChange={(event) => set("rows", Math.min(50, Math.max(1, Number(event.target.value) || 8)))}
+          />
+        </label>
+        <p>تیکت‌هایی که خودتان ارجاع داده‌اید، همراه گیرنده و وضعیت فعلی نمایش داده می‌شوند.</p>
+      </div>
+    );
   return (
     <div className="dashboard-settings">
       <label>

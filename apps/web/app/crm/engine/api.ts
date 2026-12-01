@@ -20,6 +20,7 @@ export interface EntityDefinition {
   navigation_order?: number;
   internal_correspondence?: boolean;
   can_create?: boolean;
+  ticket_type_order?: number | null;
   page_management?: {
     can_manage: boolean;
     can_delete: boolean;
@@ -185,6 +186,8 @@ export function useEngineMutation(successMessage = "تغییرات ذخیره ش
     onSuccess: () => {
       for (const key of [
         "entity-engine",
+        "ticket-core",
+        "ticket-history",
         "crm-navigation",
         "issues",
         "projects",

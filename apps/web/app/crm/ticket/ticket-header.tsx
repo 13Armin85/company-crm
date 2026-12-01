@@ -25,7 +25,7 @@ export function TicketHeader({ card, onAction }: { card: TicketCard; onAction: (
         ? d.customers.map((row, index) => (
             <span key={row.id}>
               {index > 0 && "، "}
-              <Link to={`/entities/customer/${row.id}`}>{row.title}</Link>
+              <Link to={`/entities/${row.entity || "customer"}/${row.id}`}>{row.title}</Link>
             </span>
           ))
         : "—",
@@ -36,7 +36,7 @@ export function TicketHeader({ card, onAction }: { card: TicketCard; onAction: (
   const menu: [HeaderAction, string, boolean][] = [
     ["contact", "حل در تماس", !card.read_only && card.can.contact],
     ["parent", d.parent ? "تغییر تیکت والد" : "تعیین تیکت والد", !card.read_only],
-    ["target", "تغییر مدت هدف", !card.read_only && card.deadline.can.set_target],
+    ["target", "مهلت و مدت انجام", !card.read_only && card.deadline.can.set_target],
     ["extension", "درخواست تمدید", !card.read_only && card.deadline.can.request_extension],
     ["delay", "ثبت گزارش تأخیر", !card.read_only && card.deadline.can.report_delay],
   ];
@@ -70,17 +70,6 @@ export function TicketHeader({ card, onAction }: { card: TicketCard; onAction: (
                 </small>
               )}
             </label>
-          )}
-          {!card.read_only && (
-            <button
-              type="button"
-              className="button button-secondary"
-              disabled={!card.can.refer || Boolean(card.active_referral)}
-              aria-describedby={`refer-why-${card.id}`}
-              onClick={() => onAction("refer")}
-            >
-              ارجاع
-            </button>
           )}
           {menu.some(([, , enabled]) => enabled) && (
             <Popover className="issue-actions">

@@ -137,6 +137,10 @@ def test_workflow_support_matrix_explains_supported_and_unsupported_operations(o
     assert rows["leave-request"]["support"] == "dedicated"
     assert rows["calendar_event"]["support"] == "unsupported"
     assert rows["internal_correspondence"]["reason"]
+    from plane.app.services.surface_config import SURFACES
+
+    assert all(f"surface:{code}" in rows for code in SURFACES)
+    assert all(rows[f"surface:{code}"]["reason"] for code in SURFACES)
 
 
 def test_ticket_workflow_can_be_scoped_to_a_project_with_global_fallback(org):

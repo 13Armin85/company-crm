@@ -1,7 +1,20 @@
 export type WidgetType =
-  | "counter" | "table" | "my-work" | "chart" | "progress" | "calendar"
-  | "activity" | "links" | "note" | "absences" | "approvals" | "workload"
-  | "age" | "unassigned" | "team-cards";
+  | "counter"
+  | "table"
+  | "my-work"
+  | "chart"
+  | "progress"
+  | "calendar"
+  | "activity"
+  | "links"
+  | "note"
+  | "absences"
+  | "approvals"
+  | "workload"
+  | "age"
+  | "unassigned"
+  | "team-cards"
+  | "referred-by-me";
 
 export interface DashboardWidget {
   id: string;

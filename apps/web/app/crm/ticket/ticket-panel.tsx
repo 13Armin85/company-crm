@@ -3,19 +3,16 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { DialogTitle } from "@headlessui/react";
-import { ModalCore, PersianDateTimePicker, SearchableSelect } from "@plane/ui";
+import { ModalCore, PersianDatePicker, PersianDateTimePicker, SearchableSelect } from "@plane/ui";
 import {
   AlertTriangle,
   ArrowLeft,
   CalendarClock,
-  CalendarDays,
   CheckCircle2,
   CircleDot,
   Clock,
   Flag,
   FolderKanban,
-  Gauge,
-  GitMerge,
   Minus,
   PauseCircle,
   PenLine,
@@ -23,7 +20,6 @@ import {
   RefreshCw,
   Shapes,
   Share2,
-  Tags,
   UserRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -43,7 +39,8 @@ import {
 import type { TicketCard, TicketDeadline } from "../api/ticket";
 import { useMembers } from "../api/workspace";
 import { errorMessage } from "../api";
-import { plainText } from "../utils";
+import { plainText, persianDate } from "../utils";
+import { stateNameFa } from "../issue-status";
 import { Button, Skeleton } from "../components";
 import { RelatedRecords } from "../engine/related-records";
 import { TicketHeader, TicketTabs } from "./ticket-header";
@@ -54,7 +51,7 @@ import { Link } from "react-router";
 import { formatWorkingMinutes } from "../workflow/model";
 import {
   DEADLINE_STATES,
-  HIDDEN_EVENTS,
+  isTicketTimelineEvent,
   HISTORY_KINDS,
   eventTitle,
   PRIORITY_LABELS,
@@ -68,7 +65,8 @@ import {
   originLabel,
   persianMoment,
   progressPercent,
-  targetErrors,
+  scheduleDays,
+  scheduleEnd,
 } from "./model";
 
 const ZONE = "Asia/Tehran";
@@ -271,50 +269,70 @@ export function TargetCard({
       aria-labelledby="ticket-target-title"
     >
       <header>
-        <h3 id="ticket-target-title">زمان هدف</h3>
+        <h3 id="ticket-target-title">مهلت انجام</h3>
         <span className={`ticket-pill ticket-pill-${presentation.tone}`}>
           <Icon size={14} aria-hidden />
-          {presentation.label}
+          {deadline.duration_days
+            ? `${faDigits(deadline.duration_days)} روز`
+            : deadline.due_date
+              ? "مهلت ثبت شده"
+              : "تعیین نشده"}
         </span>
       </header>
-      {deadline.state === "none" ? (
-        <p className="ticket-target-empty">مدت هدف تعیین نشده</p>
-      ) : (
-        <>
-          <p className="ticket-target-figure" aria-live="polite">
-            {deadlineSummary(deadline)}
-          </p>
-          {tracking ? (
-            <DeadlineTrack deadline={deadline} percent={percent} />
+      <dl className="ticket-target-meta">
+        <div>
+          <dt>از تاریخ</dt>
+          <dd>{deadline.due_date ? persianDate(deadline.start_date) : "—"}</dd>
+        </div>
+        <div>
+          <dt>مهلت انجام</dt>
+          <dd>{deadline.due_date ? persianDate(deadline.due_date) : "تعیین نشده"}</dd>
+        </div>
+      </dl>
+      {!deadline.due_date && (deadline.target_minutes || deadline.target_at) && (
+        <details className="ticket-legacy-clock">
+          <summary>جزئیات زمان کاری</summary>
+          <span className={`ticket-pill ticket-pill-${presentation.tone}`}>{presentation.label}</span>
+          {deadline.state === "none" ? (
+            <p className="ticket-target-empty">مدت هدف تعیین نشده</p>
           ) : (
-            <p className="ticket-muted">زمان از نخستین «در حال انجام» شمرده می‌شود.</p>
+            <>
+              <p className="ticket-target-figure" aria-live="polite">
+                {deadlineSummary(deadline)}
+              </p>
+              {tracking ? (
+                <DeadlineTrack deadline={deadline} percent={percent} />
+              ) : (
+                <p className="ticket-muted">زمان از نخستین «در حال انجام» شمرده می‌شود.</p>
+              )}
+              <dl className="ticket-target-meta">
+                <div>
+                  <dt>مدت هدف</dt>
+                  <dd>
+                    {formatWorkingMinutes(deadline.total_minutes ?? deadline.target_minutes)}
+                    {originLabel(deadline) && <small>{originLabel(deadline)}</small>}
+                  </dd>
+                </div>
+                {deadline.calendar.label && (
+                  <div>
+                    <dt>منبع تقویم</dt>
+                    <dd>
+                      <span
+                        className="ticket-calendar"
+                        title={deadline.calendar.help}
+                        tabIndex={0}
+                        aria-label={`${deadline.calendar.label}: ${deadline.calendar.help}`}
+                      >
+                        <CalendarClock size={13} aria-hidden />
+                        {deadline.calendar.label}
+                      </span>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </>
           )}
-          <dl className="ticket-target-meta">
-            <div>
-              <dt>مدت هدف</dt>
-              <dd>
-                {formatWorkingMinutes(deadline.total_minutes ?? deadline.target_minutes)}
-                {originLabel(deadline) && <small>{originLabel(deadline)}</small>}
-              </dd>
-            </div>
-            {deadline.calendar.label && (
-              <div>
-                <dt>منبع تقویم</dt>
-                <dd>
-                  <span
-                    className="ticket-calendar"
-                    title={deadline.calendar.help}
-                    tabIndex={0}
-                    aria-label={`${deadline.calendar.label}: ${deadline.calendar.help}`}
-                  >
-                    <CalendarClock size={13} aria-hidden />
-                    {deadline.calendar.label}
-                  </span>
-                </dd>
-              </div>
-            )}
-          </dl>
-        </>
+        </details>
       )}
       {deadline.state === "overdue" && deadline.last_delay_report && (
         <blockquote className="ticket-quote">
@@ -347,13 +365,7 @@ export function TargetCard({
             why={deadline.why.request_extension}
             onClick={onExtension}
           />
-          {deadline.can.set_target && (
-            <ActionButton
-              label={deadline.state === "none" ? "تعیین مدت هدف" : "تغییر مدت هدف"}
-              enabled
-              onClick={onSetTarget}
-            />
-          )}
+          {deadline.can.set_target && <ActionButton label="تعیین مهلت و مدت انجام" enabled onClick={onSetTarget} />}
         </div>
       )}
     </section>
@@ -368,7 +380,11 @@ export function OverdueBanner({ deadline, onReport }: { deadline: TicketDeadline
         <AlertTriangle size={18} />
       </span>
       <span className="ticket-banner-text">
-        <strong>{formatWorkingMinutes(deadline.overdue_minutes)} از موعد گذشته</strong>
+        <strong>
+          {deadline.due_date
+            ? `مهلت انجام در ${persianDate(deadline.due_date)} گذشته است`
+            : `${formatWorkingMinutes(deadline.overdue_minutes)} از موعد گذشته`}
+        </strong>
         <small>
           {deadline.delay_report_needed
             ? "دلیل تأخیر، وضعیت پیشرفت و زمان پایان جدید را ثبت کنید."
@@ -386,6 +402,63 @@ export function OverdueBanner({ deadline, onReport }: { deadline: TicketDeadline
 
 // ---------------------------------------------------------------- dialogs
 
+function ScheduleFields({
+  start,
+  end,
+  days,
+  onStart,
+  onEnd,
+  onDays,
+}: {
+  start: string;
+  end: string;
+  days: string;
+  onStart: (value: string) => void;
+  onEnd: (value: string) => void;
+  onDays: (value: string) => void;
+}) {
+  return (
+    <div className="ticket-schedule-fields">
+      <PersianDatePicker
+        label="از تاریخ"
+        value={start}
+        onChange={(value) => {
+          onStart(value);
+          onDays(String(scheduleDays(value, end) || ""));
+        }}
+        timeZone={ZONE}
+      />
+      <PersianDatePicker
+        label="تا تاریخ — مهلت انجام"
+        value={end}
+        onChange={(value) => {
+          onEnd(value);
+          onDays(String(scheduleDays(start, value) || ""));
+        }}
+        timeZone={ZONE}
+      />
+      <label>
+        <span>تعداد روز</span>
+        <input
+          type="number"
+          min={1}
+          max={36600}
+          step={1}
+          value={days}
+          onChange={(event) => {
+            onDays(event.target.value);
+            const next = scheduleEnd(start, event.target.value);
+            if (next) onEnd(next);
+          }}
+        />
+      </label>
+      <p className="ticket-hint">
+        روزهای تقویمی با احتساب روز شروع و پایان؛ تاریخ پایان همان مهلت ثبت و ویرایش تیکت است.
+      </p>
+    </div>
+  );
+}
+
 export function TargetDialog({
   id,
   deadline,
@@ -397,20 +470,24 @@ export function TargetDialog({
   onClose: () => void;
   bare?: boolean;
 }) {
-  const current = deadline.ticket_minutes ?? deadline.target_minutes ?? 0;
-  const [hours, setHours] = useState(current ? String(Math.floor(current / 60)) : "");
-  const [minutes, setMinutes] = useState(current ? String(current % 60) : "");
+  const [start, setStart] = useState(deadline.start_date || "");
+  const [end, setEnd] = useState(deadline.due_date || "");
+  const [days, setDays] = useState(String(scheduleDays(deadline.start_date || "", deadline.due_date || "") || ""));
   const [reason, setReason] = useState("");
   const [clearing, setClearing] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const mutation = useSetTicketTarget(id);
-  const total = minutesFrom(hours, minutes);
-  const errors = targetErrors(total, reason, clearing);
+  const errors = [
+    ...(!clearing && (!start || !end || scheduleDays(start, end) === null || Number(days) !== scheduleDays(start, end))
+      ? ["بازهٔ تاریخ و تعداد روز را به‌درستی وارد کنید."]
+      : []),
+    ...(!reason.trim() ? ["دلیل تغییر را بنویسید."] : []),
+  ];
   return (
     <Dialog
       bare={bare}
-      title={deadline.state === "none" ? "تعیین مدت هدف" : "تغییر مدت هدف"}
-      kicker="زمان هدف تیکت"
+      title="مهلت و مدت انجام تیکت"
+      kicker="زمان‌بندی تیکت"
       pending={mutation.isPending}
       submitLabel="ذخیره"
       onClose={onClose}
@@ -418,26 +495,30 @@ export function TargetDialog({
         event.preventDefault();
         setSubmitted(true);
         if (errors.length) return;
-        mutation.mutate({ minutes: clearing ? null : total, reason }, { onSuccess: onClose });
+        mutation.mutate(
+          {
+            start_date: clearing ? null : start,
+            due_date: clearing ? null : end,
+            ...(!clearing ? { days: Number(days) } : {}),
+            reason,
+          },
+          { onSuccess: onClose }
+        );
       }}
     >
-      {deadline.type_minutes ? (
-        <p className="ticket-muted">پیش‌فرض نوع این تیکت: {formatWorkingMinutes(deadline.type_minutes)}</p>
-      ) : null}
       {!clearing && (
-        <DurationInputs label="مدت هدف" hours={hours} minutes={minutes} onHours={setHours} onMinutes={setMinutes} />
+        <ScheduleFields start={start} end={end} days={days} onStart={setStart} onEnd={setEnd} onDays={setDays} />
       )}
-      {deadline.ticket_minutes ? (
+      {deadline.due_date && (
         <label className="ticket-check">
-          <input type="checkbox" checked={clearing} onChange={(event) => setClearing(event.target.checked)} />
-          <span>حذف مقدار این تیکت و بازگشت به پیش‌فرض نوع</span>
+          <input type="checkbox" checked={clearing} onChange={(event) => setClearing(event.target.checked)} /> حذف مهلت
+          و بازهٔ برنامه‌ریزی‌شده
         </label>
-      ) : null}
+      )}
       <label>
-        <span>دلیل تغییر (اجباری)</span>
+        <span>دلیل تغییر</span>
         <textarea value={reason} onChange={(event) => setReason(event.target.value)} required />
       </label>
-      <p className="ticket-hint">مقدار قبلی، مقدار جدید و موعد قبلی و جدید در سابقهٔ تیکت ثبت می‌شود.</p>
       <Errors items={submitted ? errors : []} />
       {mutation.error && <Errors items={[errorMessage(mutation.error, "ذخیره انجام نشد.")]} />}
     </Dialog>
@@ -832,13 +913,28 @@ export function ReferDialog({
 }) {
   const [userId, setUserId] = useState("");
   const [reason, setReason] = useState("");
+  const [progress, setProgress] = useState(String(card.progress_percent ?? 0));
+  const [statusValue, setStatusValue] = useState(card.status?.current ?? "");
+  const [dueDate, setDueDate] = useState(card.due_date || card.details?.due_date || "");
+  const [scheduleStart, setScheduleStart] = useState(card.deadline.start_date || "");
+  const [days, setDays] = useState(
+    String(scheduleDays(card.deadline.start_date || "", card.due_date || card.details?.due_date || "") || "")
+  );
   const [submitted, setSubmitted] = useState(false);
   const refer = useReferTicket(id);
   const respond = useRespondReferral(id);
   const mutation = mode === "refer" ? refer : respond;
   const errors = [
+    ...(mode !== "reject" &&
+    dueDate &&
+    (scheduleDays(scheduleStart, dueDate) === null || Number(days) !== scheduleDays(scheduleStart, dueDate))
+      ? ["بازهٔ تاریخ و تعداد روز معتبر نیست."]
+      : []),
     ...(mode !== "reject" && !userId ? ["گیرنده را انتخاب کنید."] : []),
     ...(mode === "reject" && !reason.trim() ? ["دلیل رد ارجاع الزامی است."] : []),
+    ...(mode !== "reject" && (!/^\d+$/.test(progress) || Number(progress) > 100)
+      ? ["درصد پیشرفت باید عدد صحیحی بین صفر و صد باشد."]
+      : []),
   ];
   const titles = { refer: "ارجاع تیکت", forward: "ارجاع به فرد دیگر", reject: "رد ارجاع" };
   return (
@@ -852,10 +948,25 @@ export function ReferDialog({
         event.preventDefault();
         setSubmitted(true);
         if (errors.length) return;
-        if (mode === "refer") refer.mutate({ user_id: userId, reason }, { onSuccess: onClose });
+        const status = statusValue !== card.status?.current && card.status?.can_change ? statusValue : undefined;
+        const deadline = {
+          ...(dueDate !== (card.due_date || card.details?.due_date || "") ? { due_date: dueDate || null } : {}),
+          ...(dueDate ? { start_date: scheduleStart, due_date: dueDate, days: Number(days) } : {}),
+        };
+        if (mode === "refer")
+          refer.mutate(
+            { user_id: userId, reason, progress_percent: Number(progress), status, ...deadline },
+            { onSuccess: onClose }
+          );
         else
           respond.mutate(
-            { action: mode, reason, ...(mode === "forward" ? { user_id: userId } : {}) },
+            {
+              action: mode,
+              reason,
+              ...(mode === "forward"
+                ? { user_id: userId, progress_percent: Number(progress), status, ...deadline }
+                : {}),
+            },
             { onSuccess: onClose }
           );
       }}
@@ -870,6 +981,46 @@ export function ReferDialog({
       )}
       {mode === "reject" && card.active_referral && (
         <p className="ticket-muted">تیکت به ارجاع‌دهنده ({card.active_referral.by}) برمی‌گردد.</p>
+      )}
+      {mode !== "reject" && (
+        <>
+          <label>
+            <span>درصد پیشرفت</span>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="1"
+              value={progress}
+              onChange={(event) => setProgress(event.target.value)}
+            />
+          </label>
+          <ScheduleFields
+            start={scheduleStart}
+            end={dueDate}
+            days={days}
+            onStart={setScheduleStart}
+            onEnd={setDueDate}
+            onDays={setDays}
+          />
+          {card.status && (
+            <label>
+              <span>وضعیت</span>
+              <select
+                value={statusValue}
+                disabled={!card.status.can_change}
+                onChange={(event) => setStatusValue(event.target.value)}
+              >
+                {card.status.options.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {stateNameFa(option.title)}
+                  </option>
+                ))}
+              </select>
+              {!card.status.can_change && <small className="ticket-why">{card.status.why}</small>}
+            </label>
+          )}
+        </>
       )}
       <label>
         <span>{mode === "reject" ? "دلیل رد (اجباری)" : "توضیح ارجاع (اختیاری)"}</span>
@@ -939,6 +1090,7 @@ export function ReferralCard({
               {row.response_title && (
                 <span className={`ticket-chip-static is-${row.response}`}>{row.response_title}</span>
               )}
+              {row.details?.progress_percent != null && <span>پیشرفت: {row.details.progress_percent}٪</span>}
             </li>
           ))}
         </ol>
@@ -959,20 +1111,13 @@ export function ReferralCard({
 
 // ---------------------------------------------------------------- core fields (ن۱)
 
-export function TicketDetailsCard({ card, onParent }: { card: TicketCard; onParent: () => void }) {
+export function TicketDetailsCard({ card }: { card: TicketCard; onParent: () => void }) {
   const d = card.details;
   const rows: [string, LucideIcon, ReactNode][] = [
     ["ثبت‌کننده", UserRound, d.creator || "—"],
     ["نوع", Shapes, d.type || "—"],
     ["پروژه", FolderKanban, d.project || "بدون پروژه"],
     ["اولویت", Flag, PRIORITY_LABELS[d.priority] || d.priority || "—"],
-    [
-      "سررسید",
-      CalendarDays,
-      d.due_date ? persianMoment(`${d.due_date}T12:00:00+03:30`).split("،").slice(0, 2).join("،") : "—",
-    ],
-    ["تخمین", Gauge, d.estimate !== null && d.estimate !== undefined ? faDigits(String(d.estimate)) : "—"],
-    ["برچسب‌ها", Tags, d.labels.length ? d.labels.join("، ") : "—"],
   ];
   return (
     <section className="ticket-card" aria-labelledby="ticket-details-title">
@@ -980,50 +1125,18 @@ export function TicketDetailsCard({ card, onParent }: { card: TicketCard; onPare
         <h3 id="ticket-details-title">مشخصات تیکت</h3>
       </header>
       <dl className="ticket-details">
-        {rows.map(([label, Glyph, value]) => (
-          <div key={label} className={value === "—" ? "is-empty" : undefined}>
-            <dt>
-              <Glyph size={14} aria-hidden />
-              {label}
-            </dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-        <div className={`ticket-details-wide${d.parent || d.parent_hidden ? "" : " is-empty"}`}>
-          <dt>
-            <GitMerge size={14} aria-hidden />
-            تیکت والد
-          </dt>
-          <dd>
-            {d.parent ? (
-              <Link to={`/entities/ticket/${d.parent.id}`}>{d.parent.name}</Link>
-            ) : d.parent_hidden ? (
-              "تیکت والد خارج از دسترسی شماست"
-            ) : (
-              "—"
-            )}
-          </dd>
-        </div>
+        {rows
+          .filter(([, , value]) => value !== "—" && value !== "بدون پروژه")
+          .map(([label, Glyph, value]) => (
+            <div key={label} className={value === "—" ? "is-empty" : undefined}>
+              <dt>
+                <Glyph size={14} aria-hidden />
+                {label}
+              </dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
       </dl>
-      {d.children.length > 0 && (
-        <div className="ticket-children">
-          <small className="ticket-muted">زیرتیکت‌ها</small>
-          <ul>
-            {d.children.map((child) => (
-              <li key={child.id}>
-                <Link to={`/entities/ticket/${child.id}`}>{child.name}</Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {!card.read_only && (
-        <div className="ticket-actions ticket-card-footer">
-          <Button variant="secondary" onClick={onParent}>
-            {d.parent ? "تغییر تیکت والد" : "تعیین تیکت والد"}
-          </Button>
-        </div>
-      )}
     </section>
   );
 }
@@ -1107,6 +1220,7 @@ const EVENT_GLYPHS: Record<string, LucideIcon> = {
 export function TicketHistory({ id }: { id: string }) {
   const [kind, setKind] = useState("");
   const history = useTicketHistory(id, kind);
+  const visibleEvents = history.data?.filter(isTicketTimelineEvent) || [];
   return (
     <section className="ticket-history" aria-labelledby="ticket-history-title">
       <header>
@@ -1135,49 +1249,55 @@ export function TicketHistory({ id }: { id: string }) {
             تلاش دوباره
           </button>
         </div>
-      ) : !history.data?.length ? (
+      ) : !visibleEvents.length ? (
         <p className="ticket-muted">رویدادی برای این فیلتر ثبت نشده است.</p>
       ) : (
         <ol className="ticket-timeline">
-          {history.data
-            .filter((event) => !HIDDEN_EVENTS.has(event.type))
-            .map((event) => {
-              const Glyph = EVENT_GLYPHS[event.kind] ?? PenLine;
-              const before = historyValue(event.before, event.field);
-              const after = historyValue(event.after, event.field);
-              const changed = before !== "—" || after !== "—";
-              const initial = before === "—" && after !== "—";
-              return (
-                <li key={event.id} className={`ticket-event ticket-event-${event.kind}`}>
-                  <span className="ticket-event-icon" aria-hidden>
-                    <Glyph size={14} />
-                  </span>
-                  <div className="ticket-event-body">
-                    <div className="ticket-event-head">
-                      <strong>{eventTitle(event.type, event.field, event.metadata)}</strong>
-                      <time dateTime={event.created_at ?? undefined}>
-                        {event.created_text || persianMoment(event.created_at)}
-                      </time>
-                    </div>
-                    <small className="ticket-event-actor">{event.actor}</small>
-                    {changed && (
-                      <span className="ticket-event-change">
-                        {initial ? (
-                          <>
-                            مقدار اولیه: <bdi>{after}</bdi>
-                          </>
-                        ) : (
-                          <>
-                            <bdi>{before}</bdi> ← <bdi>{after}</bdi>
-                          </>
-                        )}
-                      </span>
-                    )}
-                    {event.reason && <span className="ticket-event-reason">دلیل: {plainText(event.reason)}</span>}
+          {visibleEvents.map((event) => {
+            const Glyph = EVENT_GLYPHS[event.kind] ?? PenLine;
+            const before = event.type === "ticket.referred" ? "—" : historyValue(event.before, event.field);
+            const after =
+              event.type === "ticket.referred"
+                ? String(event.metadata.to_name || "گیرنده")
+                : historyValue(event.after, event.field);
+            const snapshot = event.metadata.status as TicketCard["status"];
+            const referredStatus = snapshot?.options?.find((option) => option.id === snapshot.current)?.title;
+            const changed = event.type !== "record.created" && (before !== "—" || after !== "—");
+            const initial = before === "—" && after !== "—";
+            return (
+              <li key={event.id} className={`ticket-event ticket-event-${event.kind}`}>
+                <span className="ticket-event-icon" aria-hidden>
+                  <Glyph size={14} />
+                </span>
+                <div className="ticket-event-body">
+                  <div className="ticket-event-head">
+                    <strong>{eventTitle(event.type, event.field, event.metadata)}</strong>
+                    <time dateTime={event.created_at ?? undefined}>
+                      {event.created_text || persianMoment(event.created_at)}
+                    </time>
                   </div>
-                </li>
-              );
-            })}
+                  <small className="ticket-event-actor">{event.actor}</small>
+                  {changed && (
+                    <span className="ticket-event-change">
+                      {initial ? (
+                        <>
+                          مقدار اولیه: <bdi>{after}</bdi>
+                        </>
+                      ) : (
+                        <>
+                          <bdi>{before}</bdi> ← <bdi>{after}</bdi>
+                        </>
+                      )}
+                    </span>
+                  )}
+                  {referredStatus && (
+                    <span className="ticket-event-change">وضعیت پس از ارجاع: {stateNameFa(referredStatus)}</span>
+                  )}
+                  {event.reason && <span className="ticket-event-reason">دلیل: {plainText(event.reason)}</span>}
+                </div>
+              </li>
+            );
+          })}
         </ol>
       )}
     </section>
@@ -1269,7 +1389,6 @@ function ChildrenList({ card, onParent }: { card: TicketCard; onParent: () => vo
 
 export function TicketCorePanel({ id }: { id: string }) {
   const card = useTicketCard(id);
-  const respond = useRespondReferral(id);
   const [open, setOpen] = useState<Open>(null);
   const [tab, setTab] = useState<TicketTab>("history");
   if (card.isLoading) return <Skeleton rows={4} />;
@@ -1350,13 +1469,6 @@ export function TicketCorePanel({ id }: { id: string }) {
             onSetTarget={() => setOpen({ kind: "target" })}
             onExtension={() => setOpen({ kind: "extension" })}
             onDecide={(approve) => setOpen({ kind: "decide", approve })}
-          />
-          <ReferralCard
-            card={data}
-            accepting={respond.isPending}
-            onAccept={() => respond.mutate({ action: "accept" })}
-            onRefer={() => setOpen({ kind: "refer", mode: "refer" })}
-            onRespond={(mode) => setOpen({ kind: "refer", mode })}
           />
           <TicketDetailsCard card={data} onParent={() => setOpen({ kind: "parent" })} />
         </aside>

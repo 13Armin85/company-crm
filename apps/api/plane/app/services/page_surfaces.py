@@ -39,7 +39,8 @@ def page_surfaces(native):
             "DailyReport.Submit",
             fields=[
                 native("text", "شرح گزارش", "long_text", True, True),
-                native("effort", "تخمین تلاش (نه ساعت کاری)", "number"),
+                native("start_time", "از ساعت"),
+                native("end_time", "تا ساعت"),
             ],
         ),
         "leave-templates": spec(

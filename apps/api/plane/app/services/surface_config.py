@@ -329,11 +329,20 @@ def configuration(workspace, code):
     row = SurfaceConfiguration.objects.filter(workspace=workspace, code="ticket" if code == "task" else code).first()
     definition = deepcopy(row.definition) if row else {}
     definition.setdefault("native", {})
+    if code == "daily-report-form":
+        # Old presentation overrides must not reintroduce the retired minutes input.
+        # The original stored definition and historical report data remain intact.
+        definition["native"].pop("effort", None)
     definition.setdefault("fields", [])
     definition.setdefault(
         "columns", [f"native:{title}" for title in SURFACES[code].get("default_columns", SURFACES[code]["columns"])]
     )
     definition.setdefault("table_tabs", [])
+    if "عملیات" in SURFACES[code].get("columns", []):
+        # Row operations are controls, not optional data fields in the form layout.
+        for layout in [definition, *definition["table_tabs"]]:
+            if "native:عملیات" not in layout.setdefault("columns", []):
+                layout["columns"].append("native:عملیات")
     return row, definition
 
 
@@ -357,23 +366,6 @@ def extra_fields(workspace, definition):
             field["config"].pop("required_if", None)
         result[field["code"]] = field
     return result
-
-
-def include_form_hidden_table_columns(definition, fields):
-    """Keep fields hidden only from the form in every matching table layout."""
-    columns = []
-    for field in fields:
-        if (
-            field.get("table_visible") is not False
-            and (field.get("hidden_from_form") or field.get("config", {}).get("hidden"))
-        ):
-            prefix = "engine" if field.get("options_surface") else "field"
-            columns.append(f"{prefix}:{field['code']}")
-    for layout in [definition, *definition.get("table_tabs", [])]:
-        selected = layout.setdefault("columns", [])
-        for column in reversed(columns):
-            if column not in selected:
-                selected.insert(0, column)
 
 
 def surface_schema(workspace, code, user, request=None):
@@ -421,13 +413,12 @@ def surface_schema(workspace, code, user, request=None):
                 and not field["binding"].get("stage")
                 and lookup_allowed(entity, user, field, request)
             )
-    include_form_hidden_table_columns(definition, table_fields)
     defaults = {}
     user._engine_workspace = workspace
     for field in fields.values():
         field["config"]["readonly"] = field["config"].get("readonly", False) or not can_field(field, roles, edit=True)
         if field["is_active"] and field["kind"] != "computed":
-            defaults[field["code"]] = default_value(field, user)
+            defaults[field["code"]] = default_value(field, user, SimpleNamespace(adapter=code))
     designer = designer_schema(workspace, spec.get("engine") or code, user, engine_fields, request=request)
     if spec.get("presentation_only"):
         designer["can_create_field"] = False
@@ -736,7 +727,7 @@ def prepare_surface_request(request):
     context = SimpleNamespace(workspace=workspace, code=code)
     for key, field in fields.items():
         if creating and key not in values and not field["hidden_from_form"]:
-            values[key] = default_value(field, request.user)
+            values[key] = default_value(field, request.user, SimpleNamespace(adapter=code))
         if key not in submitted:
             continue
         raw = submitted[key]

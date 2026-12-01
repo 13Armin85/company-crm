@@ -157,6 +157,7 @@ function AppLayout() {
           رفتن به محتوای اصلی
         </a>
         <ShellNavigation
+          isAdmin={access?.is_admin === true}
           can={can}
           collapsed={collapsed}
           mobileOpen={mobileSidebarOpen}
@@ -272,7 +273,7 @@ function AppLayout() {
               </section>
             ) : !navigation.data ? (
               <p role="status">در حال دریافت دسته‌بندی‌ها…</p>
-            ) : canOpenCategory || canAccessPath(location.pathname, access.can) ? (
+            ) : canOpenCategory || canAccessPath(location.pathname, access.can, access.is_admin === true) ? (
               <CategorizedOutlet />
             ) : (
               <section role="alert" className="panel">

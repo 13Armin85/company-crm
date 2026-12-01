@@ -1,3 +1,4 @@
+import { TicketReferButton } from "../ticket/refer-button";
 import { useCrmLocation as useLocation } from "../navigation";
 import { ErrorNotice } from "../error-state";
 import { useMemo, useState } from "react";
@@ -160,6 +161,8 @@ export function EntityDirectoryPage() {
 export function EntityRecordPage() {
   const { code = "", recordId = "new" } = useParams(),
     navigate = useNavigate();
+  const { data: access } = useWorkspaceAccess();
+  const listPath = code === "ticket" && access?.is_admin !== true ? "/my-work" : `/entities/${code}`;
   const creating = recordId === "new",
     [subtype, setSubtype] = useState("");
   const { data: catalog } = useEngineCatalog(),
@@ -200,7 +203,7 @@ export function EntityRecordPage() {
       await run(kind, true);
       setPreviewing(null);
       // A soft deactivation keeps the record; stay on it so the inactive state is visible.
-      if (kind === "delete" && result === "delete") navigate(`/entities/${code}`);
+      if (kind === "delete" && result === "delete") navigate(listPath);
     } catch {
       setPreviewing(null);
     }
@@ -211,22 +214,23 @@ export function EntityRecordPage() {
         <section role="alert" className="panel">
           <h2>این رکورد پیدا نشد یا اجازهٔ دیدن آن را ندارید</h2>
           <p>اگر فکر می‌کنید باید به آن دسترسی داشته باشید، با مدیر خود تماس بگیرید.</p>
-          <Link className="button button-secondary" to={`/entities/${code}`}>
+          <Link className="button button-secondary" to={listPath}>
             بازگشت به فهرست
           </Link>
         </section>
       </div>
     );
   return (
-    <div className="engine-record-page">
+    <div className={`engine-record-page${code === "ticket" && !creating ? " ticket-workspace" : ""}`}>
       <PageHeader
         title={creating ? `ثبت ${entityDisplayTitle(entity?.title || "رکورد")}` : record?.title || "جزئیات رکورد"}
         description={creating ? "اطلاعات را تکمیل کنید و برای ذخیره، «ثبت رکورد» را بزنید." : record?.number}
         actions={
           <div className="engine-actions">
-            <Link className="button button-secondary" to={`/entities/${code}`}>
+            <Link className="button button-secondary" to={listPath}>
               بازگشت به فهرست
             </Link>
+            {!creating && code === "ticket" && <TicketReferButton id={recordId} />}
             {record?.can_deactivate && (
               <Button variant="secondary" disabled={mutation.isPending} onClick={() => void action("active")}>
                 {record.is_active ? "غیرفعال‌سازی" : "فعال‌سازی"}
@@ -265,68 +269,127 @@ export function EntityRecordPage() {
         />
       )}
       {mutation.error && <ErrorNotice message={errorMessage(mutation.error, "عملیات انجام نشد.")} />}
+      {!creating && code === "ticket" && (
+        <nav className="ticket-section-nav" aria-label="بخش‌های تیکت">
+          <a href="#ticket-overview">اطلاعات تیکت</a>
+          <a href="#ticket-actions">اقدام‌ها و سابقه</a>
+          <a href="#ticket-workflow">گردش کار</a>
+          <a href="#ticket-notes">یادداشت‌های داخلی</a>
+        </nav>
+      )}
+      {!creating && code === "ticket" && record && (
+        <section id="ticket-overview" className="ticket-record-meta" aria-label="زمان‌های ثبت تیکت">
+          <div>
+            <small>شماره پیگیری</small>
+            <strong>{record.number}</strong>
+          </div>
+          <div>
+            <small>تاریخ و ساعت ایجاد</small>
+            <time dateTime={record.created_at}>
+              {persianDate(record.created_at, { hour: "2-digit", minute: "2-digit" })}
+            </time>
+          </div>
+          <div>
+            <small>آخرین به‌روزرسانی</small>
+            <time dateTime={record.updated_at}>
+              {persianDate(record.updated_at, { hour: "2-digit", minute: "2-digit" })}
+            </time>
+          </div>
+        </section>
+      )}
       {!creating && <EntityRecordSummary code={code} id={recordId} />}
-      <div className="engine-record-card">
-        <EngineRecordForm
-          key={`${code}:${recordId}:${subtype}`}
-          code={code}
-          id={creating ? "" : recordId}
-          subtype={subtype}
-          onSaved={(row) => navigate(`/entities/${code}/${row.id}`)}
-        />
-      </div>
+      {!creating && code === "ticket" && record && (
+        <section className="ticket-description panel" aria-label="شرح درخواست">
+          <h2>شرح درخواست</h2>
+          <p className="crm-truncate">
+            {plainText(String(record.values.rich_description || record.values.description || "")) ||
+              "توضیحی ثبت نشده است."}
+          </p>
+        </section>
+      )}
+      <details className="engine-record-editor" open={creating || code !== "ticket"}>
+        <summary hidden={creating || code !== "ticket"}>مشاهده و ویرایش اطلاعات تیکت</summary>
+        <div className="engine-record-card">
+          <EngineRecordForm
+            key={`${code}:${recordId}:${subtype}`}
+            code={code}
+            id={creating ? "" : recordId}
+            subtype={subtype}
+            onSaved={(row) => navigate(`/entities/${code}/${row.id}`)}
+          />
+        </div>
+      </details>
       {!creating && entity?.internal_correspondence && (
         <CorrespondencePanel code={code} recordId={recordId} title={record?.title || entity.title} />
       )}
-      {!creating && code === "ticket" && <TicketCorePanel id={recordId} />}
-      {!creating && <WorkflowPanel code={code} id={recordId} signedTransitions={entity?.internal_correspondence} />}
-      {!creating && ["task", "ticket"].includes(code) && <TaskNotes id={recordId} />}
+      {!creating && code === "ticket" && (
+        <section id="ticket-actions" aria-label="اقدام‌ها و سابقه">
+          <TicketCorePanel id={recordId} />
+        </section>
+      )}
+      {!creating && (
+        <section id="ticket-workflow" aria-label="گردش کار">
+          <WorkflowPanel code={code} id={recordId} signedTransitions={entity?.internal_correspondence} />
+        </section>
+      )}
+      {!creating && ["task", "ticket"].includes(code) && (
+        <section id="ticket-notes" aria-label="یادداشت‌های داخلی">
+          <TaskNotes id={recordId} />
+        </section>
+      )}
       {!creating && code !== "ticket" && <RelatedRecords code={code} id={recordId} />}
       {!creating && (
-        <div className="engine-detail-extras">
-          <section>
-            <h2>ارتباط‌های معکوس</h2>
-            {inverse.error ? (
-              <p>دریافت ارتباط‌ها انجام نشد.</p>
-            ) : inverse.data?.results.length ? (
-              inverse.data.results.map((r) => (
-                <Link key={`${r.entity}:${r.id}`} to={`/entities/${r.entity}/${r.id}`}>
-                  {r.title} <small>{r.number}</small>
-                </Link>
-              ))
-            ) : (
-              <p>ارتباط قابل مشاهده‌ای وجود ندارد.</p>
+        <details className="engine-record-editor" open={code !== "ticket"}>
+          <summary hidden={code !== "ticket"}>ارتباط‌ها و ریز تغییرات</summary>
+          <div className="engine-detail-extras">
+            <section>
+              <h2>ارتباط‌های معکوس</h2>
+              {inverse.error ? (
+                <p>دریافت ارتباط‌ها انجام نشد.</p>
+              ) : inverse.data?.results.length ? (
+                inverse.data.results.map((r) => (
+                  <Link key={`${r.entity}:${r.id}`} to={`/entities/${r.entity}/${r.id}`}>
+                    {r.title} <small>{r.number}</small>
+                  </Link>
+                ))
+              ) : (
+                <p>ارتباط قابل مشاهده‌ای وجود ندارد.</p>
+              )}
+            </section>
+            {code !== "ticket" && (
+              <section>
+                <h2>تاریخچه تغییرات</h2>
+                {events.isLoading && <p>در حال دریافت سابقه…</p>}
+                {events.error && <p role="alert">دریافت سابقه انجام نشد.</p>}
+                {!events.isLoading && !events.error && !events.data?.results.length && <p>هنوز تغییری ثبت نشده است.</p>}
+                <ol className="engine-audit-list">
+                  {events.data?.results.map((event) => {
+                    const field = auditFieldTitle(event.field, event.metadata);
+                    const hasValues = event.before != null || event.after != null;
+                    return (
+                      <li key={event.id} className="engine-audit-item">
+                        <div className="engine-audit-item-head">
+                          <strong>{auditEventTitle(event)}</strong>
+                          <time dateTime={event.at}>
+                            {persianDate(event.at, { hour: "2-digit", minute: "2-digit" })}
+                          </time>
+                        </div>
+                        <p className="engine-audit-actor">توسط {event.actor || "سامانه"}</p>
+                        {field && <p className="engine-audit-field">{field}</p>}
+                        {hasValues && (
+                          <div className="engine-audit-values">
+                            {event.before != null && <span>پیش از تغییر: {auditValue(event.before, event.field)}</span>}
+                            {event.after != null && <span>پس از تغییر: {auditValue(event.after, event.field)}</span>}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
             )}
-          </section>
-          <section>
-            <h2>تاریخچه تغییرات</h2>
-            {events.isLoading && <p>در حال دریافت سابقه…</p>}
-            {events.error && <p role="alert">دریافت سابقه انجام نشد.</p>}
-            {!events.isLoading && !events.error && !events.data?.results.length && <p>هنوز تغییری ثبت نشده است.</p>}
-            <ol className="engine-audit-list">
-              {events.data?.results.map((event) => {
-                const field = auditFieldTitle(event.field, event.metadata);
-                const hasValues = event.before != null || event.after != null;
-                return (
-                  <li key={event.id} className="engine-audit-item">
-                    <div className="engine-audit-item-head">
-                      <strong>{auditEventTitle(event)}</strong>
-                      <time dateTime={event.at}>{persianDate(event.at, { hour: "2-digit", minute: "2-digit" })}</time>
-                    </div>
-                    <p className="engine-audit-actor">توسط {event.actor || "سامانه"}</p>
-                    {field && <p className="engine-audit-field">{field}</p>}
-                    {hasValues && (
-                      <div className="engine-audit-values">
-                        {event.before != null && <span>پیش از تغییر: {auditValue(event.before, event.field)}</span>}
-                        {event.after != null && <span>پس از تغییر: {auditValue(event.after, event.field)}</span>}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-        </div>
+          </div>
+        </details>
       )}
     </div>
   );

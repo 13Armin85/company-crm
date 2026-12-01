@@ -280,11 +280,18 @@ export function SchemaDataGrid<T extends { id: string }>({
                       }
                     />
                   </td>
-                  {ordered.map((column) => (
-                    <td key={column.field} style={pinned(column, cellStyle?.(row, column))}>
-                      {renderCell(row, column)}
-                    </td>
-                  ))}
+                  {ordered.map((column) => {
+                    const content = renderCell(row, column);
+                    return (
+                      <td key={column.field} style={pinned(column, cellStyle?.(row, column))}>
+                        {typeof content === "string" || typeof content === "number" ? (
+                          <span className="schema-grid-text">{content}</span>
+                        ) : (
+                          content
+                        )}
+                      </td>
+                    );
+                  })}
                 </tr>
               )
             )}

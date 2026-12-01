@@ -42,6 +42,8 @@ def _card(workspace, user, issue, request):
         "id": str(issue.id),
         "title": issue.name,
         "number": number or (f"{issue.project.identifier}-{issue.sequence_id}" if issue.project_id else f"#{issue.sequence_id}"),
+        "progress_percent": issue.progress_percent,
+        "due_date": issue.target_date.isoformat() if issue.target_date else None,
         "deadline": core.deadline_payload(issue, user, request),
         "referrals": core.referral_chain(issue),
         "active_referral": (
@@ -96,7 +98,7 @@ class TicketTargetEndpoint(TicketAPIView):
 
 
 class TicketTypeListEndpoint(TicketAPIView):
-    DEFAULT_ORDER = ("تماس تلفنی", "با پشتیبانی حل شد", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر مشکلات")
+    DEFAULT_ORDER = ("با پشتیبانی حل شد", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر مشکلات", "تماس تلفنی")
 
     def rows(self, workspace):
         from plane.db.models import IssueType

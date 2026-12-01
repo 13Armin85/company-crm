@@ -9,7 +9,13 @@ export function entityDisplaySchema(schema: EntityFormSchema): EntityFormSchema 
   return {
     ...schema,
     title: entityDisplayTitle(schema.title),
-    fields: schema.fields.map((field) => ({ ...field, title: entityDisplayTitle(field.title) })),
+    fields: schema.fields.map((field) => ({
+      ...field,
+      title:
+        ["ticket", "task"].includes(schema.entity) && field.code === "due_date"
+          ? "مهلت انجام"
+          : entityDisplayTitle(field.title),
+    })),
     layout: {
       tabs: schema.layout.tabs.map((tab) => ({ ...tab, title: entityDisplayTitle(tab.title) })),
       sections: schema.layout.sections.map((section) => ({
@@ -17,7 +23,10 @@ export function entityDisplaySchema(schema: EntityFormSchema): EntityFormSchema 
         title: section.title && entityDisplayTitle(section.title),
         bindings: section.bindings.map((binding) => ({
           ...binding,
-          title: binding.title && entityDisplayTitle(binding.title),
+          title:
+            ["ticket", "task"].includes(schema.entity) && binding.field === "due_date"
+              ? "مهلت انجام"
+              : binding.title && entityDisplayTitle(binding.title),
         })),
       })),
     },

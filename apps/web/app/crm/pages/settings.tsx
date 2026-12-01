@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   Bell,
   Building2,
   Check,
   ChevronLeft,
   ImagePlus,
+  Camera,
+  LoaderCircle,
   LogOut,
   Monitor,
   MessageSquareText,
@@ -439,6 +441,10 @@ export function ProfileSettings() {
   const updateProfile = useUpdateUserProfile();
   const uploadAvatar = useUploadAvatar();
   const removeAvatar = useRemoveAvatar();
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const avatarInputId = useId();
+  const avatarHelpId = useId();
+  const avatarBusy = uploadAvatar.isPending || removeAvatar.isPending;
   const signOut = useSignOut();
   const dirtyForms = useUIStore((state) => state.dirtyForms);
   const setFormDirty = useUIStore((state) => state.setFormDirty);
@@ -461,33 +467,70 @@ export function ProfileSettings() {
           <p>نام و تصویر شما برای اعضای فضای کاری نمایش داده می‌شود.</p>
         </div>
       </header>
-      <div className="profile-avatar-editor">
-        <Avatar member={user} size="lg" />
-        <label className="button button-secondary">
-          <ImagePlus size={17} />
-          {uploadAvatar.isPending ? "در حال بارگذاری..." : "انتخاب تصویر پروفایل"}
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
-            disabled={uploadAvatar.isPending || removeAvatar.isPending}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) uploadAvatar.mutate(file);
-              event.target.value = "";
-            }}
-          />
-        </label>
-        {user?.avatarUrl && (
-          <Button
-            variant="danger"
-            icon={Trash2}
-            disabled={uploadAvatar.isPending || removeAvatar.isPending}
-            onClick={() => removeAvatar.mutate()}
-          >
-            {removeAvatar.isPending ? "در حال حذف…" : "حذف تصویر پروفایل"}
-          </Button>
-        )}
-        <small>JPG، PNG، WebP یا GIF تا حجم ۵ مگابایت</small>
+      <div className={`profile-avatar-editor${avatarBusy ? " is-busy" : ""}`} aria-busy={avatarBusy}>
+        <button
+          type="button"
+          className="profile-avatar-preview"
+          aria-label="تغییر تصویر پروفایل"
+          aria-describedby={avatarHelpId}
+          disabled={avatarBusy}
+          onClick={() => avatarInput.current?.click()}
+        >
+          <Avatar member={user} size="lg" />
+          <span className="profile-avatar-camera" aria-hidden="true">
+            {avatarBusy ? <LoaderCircle size={18} /> : <Camera size={18} />}
+          </span>
+        </button>
+        <div className="profile-avatar-content">
+          <strong>تصویر پروفایل</strong>
+          <p>با یک تصویر، همکارانتان راحت‌تر شما را می‌شناسند.</p>
+          <div className="profile-avatar-actions">
+            <Button
+              icon={uploadAvatar.isPending ? LoaderCircle : ImagePlus}
+              disabled={avatarBusy}
+              aria-controls={avatarInputId}
+              aria-describedby={avatarHelpId}
+              onClick={() => avatarInput.current?.click()}
+            >
+              {uploadAvatar.isPending
+                ? "در حال بارگذاری…"
+                : user?.avatarUrl
+                  ? "تغییر تصویر پروفایل"
+                  : "انتخاب تصویر پروفایل"}
+            </Button>
+            {user?.avatarUrl && (
+              <Button
+                variant="ghost"
+                className="profile-avatar-remove"
+                icon={Trash2}
+                disabled={avatarBusy}
+                onClick={() => removeAvatar.mutate()}
+              >
+                {removeAvatar.isPending ? "در حال حذف…" : "حذف تصویر پروفایل"}
+              </Button>
+            )}
+          </div>
+          <small id={avatarHelpId}>JPG، PNG، WebP یا GIF تا حجم ۵ مگابایت</small>
+          {avatarBusy && (
+            <span className="profile-avatar-status" role="status">
+              {uploadAvatar.isPending ? "تصویر شما در حال بارگذاری است…" : "در حال حذف تصویر…"}
+            </span>
+          )}
+        </div>
+        <input
+          ref={avatarInput}
+          id={avatarInputId}
+          type="file"
+          hidden
+          aria-label="بارگذاری تصویر پروفایل"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          disabled={avatarBusy}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) uploadAvatar.mutate(file);
+            event.target.value = "";
+          }}
+        />
       </div>
       <div className="form-grid">
         <label>

@@ -13,6 +13,7 @@ import { SidebarPages } from "./engine/sidebar-pages";
 import { toFa } from "./utils";
 
 type ShellProps = {
+  isAdmin?: boolean;
   can: (code: string) => boolean;
   collapsed: boolean;
   mobileOpen: boolean;
@@ -31,6 +32,7 @@ const panelFloats = () => typeof window !== "undefined" && window.matchMedia("(m
 
 export function ShellNavigation({
   can,
+  isAdmin = false,
   collapsed,
   mobileOpen,
   unreadCount,
@@ -53,7 +55,7 @@ export function ShellNavigation({
   const groups = useMemo(
     () =>
       shellGroups.reduce<ShellGroup[]>((visible, group) => {
-        const items = group.items.filter((item) => canAccessPath(item.to, can));
+        const items = group.items.filter((item) => canAccessPath(item.to, can, isAdmin));
         if (
           items.length ||
           navigation?.entities.some((page) => page.category === group.id && page.path.startsWith("/entities/"))
@@ -61,7 +63,7 @@ export function ShellNavigation({
           visible.push({ ...group, items });
         return visible;
       }, []),
-    [can, shellGroups, navigation]
+    [can, isAdmin, shellGroups, navigation]
   );
   const current = groups.find((group) => group.id === selected) ?? groups[0];
 

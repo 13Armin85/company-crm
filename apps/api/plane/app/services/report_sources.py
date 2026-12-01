@@ -55,7 +55,7 @@ from plane.db.models import (
 from . import daily_reports as reports
 from . import report_absences
 from .access_control import has_permission
-from .entity_view_export import jalali
+from .entity_view_export import jalali, status_label
 from .report_scope import Scope, people_scope, ticket_rows
 from .ticket_core import CATEGORY_TITLES, DONE, category_of, deadline_states, overdue_q
 from .work_calendar import bulk_resolvers, calendar_zone, local_today
@@ -215,9 +215,11 @@ def _status_titles(workspace):
 
 
 def _status(issue, lookup):
-    if issue.project_id:
-        return issue.state.name if issue.state_id else "—"
-    return lookup.get(issue.status) or issue.status or "—"
+    raw = issue.state.name if issue.project_id and issue.state_id else lookup.get(issue.status) or issue.status
+    label = status_label(raw)
+    # Custom states can still have English names. Keep this report fully Persian until
+    # the administrator supplies a Persian title for that state.
+    return CATEGORY_TITLES[category_of(issue)] if any("a" <= char.lower() <= "z" for char in label) else label
 
 
 def _units(workspace, user_ids):
@@ -291,7 +293,7 @@ def _tickets(ctx, date_field=None):
     requested = ctx.requested_people("assignee")
     if requested is not None:
         rows = rows.filter(issue_assignee__assignee_id__in=list(requested), issue_assignee__deleted_at__isnull=True)
-    return rows.select_related("state", "project", "type").order_by("-updated_at", "id")
+    return rows.select_related("state", "project", "type", "created_by").order_by("-updated_at", "id")
 
 
 CATEGORY_CHOICES = dict(CATEGORY_TITLES)
@@ -325,6 +327,9 @@ def build_my_work(ctx):
                 "type": issue.type.name if issue.type_id else "",
                 "priority": issue.priority or "none",
                 "created_at": issue.created_at,
+                "creator": _person(issue.created_by),
+                "started_at": issue.target_started_at,
+                "completed_at": issue.completed_at,
                 "updated_at": issue.updated_at,
                 "target_at": issue.target_at,
                 "overdue": bool(
@@ -366,6 +371,9 @@ MY_WORK = Source(
         Field("type", "نوع تیکت", "text", group=True),
         Field("priority", "اولویت", "choice", group=True, choices=PRIORITY_CHOICES),
         Field("created_at", "زمان ثبت", "datetime"),
+        Field("creator", "ثبت‌کنندهٔ کار", "person", group=True),
+        Field("started_at", "تاریخ و ساعت شروع کار", "datetime"),
+        Field("completed_at", "تاریخ و ساعت پایان کار", "datetime"),
         Field("updated_at", "آخرین تغییر", "datetime"),
         Field("target_at", "موعد", "datetime"),
         Field("overdue", "عقب‌افتاده", "bool", group=True, method="باز و موعد تقویمی گذشته (ticket_core.overdue_q)"),
@@ -563,12 +571,19 @@ def build_daily_report_items(ctx):
                     "unit": units.get(day["user"].id, ""),
                     "status": day["status"],
                     "submitted_at": report.submitted_at if report and report.status == "submitted" else None,
+                    "recorded_at": item.created_at,
                     "kind": item.kind,
                     "text": item.text,
                     "needs_help": item.needs_help,
                     "ticket": ticket["number"] if ticket else "",
                     "ticket_title": ticket["title"] if ticket else "",
                     "project": projects.get(item.project_id, ""),
+                    "start_time": item.start_time.strftime("%H:%M") if item.start_time else "",
+                    "end_time": item.end_time.strftime("%H:%M") if item.end_time else "",
+                    "duration_minutes": (
+                        item.end_time.hour * 60 + item.end_time.minute - item.start_time.hour * 60 - item.start_time.minute
+                        if item.start_time and item.end_time else None
+                    ),
                     "estimated_minutes": item.effort_minutes,
                     "position": item.position + 1,
                     "_link": _daily_link(ctx, day["user"].id, day["date"], can_open_team_day),
@@ -587,12 +602,16 @@ DAILY_REPORT_ITEMS = Source(
         Field("unit", "واحد", "text", group=True),
         Field("status", "وضعیت گزارش", "choice", group=True, choices=reports.DAY_STATUS_TITLES),
         Field("submitted_at", "زمان ثبت", "datetime"),
+        Field("recorded_at", "زمان ذخیرهٔ فعالیت در گزارش", "datetime"),
         Field("kind", "نوع مورد", "choice", group=True, choices=reports.KIND_TITLES),
         Field("text", "شرح کامل", "text"),
         Field("needs_help", "نیاز به کمک", "bool", group=True),
         Field("ticket", "شمارهٔ تیکت", "text"),
         Field("ticket_title", "عنوان تیکت", "text"),
         Field("project", "پروژه", "text", group=True),
+        Field("start_time", "از ساعت", "text"),
+        Field("end_time", "تا ساعت", "text"),
+        Field("duration_minutes", "مدت بازه (دقیقه)", "number", method="از ساعت شروع و پایان محاسبه می‌شود؛ حضور و غیاب نیست"),
         Field(
             "estimated_minutes",
             "تخمین تلاش (دقیقه؛ نه ساعت کاری)",
@@ -612,7 +631,8 @@ DAILY_REPORT_ITEMS = Source(
             "needs_help",
             "ticket",
             "project",
-            "estimated_minutes",
+            "start_time",
+            "end_time",
         ],
         "filters": [{"field": "status", "op": "in", "value": ["submitted", "late"]}],
         "range": {"type": "relative", "days": 7},
@@ -904,6 +924,8 @@ ACTIVITY_KINDS = {
     "deadline": "موعد و تمدید",
 }
 EVENT_KIND = {
+    "record.created": "ticket",
+    "ticket.target_started": "status",
     "ticket.category_changed": "status",
     "record.status_changed": "status",
     "ticket.referred": "referral",
@@ -989,7 +1011,13 @@ def build_activity(ctx):
                 "kind": kind,
                 "subject": text,
                 "ticket_number": number,
-                "description": ACTIVITY_KINDS[kind],
+                "description": {
+                    "record.created": "ایجاد تیکت",
+                    "ticket.target_started": "شروع کار روی تیکت",
+                    "ticket.closed": "پایان و بستن تیکت",
+                    "ticket.referred": "ارجاع تیکت",
+                    "ticket.referral_accepted": "پذیرش مسئولیت تیکت",
+                }.get(row.event_type, ACTIVITY_KINDS[kind]),
                 "_link": f"/edit/ticket/{row.record_id}",
             }
         )

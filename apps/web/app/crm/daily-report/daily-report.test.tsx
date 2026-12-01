@@ -161,7 +161,7 @@ describe("daily report — read-only leave and calendar", () => {
 });
 
 describe("daily report — form", () => {
-  it("shows the effort label as an estimate and the help checkbox only for blockers", () => {
+  it("shows from/to time inputs and the help checkbox only for blockers", () => {
     const blocker = render(
       <ItemSection kind="blocker" items={[emptyItem("blocker", "دسترسی ندارم")]} onChange={noop} onSearch={noop} />
     );
@@ -170,7 +170,10 @@ describe("daily report — form", () => {
     );
     expect(blocker).toContain("نیاز به کمک دارم");
     expect(done).not.toContain("نیاز به کمک دارم");
-    expect(done).toContain("تخمین تلاش (نه ساعت کاری)");
+    expect(done).toContain("از ساعت");
+    expect(done).toContain("تا ساعت");
+    expect(done).toContain('type="time"');
+    expect(done).not.toContain("تخمین تلاش");
     expect(done).not.toMatch(/ساعت کاری\s*:|اضافه‌کاری|ورود|خروج/);
   });
 
@@ -235,6 +238,11 @@ describe("daily report — form", () => {
     expect(itemErrors([{ ...emptyItem("done", "x"), effort_minutes: 5000 }], false)[0]).toContain("۱۴۴۰");
     expect(parseEffort("۹۰")).toBe(90);
     expect(parseEffort("")).toBeNull();
+    expect(itemErrors([{ ...emptyItem("done", "x"), start_time: "09:00" }], false)[0]).toContain("هر دو ساعت");
+    expect(itemErrors([{ ...emptyItem("done", "x"), start_time: "11:00", end_time: "10:00" }], false)[0]).toContain(
+      "بعد از شروع"
+    );
+    expect(itemErrors([{ ...emptyItem("done", "x"), start_time: "09:00", end_time: "10:30" }], false)).toEqual([]);
   });
 
   it("copies open lines from the previous report but not what was already done", () => {
@@ -247,6 +255,7 @@ describe("daily report — form", () => {
       ["in_progress", "بعدی", "previous"],
       ["blocker", "مانع", "previous"],
     ]);
+    expect(copied.every((item) => !item.start_time && !item.end_time)).toBe(true);
   });
 
   it("names the day status for the header", () => {

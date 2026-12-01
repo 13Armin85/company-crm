@@ -9,19 +9,21 @@
 @import "./work-calendar.css";
 @import "./workflow.css";
 @import "./ticket.css";
+@import "./ticket-workspace.css";
 @import "./leave.css";
 @import "./portal.css";
 @import "./reports.css";
 @import "./advanced-filter.css";
 @import "./column-editor.css";
+@import "./control-text.css";
 .crm-auto-scroll {
   display: block;
   width: 100%;
   min-width: 0;
-  max-width: 36ch;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: normal;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 * {
   box-sizing: border-box;

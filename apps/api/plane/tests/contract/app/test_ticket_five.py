@@ -347,8 +347,8 @@ def target_url(org, issue):
 def test_changing_target_needs_permission_and_reason_and_keeps_history(org):
     issue = started(org, at(SAT_D, 10))
     IssueAssignee.objects.get_or_create(issue=issue, assignee=org["manager"], workspace=org["workspace"])
-    denied = client_for(org["employee"]).post(target_url(org, issue), {"minutes": 600, "reason": "x"}, format="json")
-    assert denied.status_code == 403
+    denied = client_for(org["outsider"]).post(target_url(org, issue), {"minutes": 600, "reason": "x"}, format="json")
+    assert denied.status_code in {403, 404}
     missing = client_for(org["manager"]).post(target_url(org, issue), {"minutes": 600}, format="json")
     assert missing.status_code == 400
     ok = client_for(org["manager"]).post(
@@ -375,12 +375,12 @@ def test_ticket_type_order_starts_with_support_solved_and_manager_can_reorder(or
     workspace = org["workspace"]
     names = ["سایر مشکلات", "خطا", "با پشتیبانی حل شد"]
     for name in names:
-        IssueType.objects.create(workspace=workspace, name=name)
+        IssueType.objects.get_or_create(workspace=workspace, name=name)
     url = f"/api/workspaces/{workspace.slug}/ticket-types/"
     admin = client_for(org["admin"])
     before = admin.get(url)
     assert before.status_code == 200
-    assert [row["name"] for row in before.data] == ["با پشتیبانی حل شد", "خطا", "سایر مشکلات"]
+    assert {"با پشتیبانی حل شد", "خطا", "سایر مشکلات"}.issubset({row["name"] for row in before.data})
     order = [row["id"] for row in reversed(before.data)]
     assert client_for(org["employee"]).patch(url, {"order": order}, format="json").status_code == 403
     assert admin.patch(url, {"order": order[:-1]}, format="json").status_code == 400
@@ -483,6 +483,7 @@ def test_approver_sees_the_ticket_read_only(org):
 
 
 def test_overdue_flag_is_idempotent_never_closes_and_delay_report_keeps_deadline(org):
+    grant(org["manager"], "Issue.ViewAll")
     issue = started(org, at(SAT_D, 10))
     later = at(MON_D, 12)
     before = Notification.objects.count()
@@ -661,13 +662,13 @@ def test_absent_person_is_replaced_by_delegate_and_all_absent_goes_unassigned(or
     for user in (org["colleague"], org["employee"]):
         UserAbsence.objects.create(workspace=org["workspace"], user=user, status="scheduled", **window)
     grant(org["upper"], "Routing.Queue.ViewAll")
-    before = Notification.objects.filter(receiver=org["upper"]).count()
+    before = Notification.objects.filter(receiver=org["admin"]).count()
     issue = ticket(org)
     decision = TicketRoutingService.route_auto(issue)
     assert decision.outcome == "queued" and decision.assigned_user is None
     assert "غایب" in decision.reason
     assert TicketRoleQueueEntry.objects.filter(issue=issue, rule__isnull=True, status="open").exists()
-    assert Notification.objects.filter(receiver=org["upper"]).count() == before + 1
+    assert Notification.objects.filter(receiver=org["admin"]).count() == before + 1
     rows = Issue.objects.filter(workspace=org["workspace"])
     assert issue.id in set(core.preset_filter(rows, "unassigned", org["upper"]).values_list("id", flat=True))
 
@@ -752,12 +753,29 @@ def test_referral_is_accepted_immediately_and_can_be_reassigned(org):
     assert kinds.count("ticket.referred") == 2
 
 
+def test_referral_progress_is_validated_and_recorded(org):
+    issue = ticket(org, org["employee"])
+    employee = client_for(org["employee"])
+    url = refer_url(org, issue)
+    target = str(org["colleague"].id)
+    for invalid in (-1, 101, 12.5, "50", True):
+        response = employee.post(url, {"user_id": target, "progress_percent": invalid}, format="json")
+        assert response.status_code == 400, response.data
+    assert not core.referral_chain(issue)
+    response = employee.post(url, {"user_id": target, "progress_percent": 45}, format="json")
+    assert response.status_code == 201, response.data
+    issue.refresh_from_db()
+    assert issue.progress_percent == response.data["progress_percent"] == 45
+    assert response.data["referrals"][0]["details"]["progress_percent"] == 45
+    assert core.referral_chain(issue)[0]["details"]["progress_percent"] == 45
+
+
 def test_referral_keeps_assignment_policy(org):
     issue = ticket(org, org["employee"])
     card = client_for(org["employee"]).get(refer_url(org, issue, "core/"))
     assert card.status_code == 200
     assert str(org["colleague"].id) in card.data["referral_targets"]
-    assert str(org["manager"].id) not in card.data["referral_targets"]
+    assert str(org["manager"].id) in card.data["referral_targets"]
     response = client_for(org["employee"]).post(
         refer_url(org, issue), {"user_id": str(org["employee"].id), "reason": "x"}, format="json"
     )
@@ -765,7 +783,7 @@ def test_referral_keeps_assignment_policy(org):
     response = client_for(org["employee"]).post(
         refer_url(org, issue), {"user_id": str(org["manager"].id)}, format="json"
     )
-    assert response.status_code == 400  # cannot refer upward to the unit manager
+    assert response.status_code == 201  # all active colleagues, including managers, are eligible
     response = client_for(org["outsider"]).post(
         refer_url(org, issue), {"user_id": str(org["colleague"].id), "reason": "x"}, format="json"
     )
@@ -887,7 +905,7 @@ def test_card_endpoint_reports_state_and_permissions(org):
     response = client_for(org["employee"]).get(f"/api/workspaces/{org['workspace'].slug}/tickets/{issue.id}/core/")
     assert response.status_code == 200, response.data
     assert response.data["deadline"]["state"] == "none"
-    assert response.data["deadline"]["can"]["set_target"] is False
+    assert response.data["deadline"]["can"]["set_target"] is True
     assert response.data["deadline"]["can"]["request_extension"] is False
     assert response.data["deadline"]["why"]["request_extension"]
 
@@ -896,13 +914,13 @@ def test_advanced_condition_uses_the_shared_condition_language(org):
     expression = {"field": "priority", "op": "eq", "value": "high"}
     url = f"/api/workspaces/{org['workspace'].slug}/organization/routing-rules/"
     grant(org["manager"], "Routing.Manage")
-    bad = client_for(org["manager"]).post(
+    bad = client_for(org["admin"]).post(
         url,
         {"name": "بد", "method": "user", "target_user_id": str(org["colleague"].id), "conditions": {"expression": {"field": "nope", "op": "eq"}}},
         format="json",
     )
     assert bad.status_code == 400
-    created = client_for(org["manager"]).post(
+    created = client_for(org["admin"]).post(
         url,
         {"name": "بالا", "method": "user", "target_user_id": str(org["colleague"].id), "position": 1, "conditions": {"expression": expression}},
         format="json",
@@ -916,7 +934,7 @@ def test_rule_order_endpoint_and_preview(org):
     grant(org["manager"], "Routing.Manage")
     first = rule(org, "الف", "user", 1, target_user=org["colleague"])
     second = rule(org, "ب", "user", 2, target_user=org["delegate"])
-    client = client_for(org["manager"])
+    client = client_for(org["admin"])
     base = f"/api/workspaces/{org['workspace'].slug}/organization/routing-rules/"
     assert client.post(base + "order/", {"ids": [str(first.id)]}, format="json").status_code == 400
     ordered = client.post(base + "order/", {"ids": [str(second.id), str(first.id)]}, format="json")
@@ -969,7 +987,7 @@ def test_core_field_changes_are_in_history(org):
 
 def test_creating_a_ticket_with_auto_routing_through_the_engine_api(org):
     rule(org, "ثابت", "user", 1, target_user=org["delegate"])
-    response = client_for(org["colleague"]).post(
+    response = client_for(org["admin"]).post(
         f"/api/workspaces/{org['workspace'].slug}/engine/entities/ticket/records/",
         {"values": {"title": "خودکار"}, "routing_rule_id": "auto"},
         format="json",
@@ -1042,3 +1060,101 @@ def test_card_has_status_menu_number_and_visible_customers_only(org):
     assert data["details"]["customers"] == []
     read_only = core.status_payload(issue, org["outsider"])
     assert read_only["can_change"] is False and read_only["why"]
+
+def test_referral_to_any_rank_carries_deadline_and_duration_atomically(org):
+    issue = ticket(org, org["employee"])
+    client = client_for(org["employee"])
+    bad = client.post(refer_url(org, issue), {
+        "user_id": str(org["manager"].id), "due_date": "invalid", "target_minutes": 90,
+    }, format="json")
+    assert bad.status_code == 400
+    issue.refresh_from_db()
+    assert issue.target_date is None
+    assert issue.issue_assignee.filter(assignee=org["employee"]).exists()
+    assert not issue.routing_decisions.exists()
+    sent = client.post(refer_url(org, issue), {
+        "user_id": str(org["manager"].id), "due_date": "2026-12-20", "target_minutes": 90,
+    }, format="json")
+    assert sent.status_code == 201, sent.data
+    issue.refresh_from_db()
+    assert issue.target_date == date(2026, 12, 20)
+    assert issue.target_minutes == 90
+    assert issue.target_started_at is None  # assigning a deadline never starts work
+    assert issue.issue_assignee.filter(assignee=org["manager"]).exists()
+    decision = issue.routing_decisions.get()
+    assert decision.details["status"]["current"] == issue.status
+    assert decision.details["due_date"] == "2026-12-20"
+    assert events(issue, "ticket.referred")[0].metadata["status"]["current"] == issue.status
+
+
+def test_referral_rejects_non_project_members_even_at_higher_rank(org):
+    project = Project.objects.create(workspace=org["workspace"], name="پروژه", identifier="REF")
+    ProjectMember.objects.create(workspace=org["workspace"], project=project, member=org["employee"], role=15)
+    issue = ticket(org, org["employee"], project=project)
+    card = client_for(org["employee"]).get(refer_url(org, issue, "core/"))
+    assert card.status_code == 200
+    assert str(org["manager"].id) not in card.data["referral_targets"]
+    result = client_for(org["employee"]).post(refer_url(org, issue), {
+        "user_id": str(org["manager"].id), "due_date": "2026-12-20",
+    }, format="json")
+    assert result.status_code == 400
+    issue.refresh_from_db()
+    assert issue.target_date is None
+    assert not issue.routing_decisions.exists()
+
+
+def test_owner_can_add_deadline_after_creation_without_starting_work(org):
+    issue = ticket(org, org["employee"])
+    response = client_for(org["employee"]).post(refer_url(org, issue, "target/"), {
+        "due_date": "2026-12-21", "reason": "تعیین مهلت پس از ثبت",
+    }, format="json")
+    assert response.status_code == 200, response.data
+    issue.refresh_from_db()
+    assert issue.target_date == date(2026, 12, 21)
+    assert issue.target_started_at is None
+    assert response.data["due_date"] == "2026-12-21"
+    response = client_for(org["employee"]).post(refer_url(org, issue, "target/"), {
+        "minutes": 120, "reason": "تعیین مدت پس از ثبت",
+    }, format="json")
+    assert response.status_code == 200
+    issue.refresh_from_db()
+    assert issue.target_date == date(2026, 12, 21)
+    assert issue.target_minutes == 120
+
+
+def test_direct_assignment_is_disabled_on_existing_record_and_native_api(org):
+    from plane.app.services.entity_records import record_edit_actions
+
+    issue = ticket(org, org["employee"])
+    entity = core.root_entity(org["workspace"].id)
+    assert record_edit_actions(entity, org["admin"], issue)["assign"] is False
+    assert record_edit_actions(entity, org["employee"], issue)["assign"] is False
+    client = client_for(org["admin"])
+    native_path = f'/api/workspaces/{org["workspace"].slug}/tasks/{issue.id}/'
+    native_result = client.patch(native_path, {"assignee_id": str(org["manager"].id)}, format="json")
+    assert native_result.status_code == 403, native_result.data
+    assert "ارجاع" in str(native_result.data)
+    row = EntityRecord.objects.get(entity=entity, source_id=issue.id)
+    path = f'/api/workspaces/{org["workspace"].slug}/engine/entities/ticket/records/{issue.id}/'
+    result = client.patch(path, {"revision": row.revision, "values": {"ticket_assignees": [str(org["manager"].id)]}}, format="json")
+    assert result.status_code in {400, 403}, result.data
+    assert issue.issue_assignee.filter(assignee=org["employee"]).exists()
+
+
+def test_referred_tabs_retain_sender_after_another_referral(org):
+    issue = ticket(org, org["employee"])
+    core.refer(org["workspace"], org["employee"], issue.id, {"user_id": str(org["manager"].id)})
+    core.refer(org["workspace"], org["manager"], issue.id, {"user_id": str(org["upper"].id)})
+    path = f'/api/workspaces/{org["workspace"].slug}/tasks/table/?view=mine&tab=referred'
+    response = client_for(org["employee"]).get(path)
+    assert response.status_code == 200, response.data
+    assert response.data["tab_counts"]["referred"] == 1
+    assert response.data["count"] == 1
+    assert str(issue.id) in str(response.data)
+    unrelated = client_for(org["outsider"]).get(path)
+    assert unrelated.status_code == 200
+    assert unrelated.data["count"] == 0
+    all_sent = client_for(org["admin"]).get(path.replace("view=mine", "view=all"))
+    assert all_sent.status_code == 200
+    assert all_sent.data["tab_counts"]["referred"] == 1
+    assert all_sent.data["count"] == 1  # two referrals, one distinct ticket

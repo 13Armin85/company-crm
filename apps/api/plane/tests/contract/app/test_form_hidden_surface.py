@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from django.test import SimpleTestCase
 
-from plane.app.services.surface_config import include_form_hidden_table_columns, surface_schema
+from plane.app.services.surface_config import surface_schema
 from plane.app.services.entity_records import record_payload
 
 
@@ -39,7 +39,7 @@ class FormHiddenSurfaceTests(SimpleTestCase):
         self.assertNotIn("ticketid", ordinary["values"])
         self.assertEqual(table["values"]["ticketid"], "T-1")
 
-    def test_hidden_ticket_number_remains_a_table_field(self):
+    def test_hidden_ticket_number_outside_form_is_not_added_to_table(self):
         workspace = SimpleNamespace(id="workspace")
         user = SimpleNamespace(id="user")
         entity = SimpleNamespace(code="ticket", workspace=workspace)
@@ -68,15 +68,5 @@ class FormHiddenSurfaceTests(SimpleTestCase):
             surface = surface_schema(workspace, "ticket", user)
         self.assertEqual(surface["engine_fields"], [])
         self.assertEqual([item["title"] for item in surface["table_fields"]], ["شماره تیکت"])
-        self.assertEqual(surface["definition"]["columns"], ["engine:ticket_number", "native:عنوان"])
+        self.assertEqual(surface["definition"]["columns"], ["native:عنوان"])
         self.assertEqual(definition["columns"], ["native:عنوان"])
-
-    def test_form_hidden_columns_remain_in_every_table_tab(self):
-        definition = {"columns": ["native:عنوان"], "table_tabs": [{"columns": ["native:عنوان"]}]}
-        fields = [
-            {"code": "ticketid", "options_surface": "ticket", "hidden_from_form": True, "table_visible": True},
-            {"code": "private", "options_surface": "ticket", "hidden_from_form": True, "table_visible": False},
-        ]
-        include_form_hidden_table_columns(definition, fields)
-        self.assertEqual(definition["columns"], ["engine:ticketid", "native:عنوان"])
-        self.assertEqual(definition["table_tabs"][0]["columns"], ["engine:ticketid", "native:عنوان"])

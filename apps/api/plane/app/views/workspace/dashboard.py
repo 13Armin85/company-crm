@@ -226,8 +226,11 @@ class DashboardTeamAssignEndpoint(EngineAPIView):
         entity = get_object_or_404(EntityType, workspace=workspace, code="ticket", parent__isnull=True)
         identifier = request.data.get("task_id")
         row, _ = get_record(entity, request.user, identifier, request)
-        result = save_record(entity, request.user, {"revision": row.revision, "values": {"ticket_assignees": [str(target.id)]}}, request, identifier)
-        return Response(result)
+        from plane.app.services.ticket_core import refer
+
+        refer(workspace, request.user, identifier, {"user_id": str(target.id), "reason": request.data.get("reason", "")}, request)
+        row, native = get_record(entity, request.user, identifier, request)
+        return Response(record_payload(entity, request.user, row, native, request))
 
 
 class DashboardTeamRemindEndpoint(EngineAPIView):

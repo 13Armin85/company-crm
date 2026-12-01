@@ -16,6 +16,7 @@ WIDGETS = {
     "counter": "شمارنده",
     "table": "جدول",
     "my-work": "فهرست کارهای من",
+    "referred-by-me": "ارجاع شده توسط من",
     "chart": "نمودار",
     "progress": "نوار پیشرفت",
     "calendar": "تقویم کوچک",

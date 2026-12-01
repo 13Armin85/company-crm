@@ -19,9 +19,10 @@ from plane.app.services.project_visibility import visible_projects
 from plane.app.services.table_filters import UNASSIGNED, WORKSPACE_TASKS, deadline_q, parse_day, status_q
 from plane.app.services.table_page import list_values, normalize, paginate
 from plane.app.services.task_policy import is_workspace_administrator
+from plane.app.services.task_visibility import visible_issues, personal_issue_q
 from plane.app.views.base import BaseAPIView
 from plane.app.views.workspace.task_history import PersonalIssueSerializer
-from plane.db.models import Issue, IssueActivity, IssueAssignee, Notification, Project, Workspace, WorkspaceTask
+from plane.db.models import Issue, IssueActivity, IssueAssignee, Notification, Project, Workspace, WorkspaceTask, TicketRoutingDecision
 
 STANDALONE_STATUS = {
     "Todo": "todo",
@@ -74,18 +75,12 @@ class TaskTableEndpoint(BaseAPIView):
     def get(self, request, slug):
         user = request.user
         admin = is_workspace_administrator(user, slug)
-        visible = visible_projects(Project.objects.filter(workspace__slug=slug), user, slug).values("id")
-        from plane.app.services.task_visibility import managed_issue_q
-
-        managed = managed_issue_q(user, slug, request)
+        sent_ids = TicketRoutingDecision.objects.filter(issue__workspace__slug=slug, outcome="referred", referred_by=user).values("issue_id")
+        all_referred_ids = TicketRoutingDecision.objects.filter(issue__workspace__slug=slug, outcome="referred").values("issue_id")
+        referred_by_me = Q(pk__in=sent_ids)
         assigned_to_me = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=user)
         rows = (
-            Issue.objects.filter(workspace__slug=slug, is_draft=False)
-            .filter(
-                Q(project_id__in=visible, project__deleted_at__isnull=True)
-                | Q(project__isnull=True)
-                | (managed & Q(project__deleted_at__isnull=True))
-            )
+            visible_issues(Issue.objects.filter(workspace__slug=slug, is_draft=False, project__deleted_at__isnull=True), user, slug, request=request)
             .exclude(state__group="triage")
             .annotate(
                 was_assigned_to_me=Exists(
@@ -112,37 +107,29 @@ class TaskTableEndpoint(BaseAPIView):
                 mine=Exists(assigned_to_me),
             )
         )
-        if admin:
-            # Administrators work from the live list: archived work stays out of it.
-            rows = rows.exclude(ARCHIVED)
-            if not has_permission(user, slug, "Issue.ViewAll", request=request):
-                rows = rows.filter(Q(project__isnull=False) | Q(assignee=user) | Q(created_by=user))
-        else:
-            # Members may browse tickets in projects they belong to. Standalone
-            # workspace tasks remain limited to work they received or created.
-            rows = rows.filter(
-                Q(project__isnull=False) | Q(was_assigned_to_me=True) | Q(created_by=user) | managed
-            )
-
-        view = request.query_params.get("view", "all")
+        can_view_all = has_permission(user, slug, "Issue.ViewAll", request=request)
+        view = request.query_params.get("view", "all") if can_view_all else "mine"
         today = parse_day(request.query_params.get("today")) or timezone.localdate()
         received = Q(mine=True) & ~Q(created_by=user) & ~DONE & ~ARCHIVED
         if view == "mine":
             # A sent task remains in the sender's own work alongside the recipient's.
-            mine = rows.filter(Q(mine=True) | Q(created_by=user)).exclude(ARCHIVED)
+            personal = rows.filter(personal_issue_q(user, slug))
+            mine = personal.filter(Q(mine=True) | Q(assignee=user) | Q(created_by=user)).exclude(ARCHIVED)
             open_rows = mine.exclude(DONE)
             tabs = {
                 "all": open_rows,
+                "history": personal,
+                "done": personal.filter(DONE),
+                "referred": rows.filter(referred_by_me).exclude(ARCHIVED),
                 "today": open_rows.filter(target_date__isnull=False, target_date__lte=today),
                 "upcoming": open_rows.filter(Q(target_date__isnull=True) | Q(target_date__gt=today)),
             }
-            if admin:
-                tabs["done"] = mine.filter(DONE)
             completed_week = mine.filter(completed_at__gte=timezone.now() - timedelta(days=7))
             extra = {"stats": {"completed_this_week": completed_week.count()}}
         else:
+            rows = rows.exclude(ARCHIVED)
             tabs = (
-                {"all": rows}
+                {"all": rows, "referred": rows.filter(pk__in=all_referred_ids)}
                 if admin
                 else {
                     "all": rows,

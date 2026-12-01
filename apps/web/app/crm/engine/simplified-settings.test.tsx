@@ -6,14 +6,14 @@ import EngineSettingsPage from "./settings-page";
 import { ProfileSettings } from "../pages/settings";
 import { useUIStore } from "../store";
 
-const state = vi.hoisted(() => ({ avatar: "", removing: false }));
+const state = vi.hoisted(() => ({ avatar: "", removing: false, uploading: false }));
 vi.mock("../api", async () => ({
   ...(await vi.importActual<typeof import("../api")>("../api")),
   useWorkspaceAccess: () => ({ data: { can: () => true } }),
   useCurrentUser: () => ({
     data: { id: "me", displayName: "کاربر", initials: "ک", email: "me@example.com", avatarUrl: state.avatar },
   }),
-  useUploadAvatar: () => ({ isPending: false, mutate: vi.fn() }),
+  useUploadAvatar: () => ({ isPending: state.uploading, mutate: vi.fn() }),
   useRemoveAvatar: () => ({ isPending: state.removing, mutate: vi.fn() }),
   useUpdateUserProfile: () => ({ isPending: false, mutate: vi.fn() }),
   useSignOut: () => ({ isPending: false, mutate: vi.fn() }),
@@ -58,6 +58,7 @@ describe("simplified forms and profile", () => {
   beforeEach(() => {
     state.avatar = "";
     state.removing = false;
+    state.uploading = false;
   });
   it("offers both entity forms and native page forms in the same designer", () => {
     const html = renderPage(<EngineSettingsPage />);
@@ -84,6 +85,24 @@ describe("simplified forms and profile", () => {
     expect(renderPage(<ProfileSettings />)).not.toContain("حذف تصویر پروفایل");
     state.avatar = "/avatar.png";
     expect(renderPage(<ProfileSettings />)).toContain("حذف تصویر پروفایل");
+  });
+  it("uses accessible photo buttons with a hidden native file picker", () => {
+    const html = renderPage(<ProfileSettings />);
+    expect(html).toContain('class="profile-avatar-preview"');
+    expect(html).toContain('aria-label="تغییر تصویر پروفایل"');
+    expect(html).toContain('aria-label="بارگذاری تصویر پروفایل"');
+    expect(html).toContain("aria-controls=");
+    expect(html).toContain('type="file"');
+    expect(html).toContain('hidden=""');
+    expect(html).toContain("انتخاب تصویر پروفایل");
+  });
+  it("exposes upload progress and prevents concurrent photo actions", () => {
+    state.uploading = true;
+    const html = renderPage(<ProfileSettings />);
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('role="status"');
+    expect(html).toContain("در حال بارگذاری");
+    expect(html).toContain('disabled=""');
   });
   it("prevents simultaneous removal and upload", () => {
     state.avatar = "/avatar.png";

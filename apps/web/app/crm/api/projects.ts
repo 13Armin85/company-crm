@@ -22,7 +22,8 @@ export const useProject = (projectId: string, providedSlug?: string) => {
   return useQuery({
     queryKey: ["project", slug, projectId],
     enabled: Boolean(slug && projectId),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
+    retry: 1,
     queryFn: async () => mapProject((await api.get(`/api/workspaces/${slug}/projects/${projectId}/`)).data),
   });
 };

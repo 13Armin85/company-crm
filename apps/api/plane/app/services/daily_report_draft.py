@@ -236,12 +236,14 @@ def suggestions(workspace, user, day, request=None, now=None):
                 "issue": None,
                 "link": "/calendar",
                 "at": event.ends_at.astimezone(zone).isoformat(),
+                "starts_at": event.starts_at.astimezone(zone).isoformat(),
+                "ends_at": event.ends_at.astimezone(zone).isoformat(),
             }
         )
     # 7. Confirmed support intervals are suggested from their own record.
-    from plane.db.models import EntityType
+    from .customer_directory import customer_entity as find_customer_entity
 
-    customer_entity = EntityType.objects.filter(workspace=workspace, code="customer", parent__isnull=True).first()
+    customer_entity = find_customer_entity(workspace)
     if customer_entity and permission(customer_entity, user, "view", request):
         visible_customers = record_queryset(customer_entity, user, request).values("id")
         activities = SupportActivity.objects.filter(
@@ -262,7 +264,7 @@ def suggestions(workspace, user, day, request=None, now=None):
                 {
                     "key": f"activity:{activity.id}",
                     "kind": "done",
-                    "text": f"{text} — {activity.duration_minutes} دقیقهٔ {activity.get_kind_display()}",
+                    "text": f"{text} — {activity.get_kind_display()} از ساعت {activity.starts_at.astimezone(zone):%H:%M} تا {activity.ends_at.astimezone(zone):%H:%M}",
                     "source_kind": "activity",
                     "source_id": str(activity.id),
                     "source_label": f"{activity.get_kind_display()} برای «{title}» — زمان تأییدشده",
@@ -271,8 +273,14 @@ def suggestions(workspace, user, day, request=None, now=None):
                         if activity.issue_id
                         else None
                     ),
-                    "link": f"/edit/ticket/{activity.issue_id}" if activity.issue_id else f"/entities/customer/{activity.customer_id}",
+                    "link": (
+                        f"/edit/ticket/{activity.issue_id}"
+                        if activity.issue_id
+                        else f"/entities/{customer_entity.code}/{activity.customer_id}"
+                    ),
                     "at": activity.ends_at.astimezone(zone).isoformat(),
+                    "starts_at": activity.starts_at.astimezone(zone).isoformat(),
+                    "ends_at": activity.ends_at.astimezone(zone).isoformat(),
                 }
             )
     result.sort(key=lambda row: row["at"])

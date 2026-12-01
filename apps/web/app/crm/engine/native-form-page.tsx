@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from "../api";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { Button, PageHeader } from "../components";
 import { EngineRecordForm } from "./record-form";
@@ -12,9 +13,10 @@ const pages: Record<string, { title: string; path: string }> = {
 export default function NativeFormPage() {
   const { code = "", recordId = "" } = useParams(),
     navigate = useNavigate();
+  const { data: access } = useWorkspaceAccess();
   const page = pages[code];
   if (!page) return <Navigate to="/" replace />;
-  const back = () => navigate(page.path);
+  const back = () => navigate(code === "ticket" && access?.is_admin !== true ? "/my-work" : page.path);
   return (
     <div className="panel native-form-page">
       <PageHeader

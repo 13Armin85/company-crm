@@ -48,6 +48,12 @@ export function DesignWorkspace() {
   const form = useEngineForm(code, Boolean(catalog.data?.entities.some((item) => item.code === code)));
   const entities = (catalog.data?.entities || []).filter((item) => item.is_active && item.code !== "task");
   const entity = entities.find((item) => item.code === code);
+  const parentEntity = entities.find((item) => item.id === entity?.parent);
+  const parentForm = useEngineForm(parentEntity?.code || "", Boolean(parentEntity));
+  const tableFormLayout = {
+    ...(form.data?.draft || { tabs: [], sections: [] }),
+    sections: [...(parentForm.data?.published?.sections || []), ...(form.data?.draft.sections || [])],
+  };
   const surfaceCode = code === "user" ? "users" : code === "unit" ? "units" : code;
   const surface = surfaces.data?.results.find((item) => item.code === surfaceCode);
   const allPages = navigation.data?.design_pages ?? [];
@@ -409,7 +415,13 @@ export function DesignWorkspace() {
                     <section className="engine-design-section-card">
                       <h4>ستون‌ها و تب‌های جدول</h4>
                       <p>این ستون‌ها و تب‌ها پس از ذخیره روی جدول این صفحه برای کاربران اعمال می‌شوند.</p>
-                      <PageEditor key={surfaceCode} code={surfaceCode} embedded tableOnly />
+                      <PageEditor
+                        key={surfaceCode}
+                        code={surfaceCode}
+                        formLayout={tableFormLayout}
+                        embedded
+                        tableOnly
+                      />
                     </section>
                   ) : null}
                   {surface?.native_columns.length ? (

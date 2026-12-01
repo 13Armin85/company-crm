@@ -54,6 +54,8 @@ def other_assignees_only(*, creating=False, assignee_field="assignee_ids", allow
         @wraps(handler)
         def wrapped(view, request, *args, **kwargs):
             slug = kwargs["slug"]
+            if not creating and request.method != "PUT" and any(field in request.data for field in ("assignee_id", "assignee_ids", "assignees")):
+                raise PermissionDenied("تغییر گیرنده فقط از طریق ارجاع تیکت مجاز است.")
             values = []
             for field in ("assignee_id", "assignee_ids", "assignees"):
                 value = request.data.get(field)

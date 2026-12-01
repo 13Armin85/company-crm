@@ -23,9 +23,14 @@ export interface ReportItem {
   issue: { id: string | null; title: string; number?: string; hidden?: boolean } | null;
   project: { id: string; name: string } | null;
   effort_minutes: number | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  duration_minutes?: number | null;
   source_kind: string;
   source_id: string;
   position?: number;
+  recorded_at?: string;
+  recorded_by?: string | null;
 }
 
 export interface DayLeave {
@@ -109,6 +114,8 @@ export interface Suggestion {
   issue: { id: string; number: string; title: string } | null;
   link: string | null;
   at: string;
+  starts_at?: string;
+  ends_at?: string;
 }
 
 export interface HistoryEvent {

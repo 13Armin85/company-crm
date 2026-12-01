@@ -173,3 +173,100 @@
     padding: 13px;
   }
 }
+
+/* Profile photo: a keyboard-accessible preview and clear upload/remove actions. */
+.profile-settings .profile-avatar-editor {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  padding: 24px;
+  margin-block: 4px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(120deg, var(--surface), var(--surface-soft));
+}
+.profile-avatar-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  width: 104px;
+  height: 104px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  cursor: pointer;
+}
+.profile-avatar-preview:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+}
+.profile-avatar-preview:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.profile-settings .profile-avatar-editor .avatar-lg {
+  width: 94px;
+  height: 94px;
+  font-size: 30px;
+  border-radius: 50%;
+}
+.profile-avatar-camera {
+  position: absolute;
+  inset-inline-end: -2px;
+  bottom: 1px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+}
+.profile-avatar-content {
+  display: grid;
+  justify-items: start;
+  gap: 9px;
+  min-width: 0;
+}
+.profile-avatar-content > strong {
+  font-size: var(--fs-lg);
+}
+.profile-avatar-content > p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.profile-avatar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.profile-avatar-actions .profile-avatar-remove {
+  color: var(--red);
+}
+.profile-avatar-editor.is-busy .profile-avatar-camera svg {
+  animation: profile-avatar-spin 1s linear infinite;
+}
+.profile-avatar-status {
+  font-size: var(--fs-sm);
+  color: var(--accent);
+}
+@keyframes profile-avatar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 560px) {
+  .profile-settings .profile-avatar-editor {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding: 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .profile-avatar-editor.is-busy .profile-avatar-camera svg {
+    animation: none;
+  }
+}

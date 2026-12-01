@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({ status: 403 }));
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
   useProject: () => ({
-    data: { id: "revoked", name: "Previously cached project" },
+    data: { id: "revoked", name: "Previously cached project", identifier: "REV", color: "#245ac8" },
     error: { response: { status: state.status } },
     isError: true,
     isLoading: false,
@@ -47,5 +47,6 @@ describe("project membership visibility", () => {
     const html = render();
     expect(html).toContain("تلاش دوباره");
     expect(html).not.toContain("پروژه پیدا نشد");
+    expect(html).toContain("Previously cached project");
   });
 });

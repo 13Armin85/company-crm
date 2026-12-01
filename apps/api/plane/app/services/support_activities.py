@@ -9,11 +9,12 @@ from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
-from plane.db.models import EntityEvent, EntityRecord, EntityRelationLink, EntityType, SupportActivity, User, WorkspaceMember
+from plane.db.models import EntityEvent, EntityRecord, EntityRelationLink, SupportActivity, User, WorkspaceMember
 from .access_control import has_permission
 from .entity_records import record_queryset, require_action
 from .report_scope import people_scope, visible_ticket_ids
 from .ticket_core import is_owner, visible_ticket
+from .customer_directory import customer_entity
 from .work_calendar import calendar_zone
 
 MAX_RANGE = timedelta(days=1)
@@ -21,7 +22,7 @@ KIND_TITLES = dict(SupportActivity.Kind.choices)
 
 
 def _customer_entity(workspace):
-    entity = EntityType.objects.filter(workspace=workspace, code="customer", parent__isnull=True, is_active=True).first()
+    entity = customer_entity(workspace)
     if entity is None:
         raise ValidationError({"customer_id": "بخش مشتریان برای این شرکت تنظیم نشده است."})
     return entity
@@ -223,6 +224,7 @@ def list_rows(workspace, actor, params, request=None):
     offset = (page - 1) * page_size
     return {
         "results": [serialize(row, workspace) for row in rows.order_by("-starts_at", "-id")[offset : offset + page_size]],
+        "customer_entity": _customer_entity(workspace).code,
         "total": rows.count(),
         "page": page,
         "page_size": page_size,

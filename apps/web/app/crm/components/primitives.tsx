@@ -13,7 +13,7 @@ import { useCurrentUser } from "../api";
 import { TableTabPicker, useHiddenTabs } from "../engine/table-tab-picker";
 import type { Member, Priority, Status } from "../types";
 import { priorityFa, statusFa, toFa } from "../utils";
-import { stateNameFa } from "../issue-status";
+import { statusDisplayFa } from "../issue-status";
 
 export function IconButton({
   children,
@@ -145,7 +145,7 @@ export function StatusBadge({
 }) {
   const choices = useContext(ChoiceLabelsContext);
   const option = choices.task_status.find((o) => o.id === code);
-  const title = stateNameFa(label || option?.title || statusFa[status]);
+  const title = statusDisplayFa(label || option?.title || statusFa[status], status);
   return (
     <span
       className={`status status-${status.replace(" ", "-").toLowerCase()}`}

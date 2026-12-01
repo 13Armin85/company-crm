@@ -7,7 +7,7 @@ import { Avatar, IssueActionsMenu, PriorityBadge, StatusBadge } from "../compone
 import type { Issue, Project, Status } from "../types";
 import { issueReference } from "../identifiers";
 import { persianDate, statusFa } from "../utils";
-import { stateNameFa } from "../issue-status";
+import { statusDisplayFa } from "../issue-status";
 import { SurfaceTable } from "./surface";
 import { useCurrentUser, useUpdateIssueStatus, useWorkspaceAccess } from "../api";
 import { useUIStore } from "../store";
@@ -39,7 +39,7 @@ function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolean }) {
     issue.scope === "project" && issue.statusOptions?.length
       ? issue.statusOptions.map((option) => ({
           id: option.id,
-          title: stateNameFa(option.title),
+          title: statusDisplayFa(option.title, option.status),
           status: option.status,
         }))
       : choices.task_status.length
@@ -47,7 +47,7 @@ function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolean }) {
             .filter((option) => !option.disabled)
             .map((option) => ({
               id: option.id,
-              title: stateNameFa(option.title),
+              title: statusDisplayFa(option.title, semanticStatus[option.id] || "Todo"),
               status: semanticStatus[option.id] || ("Todo" as Status),
             }))
         : statusOptions.map((status) => ({ id: status, title: statusFa[status], status }));
@@ -63,10 +63,7 @@ function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolean }) {
         options={
           options.some((option) => option.id === value)
             ? options
-            : [
-                { id: value, title: stateNameFa(issue.statusLabel || statusFa[issue.status]), disabled: true },
-                ...options,
-              ]
+            : [{ id: value, title: statusDisplayFa(issue.statusLabel, issue.status), disabled: true }, ...options]
         }
         onChange={(next) => {
           const selected = options.find((option) => option.id === next);
@@ -141,7 +138,8 @@ export function WorkTable({
                   )}
                   <TicketDeadlineBadge badge={issue.deadline ?? undefined} />
                   <small className="surface-work-sender">
-                    <UserRound size={12} aria-hidden="true" /> فرستنده: {issue.sender?.displayName || "نامشخص"}
+                    <UserRound size={12} aria-hidden="true" />
+                    <span className="crm-truncate">فرستنده: {issue.sender?.displayName || "نامشخص"}</span>
                   </small>
                 </div>
               </div>
@@ -152,7 +150,9 @@ export function WorkTable({
             <td>
               <span className="personal-work-project">
                 <Folder size={14} aria-hidden="true" />
-                {issue.scope === "workspace" ? "خارج از پروژه" : issue.projectName || issue.projectIdentifier}
+                <span className="crm-truncate">
+                  {issue.scope === "workspace" ? "خارج از پروژه" : issue.projectName || issue.projectIdentifier}
+                </span>
               </span>
             </td>
             <td>

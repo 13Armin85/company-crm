@@ -21,6 +21,7 @@ import { errorMessage } from "../api";
 import { useWidgetData } from "./api";
 import { DashboardCalendar } from "./calendar";
 import { TeamWidget } from "./team";
+import { ReferredWidget } from "./referred-widget";
 import type { DashboardWidget } from "./types";
 import {
   activityDescription,
@@ -50,7 +51,9 @@ export function WidgetContent({
   widget: DashboardWidget;
   onSaveNote?: (text: string) => Promise<void>;
 }) {
-  return widget.type === "team-cards" ? (
+  return widget.type === "referred-by-me" ? (
+    <ReferredWidget rows={Number(widget.config.rows || 8)} />
+  ) : widget.type === "team-cards" ? (
     <TeamWidget />
   ) : widget.type === "calendar" ? (
     <DashboardCalendar widget={widget} />

@@ -122,6 +122,8 @@ def edit_grants(entity, user, request=None):
 
 def record_edit_actions(entity, user, native=None, request=None, record_id=None):
     grants = edit_grants(entity, user, request)
+    if native is not None and entity.adapter in {"ticket", "task"}:
+        grants["assign"] = False
     if entity.view_settings.get("internal_correspondence") is True and native is None:
         from .workflow_engine import actor_role, active_run, instance_for
 
@@ -521,7 +523,12 @@ def emit_definition(workspace, actor, event_type, row, before=None, after=None):
     return event
 
 
-def default_value(field, user):
+def default_value(field, user, entity=None):
+    if field.get("binding", {}).get("source") in {"assignee_id", "assignee_ids"} or (
+        entity is not None and entity.adapter in {"ticket", "task"}
+        and field.get("kind") == "user" and field.get("code") in {"assignee", "ticket_assignees"}
+    ):
+        return [] if field.get("config", {}).get("multiple") else None
     config = field["config"]
     dynamic = config.get("default_dynamic")
     if isinstance(config.get("default"), dict) and "dynamic" in config["default"]:
@@ -743,7 +750,7 @@ def validate_values(
                 and code not in submitted
                 and field["kind"] != "computed"
             ):
-                default = default_value(field, user)
+                default = default_value(field, user, entity)
                 default_field = (
                     {**field, "kind": "multi_select"}
                     if field["kind"] in {"user", "unit", "role"}
@@ -771,6 +778,8 @@ def validate_values(
             raise PermissionDenied({code: "اجازه ویرایش این فیلد را ندارید."})
         if not field["is_active"] and value != old.get(code):
             raise ValidationError({code: "فیلد غیرفعال قابل تغییر نیست."})
+        if not creating and config.get("editable_after_create") is False:
+            raise ValidationError({code: "این فیلد پس از ثبت اولیه قابل تغییر نیست."})
         try:
             normalized_field = field
             if field["kind"] in {"user", "unit", "role"} and config.get("multiple"):
@@ -807,19 +816,7 @@ def validate_values(
                         or State.objects.filter(project=project).first()
                     )
                     values[code] = str(state.id) if state else None
-                if (
-                    field["binding"].get("source") == "assignee_ids"
-                    and empty(values.get(code))
-                    and project.default_assignee_id
-                    and not (request and request.data.get("routing_rule_id"))
-                    and ProjectMember.objects.filter(
-                        project=project,
-                        member_id=project.default_assignee_id,
-                        is_active=True,
-                        role__gte=15,
-                    ).exists()
-                ):
-                    values[code] = [str(project.default_assignee_id)]
+
         else:
             for code, field in fields.items():
                 if field["binding"].get("source") == "work_status" and empty(
@@ -969,6 +966,8 @@ def save_native(
             "assignee_ids",
             previous_recipients if native and adapter == "ticket" else [data.get("assignee_id")] if data.get("assignee_id") else [],
         )
+        if not creating and sorted(map(str, recipients)) != sorted(map(str, previous_recipients)):
+            raise PermissionDenied("تغییر گیرنده فقط از طریق ارجاع تیکت مجاز است.")
         if creating or sorted(recipients) != sorted(previous_recipients):
             validate_other_assignees(user, entity.workspace.slug, recipients)
             if not creating and not has_permission(
@@ -1093,7 +1092,7 @@ def save_native(
                 "project_id": project.id if project else None,
                 "workspace_id": entity.workspace_id,
                 "default_assignee_id": (
-                    None if routing_rule or not project else project.default_assignee_id
+                    None
                 ),
                 "actor_id": user.id,
             },
@@ -1400,6 +1399,42 @@ def save_record(entity, user, payload, request=None, identifier=None):
     from .entity_relations import save_relation_links
 
     save_relation_links(entity, row, user, values, fields, request)
+    phone_completed = creating and entity.adapter == "ticket" and subtype and subtype.code in {"ticket-phone", "phone-call"}
+    if phone_completed:
+        from .support_activities import create as create_support_activity
+        from .ticket_core import customers_of
+
+        customers = customers_of(native, user, request)
+        if len(customers) != 1:
+            raise ValidationError({"customer": "برای تماس تلفنی دقیقاً یک شهرداری را انتخاب کنید."})
+        create_support_activity(
+            entity.workspace,
+            user,
+            {
+                "customer_id": customers[0]["id"],
+                "issue_id": str(native.id),
+                "kind": "phone",
+                "starts_at": values.get("ticket_phone_started_at"),
+                "ends_at": values.get("ticket_phone_ended_at"),
+                "summary": native.name,
+                "confirm": True,
+            },
+            request,
+        )
+        if native.project_id:
+            completed = State.objects.filter(project_id=native.project_id, group="completed").order_by("sequence").first()
+            if completed is None:
+                raise ValidationError({"project": "وضعیت انجام‌شده برای این پروژه تعریف نشده است."})
+            native.state = completed
+            native.save(update_fields=["state", "updated_at"])
+            values["ticket_state"] = str(completed.id)
+        else:
+            native.status = "done"
+            native.save(update_fields=["status", "updated_at"])
+        if "task_status" in fields:
+            row.data = {**row.data, "task_status": "done"}
+            row.save(update_fields=["data", "updated_at"])
+            values["task_status"] = "done"
     FieldDefinition.objects.filter(
         workspace=entity.workspace, code__in=fields, used_at__isnull=True
     ).update(used_at=timezone.now())
@@ -1433,7 +1468,7 @@ def save_record(entity, user, payload, request=None, identifier=None):
                 old.get(code),
                 value,
             )
-    if creating and entity.view_settings.get("internal_correspondence") is not True:
+    if creating and not phone_completed and entity.view_settings.get("internal_correspondence") is not True:
         from .workflow_actions import auto_start
 
         # Same transaction: a record of a type with a published workflow starts it immediately.

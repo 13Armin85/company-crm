@@ -273,14 +273,15 @@ PERMISSION_REGISTRY.update(
 REPORT_MEMBER_PERMISSIONS = {"DailyReport.Submit"}
 MEMBER_PERMISSIONS.update(REPORT_MEMBER_PERMISSIONS)
 
-# These modules require the active built-in administrator role in this workspace.
-# Keep the restriction in the evaluator: historical grants, custom roles, direct
-# ALLOW exceptions and temporary delegation must not reopen them to ordinary users.
+# Routing administration remains restricted to the built-in administrator.
+# Report permissions are evaluated against explicit grants and report_scope:
+# personal access never grants the team's data, and team access is limited to
+# the viewer's organization scope, as required by the support workflow ticket.
 ADMIN_ONLY_PERMISSIONS = frozenset(
     code for code in PERMISSION_REGISTRY
-    if code.startswith(("Report.", "Routing."))
+    if code.startswith("Routing.")
     and code not in {"Routing.Queue.View", "Routing.Queue.Claim"}
-) | {"DailyReport.Team.View", "DailyReport.Reminder.Manage"}
+)
 
 DESIGNER_PERMISSIONS = frozenset(
     code for code in PERMISSION_REGISTRY

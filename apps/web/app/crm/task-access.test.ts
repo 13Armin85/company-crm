@@ -11,10 +11,10 @@ const can =
 describe("project task transfers", () => {
   const projectIssue = { ...issue, scope: "project", projectId: "project" } as Issue;
   it.each(["createdById", "projectLeadId"])(
-    "allows the project owner identified by %s to transfer another person's task",
+    "requires referral even for the project owner identified by %s",
     (field) => {
       const projects: Project[] = [{ id: "project", name: "Project", identifier: "PRJ", [field]: "project-owner" }];
-      expect(canTransferIssue(projectIssue, "project-owner", can("Issue.Assign"), projects)).toBe(true);
+      expect(canTransferIssue(projectIssue, "project-owner", can("Issue.Assign"), projects)).toBe(false);
       expect(canChangeIssueStatus(projectIssue, "project-owner", can("Issue.Status.Edit"))).toBe(false);
     }
   );
