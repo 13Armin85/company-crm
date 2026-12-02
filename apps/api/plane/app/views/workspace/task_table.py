@@ -91,11 +91,11 @@ class TaskTableEndpoint(BaseAPIView):
         search = request.query_params.get("q", "").strip()
         if len(search) > 300 or len(search.split()) > 20:
             raise ValidationError({"q": "جست‌وجو حداکثر ۳۰۰ نویسه و ۲۰ واژه باشد."})
-        admin = is_workspace_administrator(user, slug)
+        admin = is_workspace_administrator(user, slug) or has_permission(user, slug, "Role.Permission.Assign", request=request)
         sent_ids = TicketRoutingDecision.objects.filter(issue__workspace__slug=slug, outcome="referred", referred_by=user).values("issue_id")
         all_referred_ids = TicketRoutingDecision.objects.filter(issue__workspace__slug=slug, outcome="referred").values("issue_id")
-        referred_by_me = Q(pk__in=sent_ids)
         assigned_to_me = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=user)
+        referred_by_me = Q(pk__in=sent_ids) & ~Q(Exists(assigned_to_me)) & ~Q(assignee=user)
         was_assigned = (
             Exists(IssueAssignee.all_objects.filter(workspace__slug=slug, issue_id=OuterRef("pk"), assignee=user))
             | Exists(IssueActivity.all_objects.filter(

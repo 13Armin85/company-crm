@@ -10,6 +10,48 @@ from .test_ticket_five import org, ticket, client_for, grant, started, at
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
+def test_organization_admin_keeps_all_work_with_ordinary_numeric_membership(org):
+    from plane.db.models import WorkspaceMember, OrganizationRole, UserOrganizationRole
+    from plane.app.services.access_control import get_effective_permissions
+    from plane.app.services.task_policy import is_workspace_administrator
+
+    user, workspace = org["employee"], org["workspace"]
+    WorkspaceMember.objects.filter(workspace=workspace, member=user).update(role=15)
+    UserOrganizationRole.objects.create(workspace=workspace, user=user, role=OrganizationRole.objects.get(workspace=workspace, system_key="admin"))
+    assert is_workspace_administrator(user, workspace)
+    access = get_effective_permissions(user, workspace)
+    assert access["is_admin"] and "Issue.ViewAll" in access["permissions"]
+    client = client_for(user)
+    base = f"/api/workspaces/{workspace.slug}/"
+    nav = client.get(base + "navigation/")
+    assert any(item["path"] == "/issues" for group in nav.data["categories"] for item in group["items"])
+    assert client.get(base + "tasks/table/", {"view": "all"}).data["is_admin"]
+
+
+def test_custom_administrative_permissions_keep_all_work_without_full_admin_override(org):
+    user, workspace = org["employee"], org["workspace"]
+    grant(user, "Issue.ViewAll", "Role.Permission.Assign")
+    client = client_for(user)
+    nav = client.get(f"/api/workspaces/{workspace.slug}/navigation/")
+    assert any(item["path"] == "/issues" for group in nav.data["categories"] for item in group["items"])
+
+
+def test_referred_by_me_excludes_tickets_returned_to_me(org):
+    workspace, user, colleague = org["workspace"], org["employee"], org["colleague"]
+    item = ticket(org, user)
+    url = f"/api/workspaces/{workspace.slug}/tasks/table/"
+    client = client_for(user)
+    params = {"view": "mine", "tab": "referred"}
+    core.refer(workspace, user, item.id, {"user_id": str(colleague.id)})
+    assert str(item.id) in str(client.get(url, params).data["results"])
+    core.refer(workspace, colleague, item.id, {"user_id": str(user.id)})
+    returned = client.get(url, params)
+    assert returned.data["tab_counts"]["referred"] == 0
+    assert str(item.id) not in str(returned.data["results"])
+    core.refer(workspace, user, item.id, {"user_id": str(colleague.id)})
+    assert str(item.id) in str(client.get(url, params).data["results"])
+
+
 @pytest.fixture
 def project_work(org):
     project = Project.objects.create(workspace=org["workspace"], name="Shared project", identifier="PRIVATE")

@@ -33,7 +33,7 @@ export default function IssuesPage() {
   const [tab, setTab] = useState("all");
   const [preset, setPreset] = useState<PresetId>("all");
   const { data: access, isLoading: accessLoading } = useWorkspaceAccess();
-  const isAdmin = access?.is_admin === true;
+  const isAdmin = access?.is_admin === true || access?.can("Role.Permission.Assign") === true;
   const { data: projects = [], isLoading: projectsLoading } = useProjects();
   const { data: members = [], isLoading: membersLoading } = useMembers();
   const { data: currentUser } = useCurrentUser();

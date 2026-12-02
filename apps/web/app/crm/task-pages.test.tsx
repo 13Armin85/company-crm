@@ -5,7 +5,13 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Issue, Member } from "./types";
 
-const state = vi.hoisted(() => ({ issues: [] as Issue[], admin: false, canCreate: true, viewAll: false }));
+const state = vi.hoisted(() => ({
+  issues: [] as Issue[],
+  admin: false,
+  canCreate: true,
+  viewAll: false,
+  manageRoles: false,
+}));
 const user: Member = {
   id: "owner",
   displayName: "Receiver",
@@ -21,7 +27,11 @@ vi.mock("./api", async (importOriginal) => ({
     data: {
       is_admin: state.admin,
       can: (code: string) =>
-        code === "Issue.ViewAll" ? state.admin || state.viewAll : code !== "Issue.Create" || state.canCreate,
+        code === "Role.Permission.Assign"
+          ? state.admin || state.manageRoles
+          : code === "Issue.ViewAll"
+            ? state.admin || state.viewAll
+            : code !== "Issue.Create" || state.canCreate,
     },
     isLoading: false,
   }),
@@ -100,6 +110,7 @@ const renderPage = (element: ReactNode) =>
 beforeEach(() => {
   state.admin = false;
   state.viewAll = false;
+  state.manageRoles = false;
   state.canCreate = true;
   state.issues = [
     task("received-from-manager"),
@@ -148,6 +159,11 @@ describe("member task pages", () => {
   it("keeps All Tasks hidden for non-administrators even with broader record access", () => {
     state.viewAll = true;
     expect(renderPage(<IssuesPage />)).not.toContain("همه کارها");
+  });
+  it("shows All Tasks for custom administrative permissions", () => {
+    state.viewAll = true;
+    state.manageRoles = true;
+    expect(renderPage(<IssuesPage />)).toContain("همه کارها");
   });
   it("keeps task actions in one compact table column", () => {
     state.admin = true;

@@ -81,6 +81,7 @@ def navigation_payload(request, workspace):
     document = navigation_document(workspace).definition
     can = lambda code: has_permission(request.user, workspace, code, request=request)
     is_admin = is_workspace_administrator(request.user, workspace)
+    can_all_work = is_admin or can("Role.Permission.Assign")
     categories, routes, seen = [], [], set()
     # Codes and paths are validated against the application route registry. Database
     # titles are plain text; an edited document cannot introduce executable/external URLs.
@@ -104,7 +105,7 @@ def navigation_payload(request, workspace):
             if not registered:
                 continue
             path = registered["path"]
-            if path == "/issues" and not (is_admin and can("Issue.View") and can("Issue.ViewAll")):
+            if path == "/issues" and not (can_all_work and can("Issue.View") and can("Issue.ViewAll")):
                 continue
             item = {
                 "code": registered["code"],
@@ -160,7 +161,7 @@ def navigation_payload(request, workspace):
         if not designer and not permission(root, request.user, "view", request):
             continue
         path = entity_paths.get(root.adapter, f"/entities/{entity.code}")
-        if root.adapter == "ticket" and (not is_admin or not can("Issue.ViewAll")):
+        if root.adapter == "ticket" and (not can_all_work or not can("Issue.ViewAll")):
             path = "/my-work"
         requested = entity.view_settings.get("navigation_category") or assignments.get(
             entity.code, assignments.get(root.code)
