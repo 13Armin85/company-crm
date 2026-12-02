@@ -1,5 +1,6 @@
 import { draftFormSchema, formWithColumns } from "./form-layout";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { CSSProperties, ReactNode } from "react";
 import {
   DndContext,
@@ -16,13 +17,14 @@ import {
   ArrowUp,
   ChevronDown,
   GripVertical,
-  LockKeyhole,
   Plus,
   RotateCcw,
   Save,
   Send,
   Settings2,
   Trash2,
+  X,
+  PanelsTopLeft,
 } from "lucide-react";
 import { CompactMultiSelector, SchemaDrivenForm, SearchableSelect, normalizePersianSearch } from "@plane/ui";
 import type { EntityFormSchema, FieldBinding, FormLayoutSchema, FormValues } from "@plane/ui";
@@ -38,6 +40,7 @@ import { DefaultValueEditor, automaticDefaultMode, dynamicDefaultsFor } from "./
 import { ConditionEditor, conditionProblems } from "./rule-editors";
 import { useSchemaTransport } from "./record-form";
 import { entityDisplaySchema } from "./presentation";
+import { DesignerFieldCard } from "./designer-field-card";
 
 export function moveBinding(
   layout: FormLayoutSchema,
@@ -204,6 +207,11 @@ export function FormDesigner({
     .find((s) => s.id === selected?.section)
     ?.bindings.find((b) => b.field === selected?.field);
   const selectedField = fields.find((f) => f.code === selected?.field);
+  const closeInspector = () => {
+    setSelected(undefined);
+    if (selected && typeof document !== "undefined")
+      document.getElementById(`designer-field-${selected.section}-${selected.field}`)?.focus({ preventScroll: true });
+  };
   // Conditions may only compare inputs that are on this form, never the input they belong to.
   const formFieldCodes = new Set(
     [...(inherited?.sections || []), ...draft.sections].flatMap((s) => s.bindings.map((b) => b.field))
@@ -347,10 +355,12 @@ export function FormDesigner({
       </div>
     );
   return (
-    <div className="engine-designer engine-form-studio">
+    <div className="engine-designer engine-form-studio engine-form-builder">
       <div className="engine-designer-toolbar">
         <div className="engine-designer-heading">
-          <span className="engine-eyebrow">استودیوی طراحی فرم</span>
+          <span className="engine-eyebrow">
+            <PanelsTopLeft size={16} aria-hidden="true" /> طراحی فرم
+          </span>
           <div className="engine-designer-title-row">
             <strong>فرم {entity.title}</strong>
             <span
@@ -368,25 +378,6 @@ export function FormDesigner({
           </small>
         </div>
         <div className="engine-actions">
-          {canPublish && (
-            <div className="engine-studio-column-picker" role="group" aria-label="تعداد ستون‌های فرم">
-              {([1, 2, 3] as const).map((count) => (
-                <button
-                  key={count}
-                  type="button"
-                  aria-pressed={columnCount === count}
-                  onClick={() => setDraft(formWithColumns(draft, count))}
-                >
-                  <span className="engine-studio-column-icon" aria-hidden="true">
-                    {Array.from({ length: count }, (_, index) => (
-                      <i key={index} />
-                    ))}
-                  </span>
-                  <span>{count.toLocaleString("fa-IR")} ستونه</span>
-                </button>
-              ))}
-            </div>
-          )}
           {canPublish && (
             <Button disabled={mutation.isPending || (!dirty && !unpublished)} onClick={() => void publish()}>
               <Send size={16} aria-hidden="true" />
@@ -608,6 +599,28 @@ export function FormDesigner({
                     افزودن بخش
                   </Button>
                 </div>
+                <div className="designer-canvas-toolbar">
+                  <span>?????? ????????</span>
+                  {canPublish && (
+                    <div className="engine-studio-column-picker" role="group" aria-label="تعداد ستون‌های فرم">
+                      {([1, 2, 3] as const).map((count) => (
+                        <button
+                          key={count}
+                          type="button"
+                          aria-pressed={columnCount === count}
+                          onClick={() => setDraft(formWithColumns(draft, count))}
+                        >
+                          <span className="engine-studio-column-icon" aria-hidden="true">
+                            {Array.from({ length: count }, (_, index) => (
+                              <i key={index} />
+                            ))}
+                          </span>
+                          <span>{count.toLocaleString("fa-IR")} ستونه</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <details className="engine-advanced-setting">
                   <summary>بخش‌ها و تب‌های پیشرفته</summary>
                   <div className="engine-tab-creator">
@@ -793,21 +806,36 @@ export function FormDesigner({
                           >
                             <button
                               type="button"
+                              id={`designer-field-${section.id}-${binding.field}`}
                               className={`engine-binding${selected?.section === section.id && selected.field === binding.field ? " selected" : ""}`}
                               aria-pressed={selected?.section === section.id && selected.field === binding.field}
+                              aria-expanded={selected?.section === section.id && selected.field === binding.field}
+                              aria-controls={
+                                selected?.field === binding.field ? `designer-inspector-${entity.code}` : undefined
+                              }
                               title={
                                 binding.title || fields.find((f) => f.code === binding.field)?.title || binding.field
                               }
-                              onClick={() => setSelected({ section: section.id, field: binding.field })}
+                              onClick={() => {
+                                setSelected({ section: section.id, field: binding.field });
+                                requestAnimationFrame(() =>
+                                  document
+                                    .getElementById(`designer-inspector-${entity.code}`)
+                                    ?.focus({ preventScroll: true })
+                                );
+                              }}
                             >
-                              <span className="engine-binding-label">
-                                {binding.title || fields.find((f) => f.code === binding.field)?.title || binding.field}
-                              </span>
-                              {form.data?.locked_fields?.includes(binding.field) && (
-                                <span className="engine-binding-lock" aria-label="فیلد هسته‌ای قفل است">
-                                  <LockKeyhole size={14} aria-hidden="true" />
-                                </span>
-                              )}
+                              <DesignerFieldCard
+                                title={
+                                  binding.title || fields.find((f) => f.code === binding.field)?.title || binding.field
+                                }
+                                kind={fields.find((f) => f.code === binding.field)?.kind}
+                                required={
+                                  binding.required ??
+                                  Boolean(fields.find((f) => f.code === binding.field)?.config.required)
+                                }
+                                locked={form.data?.locked_fields?.includes(binding.field)}
+                              />
                             </button>
                             <button
                               type="button"
@@ -856,182 +884,213 @@ export function FormDesigner({
                   </DragItem>
                 ))}
               </main>
-              <aside className="engine-binding-settings">
-                <div className="engine-side-panel-heading">
-                  <span className="engine-step-badge">۳</span>
-                  <div>
-                    <h3>تنظیمات ورودی</h3>
-                    <p>رفتار ورودی انتخاب‌شده را فقط در همین فرم تغییر دهید.</p>
-                  </div>
-                </div>
-                {selectedBinding && selectedField ? (
-                  <>
-                    <div className="engine-selected-field">
-                      <span>ورودی انتخاب‌شده</span>
-                      <strong>{selectedField.title}</strong>
-                      <small dir="ltr">{selectedField.code}</small>
-                    </div>
-                    {draft.sections.length > 1 && (
-                      <SearchableSelect
-                        showLabel
-                        label="انتقال ورودی به بخش"
-                        value={selected!.section}
-                        options={draft.sections.map((section) => ({
-                          id: section.id,
-                          title: section.title || "بخش بدون عنوان",
-                        }))}
-                        onChange={(sectionId) => {
-                          setDraft(moveBinding(draft, selected!.section, selected!.field, sectionId));
-                          setSelected({ section: sectionId, field: selected!.field });
-                        }}
-                      />
-                    )}
-                    <label>
-                      عنوان در این فرم (اختیاری)
-                      <input
-                        placeholder={selectedField.title}
-                        value={selectedBinding.title || ""}
-                        onChange={(e) => updateBinding({ title: e.target.value })}
-                      />
-                    </label>
-                    {[
-                      ["required", "پر کردن آن اجباری است"],
-                      ["hidden", "در این فرم نمایش داده نشود؛ دادهٔ آن در جدول بماند"],
-                      ["readonly", "فقط نمایشی (قابل تغییر نیست)"],
-                    ].map(([key, title]) => (
-                      <label className="engine-checkbox" key={key}>
-                        <input
-                          type="checkbox"
-                          disabled={Boolean(
-                            form.data?.locked_fields?.includes(selectedBinding.field) &&
-                            ["hidden", "required"].includes(key)
-                          )}
-                          checked={Boolean(
-                            selectedBinding[key as keyof FieldBinding] ??
-                            selectedField.config[key as keyof typeof selectedField.config]
-                          )}
-                          onChange={(e) => updateBinding({ [key]: e.target.checked })}
-                        />
-                        {title}
-                      </label>
-                    ))}
-                    <details className="engine-advanced-setting engine-binding-advanced">
-                      <summary>تنظیمات پیشرفتهٔ این ورودی</summary>
-                      <div className="engine-advanced-content">
-                        <section className="engine-advanced-group" aria-label="مقدار اولیه">
-                          <h4>مقدار اولیه</h4>
-                          <DefaultValueEditor
-                            field={selectedField}
-                            value={
-                              selectedBinding.default &&
-                              typeof selectedBinding.default === "object" &&
-                              "dynamic" in selectedBinding.default
-                                ? null
-                                : selectedBinding.default
-                            }
-                            onChange={(value) => updateBinding({ default: value })}
-                          />
-                          <button
-                            type="button"
-                            className="button button-ghost"
-                            onClick={() => updateBinding({ default: undefined })}
-                          >
-                            استفاده از پیش‌فرض اصلی ورودی
-                          </button>
-                          <SearchableSelect
-                            showLabel
-                            label="پر شدن خودکار هنگام ثبت رکورد جدید"
-                            value={automaticDefaultMode(selectedBinding, selectedField.config)}
-                            options={[
-                              { id: "", title: "بدون مقدار اولیهٔ خودکار" },
-                              { id: "current_user", title: "کاربر جاری" },
-                              { id: "today", title: "امروز" },
-                              { id: "now", title: "زمان جاری" },
-                              { id: "profile_name", title: "نام از پروفایل" },
-                              { id: "profile_unit", title: "واحد سازمانی از پروفایل" },
-                              { id: "profile_role", title: "سمت از پروفایل" },
-                            ].filter(
-                              (option) => !option.id || dynamicDefaultsFor(selectedField.kind).includes(option.id)
+              {viewMode === "layout" &&
+                selectedBinding &&
+                selectedField &&
+                typeof document !== "undefined" &&
+                createPortal(
+                  <div className="engine-form-studio engine-form-builder designer-inspector-layer">
+                    <aside
+                      className="engine-binding-settings"
+                      id={`designer-inspector-${entity.code}`}
+                      tabIndex={-1}
+                      aria-label="تنظیمات ورودی انتخاب‌شده"
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape" && !event.defaultPrevented) {
+                          event.stopPropagation();
+                          closeInspector();
+                        }
+                      }}
+                    >
+                      <div className="engine-side-panel-heading">
+                        <span className="engine-step-badge">۳</span>
+                        <div>
+                          <h3>تنظیمات ورودی</h3>
+                          <p>رفتار ورودی انتخاب‌شده را فقط در همین فرم تغییر دهید.</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="designer-inspector-close"
+                          aria-label="بستن تنظیمات ورودی"
+                          onClick={closeInspector}
+                        >
+                          <X size={18} />
+                        </button>
+                      </div>
+                      <fieldset className="designer-inspector-controls" disabled={!canPublish}>
+                        {selectedBinding && selectedField ? (
+                          <>
+                            <div className="engine-selected-field">
+                              <span>ورودی انتخاب‌شده</span>
+                              <strong>{selectedField.title}</strong>
+                              <small dir="ltr">{selectedField.code}</small>
+                            </div>
+                            {draft.sections.length > 1 && (
+                              <SearchableSelect
+                                showLabel
+                                label="انتقال ورودی به بخش"
+                                value={selected!.section}
+                                options={draft.sections.map((section) => ({
+                                  id: section.id,
+                                  title: section.title || "بخش بدون عنوان",
+                                }))}
+                                onChange={(sectionId) => {
+                                  setDraft(moveBinding(draft, selected!.section, selected!.field, sectionId));
+                                  setSelected({ section: sectionId, field: selected!.field });
+                                }}
+                              />
                             )}
-                            onChange={(v) =>
-                              updateBinding({
-                                default: v
-                                  ? {
-                                      dynamic: v as
-                                        | "today"
-                                        | "now"
-                                        | "current_user"
-                                        | "profile_name"
-                                        | "profile_unit"
-                                        | "profile_role",
-                                    }
-                                  : null,
-                              })
-                            }
-                          />
-                          <p className="engine-advanced-note">
-                            پر شدن خودکار فقط هنگام ثبت رکورد جدید انجام می‌شود؛ رکوردهای قبلی و ویرایش‌های بعدی تغییر
-                            نمی‌کنند. «بدون مقدار اولیهٔ خودکار» پیش‌فرض همین فرم را پاک می‌کند. دکمهٔ بالا، پیش‌فرض اصلی ورودی
-                            را دوباره اعمال می‌کند.
-                          </p>
-                        </section>
-                        <section className="engine-advanced-group" aria-label="دسترسی به ورودی">
-                          <h4>دسترسی به ورودی</h4>
-                          {(["view_roles", "edit_roles"] as const).map((key) => (
-                            <fieldset key={key}>
-                              <legend>
-                                {key === "view_roles"
-                                  ? "چه کسانی این ورودی را ببینند؟"
-                                  : "چه کسانی بتوانند آن را تغییر دهند؟"}
-                              </legend>
-                              <label className="engine-checkbox">
+                            <label>
+                              عنوان در این فرم (اختیاری)
+                              <input
+                                placeholder={selectedField.title}
+                                value={selectedBinding.title || ""}
+                                onChange={(e) => updateBinding({ title: e.target.value })}
+                              />
+                            </label>
+                            {[
+                              ["required", "پر کردن آن اجباری است"],
+                              ["hidden", "در این فرم نمایش داده نشود؛ دادهٔ آن در جدول بماند"],
+                              ["readonly", "فقط نمایشی (قابل تغییر نیست)"],
+                            ].map(([key, title]) => (
+                              <label className="engine-checkbox" key={key}>
                                 <input
                                   type="checkbox"
-                                  checked={selectedBinding[key] == null}
-                                  onChange={(e) => updateBinding({ [key]: e.target.checked ? null : [] })}
+                                  disabled={Boolean(
+                                    form.data?.locked_fields?.includes(selectedBinding.field) &&
+                                    ["hidden", "required"].includes(key)
+                                  )}
+                                  checked={Boolean(
+                                    selectedBinding[key as keyof FieldBinding] ??
+                                    selectedField.config[key as keyof typeof selectedField.config]
+                                  )}
+                                  onChange={(e) => updateBinding({ [key]: e.target.checked })}
                                 />
-                                همه کسانی که به رکورد دسترسی دارند
+                                {title}
                               </label>
-                              {selectedBinding[key] != null && (
-                                <CompactMultiSelector
-                                  label={key === "view_roles" ? "نقش‌های مجاز مشاهده" : "نقش‌های مجاز ویرایش"}
-                                  options={roles.map((r) => ({ id: r.id, title: r.name }))}
-                                  selected={selectedBinding[key] || []}
-                                  onChange={(v) => updateBinding({ [key]: v })}
-                                />
-                              )}
-                            </fieldset>
-                          ))}
-                        </section>
-                        <section className="engine-advanced-group" aria-label="شرط‌های ورودی">
-                          <h4>شرط‌های ورودی</h4>
-                          <ConditionEditor
-                            label="فقط در شرایط خاص اجباری شود"
-                            description="بدون شرط، اجباری بودن فقط از تنظیم «اجباری» پیروی می‌کند."
-                            value={selectedBinding.required_if}
-                            fields={conditionFieldsFor(selectedBinding.field)}
-                            lookupValues={lookupValues}
-                            onChange={(required_if) => updateBinding({ required_if })}
-                          />
-                          <ConditionEditor
-                            label="فقط در شرایط خاص نمایش داده شود"
-                            description="بدون شرط، این ورودی همیشه در فرم دیده می‌شود."
-                            value={selectedBinding.visible_if}
-                            fields={conditionFieldsFor(selectedBinding.field)}
-                            lookupValues={lookupValues}
-                            onChange={(visible_if) => updateBinding({ visible_if })}
-                          />
-                        </section>
-                      </div>
-                    </details>
-                  </>
-                ) : (
-                  <div className="engine-empty-selection">
-                    <strong>ورودی‌ای انتخاب نشده</strong>
-                    <p>روی یکی از ورودی‌های چیدمان بزنید تا تنظیماتش اینجا نمایش داده شود.</p>
-                  </div>
+                            ))}
+                            <details className="engine-advanced-setting engine-binding-advanced">
+                              <summary>تنظیمات پیشرفتهٔ این ورودی</summary>
+                              <div className="engine-advanced-content">
+                                <section className="engine-advanced-group" aria-label="مقدار اولیه">
+                                  <h4>مقدار اولیه</h4>
+                                  <DefaultValueEditor
+                                    field={selectedField}
+                                    value={
+                                      selectedBinding.default &&
+                                      typeof selectedBinding.default === "object" &&
+                                      "dynamic" in selectedBinding.default
+                                        ? null
+                                        : selectedBinding.default
+                                    }
+                                    onChange={(value) => updateBinding({ default: value })}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="button button-ghost"
+                                    onClick={() => updateBinding({ default: undefined })}
+                                  >
+                                    استفاده از پیش‌فرض اصلی ورودی
+                                  </button>
+                                  <SearchableSelect
+                                    showLabel
+                                    label="پر شدن خودکار هنگام ثبت رکورد جدید"
+                                    value={automaticDefaultMode(selectedBinding, selectedField.config)}
+                                    options={[
+                                      { id: "", title: "بدون مقدار اولیهٔ خودکار" },
+                                      { id: "current_user", title: "کاربر جاری" },
+                                      { id: "today", title: "امروز" },
+                                      { id: "now", title: "زمان جاری" },
+                                      { id: "profile_name", title: "نام از پروفایل" },
+                                      { id: "profile_unit", title: "واحد سازمانی از پروفایل" },
+                                      { id: "profile_role", title: "سمت از پروفایل" },
+                                    ].filter(
+                                      (option) =>
+                                        !option.id || dynamicDefaultsFor(selectedField.kind).includes(option.id)
+                                    )}
+                                    onChange={(v) =>
+                                      updateBinding({
+                                        default: v
+                                          ? {
+                                              dynamic: v as
+                                                | "today"
+                                                | "now"
+                                                | "current_user"
+                                                | "profile_name"
+                                                | "profile_unit"
+                                                | "profile_role",
+                                            }
+                                          : null,
+                                      })
+                                    }
+                                  />
+                                  <p className="engine-advanced-note">
+                                    پر شدن خودکار فقط هنگام ثبت رکورد جدید انجام می‌شود؛ رکوردهای قبلی و ویرایش‌های بعدی
+                                    تغییر نمی‌کنند. «بدون مقدار اولیهٔ خودکار» پیش‌فرض همین فرم را پاک می‌کند. دکمهٔ بالا،
+                                    پیش‌فرض اصلی ورودی را دوباره اعمال می‌کند.
+                                  </p>
+                                </section>
+                                <section className="engine-advanced-group" aria-label="دسترسی به ورودی">
+                                  <h4>دسترسی به ورودی</h4>
+                                  {(["view_roles", "edit_roles"] as const).map((key) => (
+                                    <fieldset key={key}>
+                                      <legend>
+                                        {key === "view_roles"
+                                          ? "چه کسانی این ورودی را ببینند؟"
+                                          : "چه کسانی بتوانند آن را تغییر دهند؟"}
+                                      </legend>
+                                      <label className="engine-checkbox">
+                                        <input
+                                          type="checkbox"
+                                          checked={selectedBinding[key] == null}
+                                          onChange={(e) => updateBinding({ [key]: e.target.checked ? null : [] })}
+                                        />
+                                        همه کسانی که به رکورد دسترسی دارند
+                                      </label>
+                                      {selectedBinding[key] != null && (
+                                        <CompactMultiSelector
+                                          label={key === "view_roles" ? "نقش‌های مجاز مشاهده" : "نقش‌های مجاز ویرایش"}
+                                          options={roles.map((r) => ({ id: r.id, title: r.name }))}
+                                          selected={selectedBinding[key] || []}
+                                          onChange={(v) => updateBinding({ [key]: v })}
+                                        />
+                                      )}
+                                    </fieldset>
+                                  ))}
+                                </section>
+                                <section className="engine-advanced-group" aria-label="شرط‌های ورودی">
+                                  <h4>شرط‌های ورودی</h4>
+                                  <ConditionEditor
+                                    label="فقط در شرایط خاص اجباری شود"
+                                    description="بدون شرط، اجباری بودن فقط از تنظیم «اجباری» پیروی می‌کند."
+                                    value={selectedBinding.required_if}
+                                    fields={conditionFieldsFor(selectedBinding.field)}
+                                    lookupValues={lookupValues}
+                                    onChange={(required_if) => updateBinding({ required_if })}
+                                  />
+                                  <ConditionEditor
+                                    label="فقط در شرایط خاص نمایش داده شود"
+                                    description="بدون شرط، این ورودی همیشه در فرم دیده می‌شود."
+                                    value={selectedBinding.visible_if}
+                                    fields={conditionFieldsFor(selectedBinding.field)}
+                                    lookupValues={lookupValues}
+                                    onChange={(visible_if) => updateBinding({ visible_if })}
+                                  />
+                                </section>
+                              </div>
+                            </details>
+                          </>
+                        ) : (
+                          <div className="engine-empty-selection">
+                            <strong>ورودی‌ای انتخاب نشده</strong>
+                            <p>روی یکی از ورودی‌های چیدمان بزنید تا تنظیماتش اینجا نمایش داده شود.</p>
+                          </div>
+                        )}
+                      </fieldset>
+                    </aside>
+                  </div>,
+                  document.body
                 )}
-              </aside>
             </div>
           </DndContext>
         </fieldset>

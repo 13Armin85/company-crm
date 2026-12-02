@@ -16,6 +16,7 @@
 @import "./advanced-filter.css";
 @import "./column-editor.css";
 @import "./control-text.css";
+@import "./form-builder.css";
 .crm-auto-scroll {
   display: block;
   width: 100%;
