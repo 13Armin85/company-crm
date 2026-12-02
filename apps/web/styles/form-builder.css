@@ -332,10 +332,12 @@
 .designer-inspector-layer {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 70;
   pointer-events: none;
 }
 .engine-form-studio.engine-form-builder.designer-inspector-layer .engine-binding-settings {
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
   position: absolute;
   inset-inline-end: 20px;
   top: 80px;
@@ -373,7 +375,7 @@
   color: var(--text-secondary);
   cursor: pointer;
 }
-.designer-inspector-controls {
+.designer-inspector-layer fieldset.designer-inspector-controls {
   display: grid;
   min-width: 0;
   border: 0;

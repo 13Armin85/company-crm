@@ -885,6 +885,8 @@ export function FormDesigner({
                 ))}
               </main>
               {viewMode === "layout" &&
+                !editingField &&
+                !creatingField &&
                 selectedBinding &&
                 selectedField &&
                 typeof document !== "undefined" &&
