@@ -385,6 +385,7 @@ def test_invalid_ids_are_client_errors(surface):
 
 def test_export_import_includes_native_form_and_column_settings(surface):
     from plane.app.services.entity_config import export_config, import_config
+    from plane.app.services.surface_config import configuration
 
     workspace, actor, _ = surface
     extra = field(surface)
@@ -396,10 +397,13 @@ def test_export_import_includes_native_form_and_column_settings(surface):
     other = Workspace.objects.create(name="مقصد فرم‌ها", slug="surface-import", owner=actor)
     initialize_engine(other)
     config = export_config(workspace)
-    assert config["surfaces"][0]["definition"] == published["definition"]
+    # Operations are generated controls, while exported data columns retain their exact order.
+    stored_definition = {**published["definition"], "columns": [f"field:{extra.code}", "native:نام نقش"]}
+    assert config["surfaces"][0]["definition"] == stored_definition
     result = import_config(other, actor, config)
     assert result["surfaces"] == 1
-    assert SurfaceConfiguration.objects.get(workspace=other, code="roles").definition == published["definition"]
+    assert SurfaceConfiguration.objects.get(workspace=other, code="roles").definition == stored_definition
+    assert configuration(other, "roles")[1] == published["definition"]
 
 
 @pytest.mark.parametrize(
@@ -610,7 +614,8 @@ def test_table_tabs_keep_independent_columns_and_can_be_removed(surface):
         ],
     )
     assert len(saved["definition"]["table_tabs"]) == 2
-    assert saved["definition"]["table_tabs"][0]["columns"] == [f"field:{extra.code}"]
+    assert saved["definition"]["table_tabs"][0]["columns"] == [f"field:{extra.code}", "native:عملیات"]
+    assert saved["definition"]["table_tabs"][1]["columns"] == ["native:نام نقش", "native:عملیات"]
     assert publish(surface, table_tabs=[])["definition"]["table_tabs"] == []
 
 
