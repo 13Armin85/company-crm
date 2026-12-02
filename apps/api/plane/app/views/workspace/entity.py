@@ -568,6 +568,10 @@ class EngineSchemaEndpoint(EngineAPIView):
             for field in schema["fields"]:
                 is_project = entity.adapter == "ticket" and field.get("binding", {}).get("source") == "project_id"
                 initial_project = is_project and native is not None and native.project_id is None
+                if initial_project:
+                    # The renderer also checks this flag while editing; expose the same exception as validation.
+                    field["config"]["editable_after_create"] = True
+                    field["binding"]["editable_after_create"] = True
                 if field["config"].get("secret"):
                     field["config"]["required"] = False
                     field["config"]["readonly"] = True

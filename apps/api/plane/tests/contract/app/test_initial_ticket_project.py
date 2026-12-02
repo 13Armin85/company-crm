@@ -50,6 +50,9 @@ def test_initial_project_can_be_added_and_status_identity_and_recipient_survive(
     schema = client.get(base + "schema/", {"record": str(item.id)})
     assert schema.status_code == 200, schema.data
     assert not next(field for field in schema.data["fields"] if field["code"] == "project")["config"]["readonly"]
+    project_field = next(field for field in schema.data["fields"] if field["code"] == "project")
+    assert project_field["config"]["editable_after_create"] is True
+    assert project_field["binding"]["editable_after_create"] is True
     result = client.patch(base + f"records/{item.id}/", {"revision": record.revision, "values": {"project": str(project.id)}}, format="json")
     assert result.status_code == 200, result.data
     item.refresh_from_db()
