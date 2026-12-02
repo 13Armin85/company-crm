@@ -1,6 +1,6 @@
-import { formWithColumns } from "./form-layout";
+import { draftFormSchema, formWithColumns } from "./form-layout";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   DndContext,
   useDraggable,
@@ -209,11 +209,26 @@ export function FormDesigner({
           : s
       ),
     }));
-  const previewSchema = activeSchema.data ? formPreviewSchema(activeSchema.data, "create") : undefined;
+  const previewSchema = activeSchema.data
+    ? formPreviewSchema(draftFormSchema(activeSchema.data, draft, fields, inherited), "create")
+    : undefined;
+  const columnCount =
+    draft.columns ||
+    (draft.sections.every((section) => section.columns === draft.sections[0]?.columns)
+      ? draft.sections[0]?.columns
+      : undefined);
   const addSection = () =>
     setDraft((old) => ({
       ...old,
-      sections: [...old.sections, { id: `section-${browserId()}`, title: "بخش جدید", columns: 2, bindings: [] }],
+      sections: [
+        ...old.sections,
+        {
+          id: `section-${browserId()}`,
+          title: "بخش جدید",
+          columns: old.columns || old.sections[0]?.columns || 2,
+          bindings: [],
+        },
+      ],
     }));
   const addField = (code: string) => {
     if (!draft.sections.length) {
@@ -225,7 +240,7 @@ export function FormDesigner({
           : [{ field: code }];
       setDraft({
         ...draft,
-        sections: [{ id: sectionId, title: "اطلاعات", columns: 2, bindings }],
+        sections: [{ id: sectionId, title: "اطلاعات", columns: draft.columns || 2, bindings }],
       });
       setSelected({ section: sectionId, field: code });
       return;
@@ -322,12 +337,12 @@ export function FormDesigner({
       </div>
     );
   return (
-    <div className="engine-designer">
+    <div className="engine-designer engine-form-studio">
       <div className="engine-designer-toolbar">
         <div className="engine-designer-heading">
-          <span className="engine-eyebrow">فرم فعال</span>
+          <span className="engine-eyebrow">استودیوی طراحی فرم</span>
           <div className="engine-designer-title-row">
-            <strong>{entity.title}</strong>
+            <strong>فرم {entity.title}</strong>
             <span
               role="status"
               aria-live="polite"
@@ -344,11 +359,21 @@ export function FormDesigner({
         </div>
         <div className="engine-actions">
           {canPublish && (
-            <div className="engine-section-columns" role="group" aria-label="تعداد ستون‌های فرم">
+            <div className="engine-studio-column-picker" role="group" aria-label="تعداد ستون‌های فرم">
               {([1, 2, 3] as const).map((count) => (
-                <Button key={count} variant="secondary" onClick={() => setDraft(formWithColumns(draft, count))}>
-                  {count.toLocaleString("fa-IR")} ستونه
-                </Button>
+                <button
+                  key={count}
+                  type="button"
+                  aria-pressed={columnCount === count}
+                  onClick={() => setDraft(formWithColumns(draft, count))}
+                >
+                  <span className="engine-studio-column-icon" aria-hidden="true">
+                    {Array.from({ length: count }, (_, index) => (
+                      <i key={index} />
+                    ))}
+                  </span>
+                  <span>{count.toLocaleString("fa-IR")} ستونه</span>
+                </button>
               ))}
             </div>
           )}
@@ -388,6 +413,16 @@ export function FormDesigner({
             لغو تغییرات
           </Button>
         </div>
+      </div>
+      <div className="engine-studio-overview">
+        <span>
+          <b>{attached.size.toLocaleString("fa-IR")}</b> ورودی در فرم
+        </span>
+        <span>
+          <b>{draft.sections.length.toLocaleString("fa-IR")}</b> بخش
+        </span>
+        <span>{columnCount ? `${columnCount.toLocaleString("fa-IR")} ستون در هر ردیف` : "چیدمان اختصاصی بخش‌ها"}</span>
+        <a href={`#form-preview-${entity.code}`}>مشاهدهٔ پیش‌نمایش زنده ↓</a>
       </div>
       {(creatingField || editingField) && (
         <div
@@ -688,6 +723,7 @@ export function FormDesigner({
                                   onClick={() =>
                                     setDraft({
                                       ...draft,
+                                      columns: undefined,
                                       sections: draft.sections.map((s) =>
                                         s.id === section.id ? { ...s, columns: count } : s
                                       ),
@@ -735,63 +771,68 @@ export function FormDesigner({
                           </Button>
                         </div>
                       </details>
-                      {section.bindings.map((binding, index) => (
-                        <DragItem
-                          key={binding.field}
-                          id={`field:${section.id}:${binding.field}`}
-                          label={`جابه‌جایی ${fields.find((f) => f.code === binding.field)?.title || binding.field}`}
-                        >
-                          <button
-                            type="button"
-                            className={`engine-binding${selected?.section === section.id && selected.field === binding.field ? " selected" : ""}`}
-                            onClick={() => setSelected({ section: section.id, field: binding.field })}
+                      <div
+                        className="engine-studio-field-grid"
+                        style={{ "--studio-columns": section.columns } as CSSProperties}
+                      >
+                        {section.bindings.map((binding, index) => (
+                          <DragItem
+                            key={binding.field}
+                            id={`field:${section.id}:${binding.field}`}
+                            label={`جابه‌جایی ${fields.find((f) => f.code === binding.field)?.title || binding.field}`}
                           >
-                            <span className="engine-binding-label">
-                              {binding.title || fields.find((f) => f.code === binding.field)?.title || binding.field}
-                            </span>
-                            {form.data?.locked_fields?.includes(binding.field) && (
-                              <span className="engine-binding-lock" aria-label="فیلد هسته‌ای قفل است">
-                                <LockKeyhole size={14} aria-hidden="true" />
+                            <button
+                              type="button"
+                              className={`engine-binding${selected?.section === section.id && selected.field === binding.field ? " selected" : ""}`}
+                              onClick={() => setSelected({ section: section.id, field: binding.field })}
+                            >
+                              <span className="engine-binding-label">
+                                {binding.title || fields.find((f) => f.code === binding.field)?.title || binding.field}
                               </span>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`انتقال ${binding.title || fields.find((f) => f.code === binding.field)?.title || binding.field} به بالا`}
-                            disabled={index === 0}
-                            onClick={() => setDraft(moveBindingStep(draft, section.id, binding.field, -1))}
-                          >
-                            <ArrowUp size={15} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`انتقال ${binding.title || fields.find((f) => f.code === binding.field)?.title || binding.field} به پایین`}
-                            disabled={index === section.bindings.length - 1}
-                            onClick={() => setDraft(moveBindingStep(draft, section.id, binding.field, 1))}
-                          >
-                            <ArrowDown size={15} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="حذف از فرم"
-                            title="حذف از فرم"
-                            disabled={form.data?.locked_fields?.includes(binding.field)}
-                            onClick={() =>
-                              setDraft({
-                                ...draft,
-                                // eslint-disable-next-line oxc/no-map-spread -- React state must be copied, not mutated.
-                                sections: draft.sections.map((s) =>
-                                  s.id === section.id
-                                    ? { ...s, bindings: s.bindings.filter((b) => b.field !== binding.field) }
-                                    : s
-                                ),
-                              })
-                            }
-                          >
-                            <Trash2 size={15} aria-hidden="true" />
-                          </button>
-                        </DragItem>
-                      ))}
+                              {form.data?.locked_fields?.includes(binding.field) && (
+                                <span className="engine-binding-lock" aria-label="فیلد هسته‌ای قفل است">
+                                  <LockKeyhole size={14} aria-hidden="true" />
+                                </span>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`انتقال ${binding.title || fields.find((f) => f.code === binding.field)?.title || binding.field} به بالا`}
+                              disabled={index === 0}
+                              onClick={() => setDraft(moveBindingStep(draft, section.id, binding.field, -1))}
+                            >
+                              <ArrowUp size={15} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`انتقال ${binding.title || fields.find((f) => f.code === binding.field)?.title || binding.field} به پایین`}
+                              disabled={index === section.bindings.length - 1}
+                              onClick={() => setDraft(moveBindingStep(draft, section.id, binding.field, 1))}
+                            >
+                              <ArrowDown size={15} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="حذف از فرم"
+                              title="حذف از فرم"
+                              disabled={form.data?.locked_fields?.includes(binding.field)}
+                              onClick={() =>
+                                setDraft({
+                                  ...draft,
+                                  // eslint-disable-next-line oxc/no-map-spread -- React state must be copied, not mutated.
+                                  sections: draft.sections.map((s) =>
+                                    s.id === section.id
+                                      ? { ...s, bindings: s.bindings.filter((b) => b.field !== binding.field) }
+                                      : s
+                                  ),
+                                })
+                              }
+                            >
+                              <Trash2 size={15} aria-hidden="true" />
+                            </button>
+                          </DragItem>
+                        ))}
+                      </div>
                       {!section.bindings.length && (
                         <p className="engine-drop-hint">
                           از «ورودی‌های آماده» یک ورودی اضافه کنید یا آن را به اینجا بکشید.
@@ -981,8 +1022,18 @@ export function FormDesigner({
           </DndContext>
         </fieldset>
       </div>
-      <section className="engine-live-preview" hidden={viewMode !== "preview"}>
-        <h3>پیش‌نمایش فرم</h3>
+      <section
+        id={`form-preview-${entity.code}`}
+        className="engine-live-preview"
+        hidden={viewMode !== "preview" && viewMode !== "layout"}
+      >
+        <header className="engine-studio-preview-heading">
+          <div>
+            <span className="engine-eyebrow">همان چیدمان فرم اصلی</span>
+            <h3>پیش‌نمایش زندهٔ فرم</h3>
+          </div>
+          <p>تغییر ستون‌ها و ورودی‌ها همین‌جا نمایش داده می‌شود. برای نمایش به کاربران، «اعمال روی فرم» را بزنید.</p>
+        </header>
         {activeSchema.isLoading ? <p role="status">در حال دریافت فرم…</p> : null}
         {activeSchema.error ? <p role="alert">دریافت فرم انجام نشد.</p> : null}
         {previewSchema && (

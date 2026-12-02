@@ -14,7 +14,7 @@ import { ErrorNotice } from "../error-notice";
 import type { CSSProperties } from "react";
 import { PersianDatePicker, PersianDateTimePicker } from "../form-fields/persian-date-picker";
 import { PersianTimePicker } from "../form-fields/persian-time-picker";
-import { fieldRequired, fieldVisible, formDisplayValues } from "./rules";
+import { changeFormValue, fieldRequired, fieldVisible, formDisplayValues } from "./rules";
 import type { FieldValue, SchemaField, SchemaFormProps, SchemaOption } from "./types";
 
 /** Server-backed option list shared by the single and multi option inputs. */
@@ -683,11 +683,7 @@ export function SchemaDrivenForm(props: SchemaFormProps) {
   const displayed = useMemo(() => formDisplayValues(schema, values), [schema, values]);
   const fields = useMemo(() => new Map(schema.fields.map((f) => [f.code, f])), [schema]);
   const update = (field: SchemaField, value: FieldValue) => {
-    const next = { ...values, [field.code]: value };
-    for (const child of schema.fields)
-      if (child.config.depends_on === field.code)
-        next[child.code] = child.kind === "multi_select" || child.config.multiple ? [] : null;
-    onChange(next);
+    onChange(changeFormValue(schema, values, field.code, value));
   };
   const firstError = Object.entries(props.errors || {}).find(([, message]) => message);
   return (

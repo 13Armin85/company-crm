@@ -125,6 +125,7 @@ export interface FormSection {
   bindings: FieldBinding[];
 }
 export interface FormLayoutSchema {
+  columns?: 1 | 2 | 3;
   tabs: { id: string; title: string }[];
   sections: FormSection[];
 }

@@ -778,7 +778,8 @@ def validate_values(
             raise PermissionDenied({code: "اجازه ویرایش این فیلد را ندارید."})
         if not field["is_active"] and value != old.get(code):
             raise ValidationError({code: "فیلد غیرفعال قابل تغییر نیست."})
-        if not creating and config.get("editable_after_create") is False:
+        initial_project = entity.adapter == "ticket" and field["binding"].get("source") == "project_id" and empty(old.get(code))
+        if not creating and config.get("editable_after_create") is False and not initial_project:
             raise ValidationError({code: "این فیلد پس از ثبت اولیه قابل تغییر نیست."})
         try:
             normalized_field = field
@@ -787,7 +788,10 @@ def validate_values(
             values[code] = normalize(normalized_field, value)
         except ValidationError as exc:
             raise ValidationError({code: exc.detail})
-    if creating and entity.adapter == "ticket":
+    if entity.adapter == "ticket" and (creating or any(
+        field["binding"].get("source") == "project_id" and empty(old.get(code)) and not empty(values.get(code))
+        for code, field in fields.items()
+    )):
         project_code = next(
             (
                 key
@@ -807,6 +811,15 @@ def validate_values(
         )
         if project:
             for code, field in fields.items():
+                if not creating and empty(old.get(project_code)) and field["binding"].get("source") == "work_status" and (
+                    empty(values.get(code)) or values.get(code) == old.get(code)
+                ):
+                    from plane.utils.work_statuses import WORK_STATUSES
+
+                    title = next((title for status, title, _ in WORK_STATUSES if status == old.get(code)), None)
+                    matching = State.objects.filter(project=project, name=title).first() if title else None
+                    if matching:
+                        values[code] = str(matching.id)
                 if field["binding"].get("source") in {
                     "state_id",
                     "work_status",
@@ -1073,9 +1086,12 @@ def save_native(
             if project_id
             else None
         )
-        if native and str(native.project_id) != str(project_id):
+        if native and native.project_id is not None and str(native.project_id) != str(project_id):
             raise ValidationError("انتقال تیکت به پروژه دیگر از این فرم مجاز نیست.")
-        assignees = data.get("assignee_ids") or []
+        attaching_project = native is not None and native.project_id is None and project is not None
+        assignees = data.get("assignee_ids")
+        if assignees is None:
+            assignees = list(native.issue_assignee.values_list("assignee_id", flat=True)) if native else []
         if (
             project
             and len(assignees)
@@ -1084,6 +1100,19 @@ def save_native(
             ).count()
         ):
             raise ValidationError("مسئولان باید عضو فعال پروژه انتخاب‌شده باشند.")
+        if attaching_project:
+            from django.db import connection
+            from django.db.models import Max
+            from plane.db.models import IssueSequence
+            from plane.utils.uuid import convert_uuid_to_integer
+
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(%s)", [convert_uuid_to_integer(project.id)])
+            last_sequence = IssueSequence.objects.filter(project=project).aggregate(last=Max("sequence"))["last"] or 0
+            previous_completed_at = native.completed_at
+            previous_status = native.status
+            native.project = project
+            native.sequence_id = last_sequence + 1
         serializer = IssueCreateSerializer(
             native,
             data=data,
@@ -1106,6 +1135,21 @@ def save_native(
             )
         serializer.is_valid(raise_exception=True)
         native = serializer.save()
+        if attaching_project:
+            from plane.utils.work_statuses import WORK_STATUSES
+
+            previous_title = next((title for code, title, _ in WORK_STATUSES if code == previous_status), None)
+            if previous_completed_at and native.state_id and native.state.name == previous_title:
+                Issue.objects.filter(pk=native.pk).update(completed_at=previous_completed_at)
+                native.completed_at = previous_completed_at
+            # Keep the ticket identity and its related records when establishing its first project.
+            IssueSequence._base_manager.filter(issue=native).update(project=project, sequence=native.sequence_id)
+            for relation in Issue._meta.related_objects:
+                model = relation.related_model
+                if relation.field.name != "issue" or model is IssueSequence:
+                    continue
+                if any(field.name == "project" and field.is_relation for field in model._meta.fields):
+                    model._base_manager.filter(issue_id=native.id, workspace_id=entity.workspace_id, project_id__isnull=True).update(project_id=project.id)
         if routing_rule:
             from .ticket_routing import TicketRoutingService, AUTO
 

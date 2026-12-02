@@ -566,12 +566,15 @@ class EngineSchemaEndpoint(EngineAPIView):
 
             actions = record_edit_actions(entity, request.user, native, request, row.id if row else None)
             for field in schema["fields"]:
+                is_project = entity.adapter == "ticket" and field.get("binding", {}).get("source") == "project_id"
+                initial_project = is_project and native is not None and native.project_id is None
                 if field["config"].get("secret"):
                     field["config"]["required"] = False
                     field["config"]["readonly"] = True
                 field["config"]["readonly"] = bool(
                     field["config"].get("readonly")
-                    or field["config"].get("editable_after_create") is False
+                    or (field["config"].get("editable_after_create") is False and not initial_project)
+                    or (is_project and native is not None and native.project_id is not None)
                     or not actions[field_edit_action(entity, field)]
                 )
         # Return evaluated defaults without adding current-user values to the definition itself.

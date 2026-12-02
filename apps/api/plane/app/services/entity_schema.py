@@ -204,6 +204,8 @@ def validate_layout(entity, layout):
         or len(layout["sections"]) > 60
     ):
         raise ValidationError("چیدمان باید شامل حداکثر شصت بخش باشد.")
+    if "columns" in layout and (type(layout["columns"]) is not int or layout["columns"] not in {1, 2, 3}):
+        raise ValidationError("تعداد ستون‌های فرم باید ۱، ۲ یا ۳ باشد.")
     all_fields = {
         f.code: f
         for f in FieldDefinition.objects.filter(
@@ -397,6 +399,9 @@ def effective_layout(entity, subtype=None, draft=False):
         )
 
     result = get_layout(entity)
+    if result.get("columns") in {1, 2, 3}:
+        for section in result.get("sections", []):
+            section["columns"] = result["columns"]
     if subtype:
         extra = get_layout(subtype)
         result["sections"] = result.get("sections", []) + extra.get("sections", [])
@@ -404,6 +409,10 @@ def effective_layout(entity, subtype=None, draft=False):
         result["tabs"] = result.get("tabs", []) + [
             t for t in extra.get("tabs", []) if t["id"] not in existing
         ]
+        if extra.get("columns") in {1, 2, 3}:
+            result["columns"] = extra["columns"]
+            for section in result["sections"]:
+                section["columns"] = extra["columns"]
     return result
 
 

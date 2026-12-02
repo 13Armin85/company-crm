@@ -3,7 +3,22 @@ import type { Condition, EntityFormSchema, FieldValue, Formula, FormValues, Sche
 
 export const emptyFieldValue = (value: unknown) =>
   value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
+
+export function changeFormValue(
+  schema: EntityFormSchema,
+  values: FormValues,
+  code: string,
+  value: FieldValue
+): FormValues {
+  const next = { ...values, [code]: value };
+  for (const child of schema.fields) {
+    if (child.config.depends_on === code && !child.config.readonly)
+      next[child.code] = child.kind === "multi_select" || child.config.multiple ? [] : null;
+  }
+  return next;
+}
 function decimalComparison(left: unknown, right: unknown): number | undefined {
+  // eslint-disable-next-line unicorn/consistent-function-scoping -- Keep the decimal comparison parser private to this operation.
   const parse = (value: unknown) => {
     const match = String(value).match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);
     if (!match || !(match[2] || match[3])) return undefined;
