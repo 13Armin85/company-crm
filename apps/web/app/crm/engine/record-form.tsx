@@ -1,4 +1,5 @@
 import { visibleFormLayout } from "./form-layout";
+import { reconcileReadonlyFields } from "./record-sync";
 import { ErrorNotice, ErrorState } from "../error-state";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
@@ -183,15 +184,27 @@ export function EngineRecordForm({
   const dirty = readyKey === key && JSON.stringify(values) !== JSON.stringify(baseline.values);
   useEffect(() => {
     if (!schema || (id && !record)) return;
-    const changedOutside = readyKey === key && record && record.revision !== baseline.revision && !dirty;
-    if (readyKey === key && !changedOutside) return;
     const loaded = { ...schema.defaults, ...(record?.values || initialValues) };
+    const changedOutside =
+      readyKey === key &&
+      record &&
+      !dirty &&
+      (record.revision !== baseline.revision || JSON.stringify(loaded) !== JSON.stringify(baseline.values));
+    if (readyKey === key && !changedOutside) {
+      if (record && dirty) {
+        const synchronized = reconcileReadonlyFields(schema, values, baseline.values, loaded);
+        if (synchronized.values !== values) setValues(synchronized.values);
+        if (synchronized.baseline !== baseline.values)
+          setBaseline((old) => ({ ...old, values: synchronized.baseline }));
+      }
+      return;
+    }
     setValues(loaded);
     setBaseline({ values: loaded, revision: record?.revision });
     setLinks(record?.relation_data || {});
     setReadyKey(key);
     setErrors({});
-  }, [schema, record, id, initialValues, key, readyKey, baseline.revision, dirty]);
+  }, [schema, record, id, initialValues, key, readyKey, baseline.revision, baseline.values, values, dirty]);
   useEffect(() => {
     onDirtyChange?.(dirty && !readOnly);
     setDirty(`entity:${key}`, dirty && !readOnly);
