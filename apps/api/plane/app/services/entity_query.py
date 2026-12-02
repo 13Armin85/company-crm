@@ -1196,11 +1196,11 @@ class EntityQuery:
             "group_key": group_key(row[self.group_alias]) if self.group_alias else None,
         }
 
-    def execute(self, page=1, page_size=50):
+    def execute(self, page=1, page_size=50, *, ordering=None):
         projection = self.projection()
         totals, groups = self.statistics()
         count = self.rows.count()
-        ordered = self.ordered()
+        ordered = self.rows.order_by(*ordering) if ordering is not None else self.ordered()
         rows = ordered.values(
             "id",
             "source_id",

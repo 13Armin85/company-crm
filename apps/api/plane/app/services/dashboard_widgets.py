@@ -4,8 +4,8 @@ from datetime import date, timedelta
 from html import unescape
 import re
 
-from django.db.models import Avg, Case, Count, F, IntegerField, Q, Sum, Value, When
-from django.db.models.functions import Coalesce
+from django.db.models import Avg, Case, Count, F, IntegerField, OuterRef, Q, Subquery, Sum, Value, When
+from django.db.models.functions import Coalesce, Greatest
 from django.utils import timezone
 from django.utils.html import strip_tags
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -274,7 +274,16 @@ def widget_data(widget, request, workspace):
             query.rows = current_rows
         return {"type": kind, "value": value, "previous": previous, "drilldown": {"entity": entity.code, "view_id": config.get("view_id"), "filter": config.get("filter")}}
     if kind == "table":
-        payload = query.execute(1, min(50, max(1, int(config.get("rows", 8)))))
+        ordering = None
+        if entity.adapter == "ticket":
+            native_changed = Issue.objects.filter(
+                workspace=workspace, id=OuterRef("source_id")
+            ).annotate(changed=Greatest("updated_at", "created_at")).values("changed")[:1]
+            query.rows = query.rows.annotate(
+                dashboard_last_changed=Greatest("updated_at", "created_at", Subquery(native_changed))
+            )
+            ordering = ("-dashboard_last_changed", "-created_at", "id")
+        payload = query.execute(1, min(50, max(1, int(config.get("rows", 8)))), ordering=ordering)
         return {"type": kind, **_table_display_values(payload, query, request, workspace),
                 "headers": [{"field": column["field"], "title": query.describe(column["field"])["title"]} for column in query.spec["columns"]]}
     if kind == "my-work":
