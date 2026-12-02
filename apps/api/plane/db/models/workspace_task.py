@@ -19,11 +19,20 @@ class WorkspaceTask(Issue):
     """An import/URL alias retained for old clients, without a second table."""
 
     class Status(models.TextChoices):
-        TODO = "todo", "Todo"
-        IN_PROGRESS = "in_progress", "In Progress"
-        REVIEW = "review", "Review"
-        DONE = "done", "Done"
-        BLOCKED = "blocked", "Blocked"
+        TODO = "todo", "باز"
+        QUEUED = "queued", "در صف انجام"
+        REVIEW = "review", "در دست بررسی"
+        ANALYSIS = "analysis", "در انتظار تحلیل"
+        IN_PROGRESS = "in_progress", "در حال انجام"
+        DONE = "done", "انجام شده"
+        TESTING = "testing", "در حال تست"
+        TEST_FAILED = "test_failed", "تست شده با خطا"
+        TEST_PASSED = "test_passed", "تست شده نهایی"
+        NOT_BUG = "not_bug", "عدم اشکال برنامه"
+        BLOCKED = "blocked", "منتظر جواب"
+        DUPLICATE = "duplicate", "تکراری"
+        IMPOSSIBLE = "impossible", "غیر قابل انجام"
+        CLOSED = "closed", "بسته"
 
     class Priority(models.TextChoices):
         URGENT = "urgent", "Urgent"

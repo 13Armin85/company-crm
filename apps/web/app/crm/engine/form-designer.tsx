@@ -1,3 +1,4 @@
+import { formWithColumns } from "./form-layout";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -342,6 +343,15 @@ export function FormDesigner({
           </small>
         </div>
         <div className="engine-actions">
+          {canPublish && (
+            <div className="engine-section-columns" role="group" aria-label="تعداد ستون‌های فرم">
+              {([1, 2, 3] as const).map((count) => (
+                <Button key={count} variant="secondary" onClick={() => setDraft(formWithColumns(draft, count))}>
+                  {count.toLocaleString("fa-IR")} ستونه
+                </Button>
+              ))}
+            </div>
+          )}
           {canPublish && (
             <Button disabled={mutation.isPending || (!dirty && !unpublished)} onClick={() => void publish()}>
               <Send size={16} aria-hidden="true" />

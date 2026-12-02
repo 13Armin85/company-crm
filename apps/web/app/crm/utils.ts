@@ -74,11 +74,11 @@ export const greeting = (hour = new Date().getHours()) => {
   return "شب بخیر";
 };
 export const statusFa: Record<Status, string> = {
-  Todo: "برای انجام",
+  Todo: "باز",
   "In Progress": "در حال انجام",
-  Review: "بازبینی",
-  Done: "انجام‌شده",
-  Blocked: "مسدود",
+  Review: "در دست بررسی",
+  Done: "انجام شده",
+  Blocked: "منتظر جواب",
 };
 export const priorityFa: Record<Priority, string> = {
   Urgent: "فوری",

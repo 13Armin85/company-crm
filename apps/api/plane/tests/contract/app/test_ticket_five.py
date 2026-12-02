@@ -779,7 +779,7 @@ def test_referral_keeps_assignment_policy(org):
     response = client_for(org["employee"]).post(
         refer_url(org, issue), {"user_id": str(org["employee"].id), "reason": "x"}, format="json"
     )
-    assert response.status_code == 400  # cannot refer to oneself
+    assert response.status_code == 201  # self-referral is explicitly allowed
     response = client_for(org["employee"]).post(
         refer_url(org, issue), {"user_id": str(org["manager"].id)}, format="json"
     )

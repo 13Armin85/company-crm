@@ -34,7 +34,8 @@ STANDALONE_STATUS = {
     "Blocked": "blocked",
 }
 PRIORITIES = {"urgent", "high", "medium", "low", "none"}
-DONE = Q(project__isnull=False, state__group="completed") | Q(project__isnull=True, status="done")
+from plane.utils.work_statuses import STATUS_CATEGORIES
+DONE = Q(project__isnull=False, state__group__in=("completed", "cancelled")) | Q(project__isnull=True, status__in=[code for code, category in STATUS_CATEGORIES.items() if category == "done"])
 ARCHIVED = Q(archived_at__isnull=False) | Q(project__archived_at__isnull=False)
 
 
@@ -49,7 +50,7 @@ def _identifier_values(request, param, sentinel):
 
 
 def _statuses(values):
-    standalone = [STANDALONE_STATUS[value] for value in values if value in STANDALONE_STATUS]
+    standalone = [STANDALONE_STATUS.get(value, value) for value in values if value in STANDALONE_STATUS or value in STATUS_CATEGORIES]
     return Q(project__isnull=False) & status_q(values) | Q(project__isnull=True, status__in=standalone)
 
 

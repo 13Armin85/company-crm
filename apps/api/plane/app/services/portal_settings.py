@@ -26,7 +26,7 @@ from .ticket_core import DONE, IN_PROGRESS, TODO, category_of
 CODE = "customer-portal"
 STAGES = ("pending", "accepted", "awaiting_customer", "rejected")
 STAGE_TITLES = {
-    "pending": "در انتظار تریاژ",
+    "pending": "منتظر مشتری",
     "accepted": "پذیرفته‌شده",
     "awaiting_customer": "در انتظار تکمیل اطلاعات مشتری",
     "rejected": "ردشده",

@@ -1,17 +1,19 @@
 import type { Status } from "./types";
 import { statusFa } from "./utils";
+import { WORK_STATUS_LABELS } from "./work-statuses";
 
 /** Keep persisted state names and group keys intact; translate only their labels. */
 export function stateNameFa(name: unknown): string {
   const label = String(name ?? "").trim();
+  if (WORK_STATUS_LABELS[label]) return WORK_STATUS_LABELS[label];
   const normalized = label.replaceAll("_", " ");
-  if (/^backlog$/i.test(normalized)) return "فهرست انتظار";
-  if (/^(?:cancelled|canceled|cancceled)$/i.test(normalized)) return "لغوشده";
-  if (/^(?:unstarted|to[\s-]?do)$/i.test(normalized)) return "برای انجام";
+  if (/^backlog$/i.test(normalized)) return "در صف انجام";
+  if (/^(?:cancelled|canceled|cancceled)$/i.test(normalized)) return "غیر قابل انجام";
+  if (/^(?:unstarted|to[\s-]?do)$/i.test(normalized)) return "باز";
   if (/^(?:started|in[\s-]?progress)$/i.test(normalized)) return "در حال انجام";
-  if (/^(?:in[\s-]?)?review$/i.test(normalized)) return "بازبینی";
-  if (/^(?:done|completed)$/i.test(normalized)) return "انجام‌شده";
-  if (/^blocked$/i.test(normalized)) return "مسدود";
+  if (/^(?:in[\s-]?)?review$/i.test(normalized)) return "در دست بررسی";
+  if (/^(?:done|completed)$/i.test(normalized)) return "انجام شده";
+  if (/^blocked$/i.test(normalized)) return "منتظر جواب";
   return label;
 }
 
@@ -26,7 +28,7 @@ export function issueStatusFromState(group: unknown, name: unknown): Status {
     .trim()
     .toLowerCase();
   const label = String(name ?? "");
-  const review = /review|بازبینی/i.test(label);
+  const review = /review|بازبینی|در دست بررسی/i.test(label);
   if (category === "backlog" || category === "unstarted") return "Todo";
   if (category === "started") return review ? "Review" : "In Progress";
   if (category === "completed") return "Done";

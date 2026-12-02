@@ -1,3 +1,4 @@
+import { WORK_STATUS_LABELS, WORK_STATUS_UI } from "../work-statuses";
 /** Pure functions that translate raw API payloads into the CRM domain models. */
 import { presentNotification } from "../notification-presentation";
 import { issueStatusFromState, stateNameFa } from "../issue-status";
@@ -9,7 +10,6 @@ import type {
   OrganizationUnit,
   Project,
   ProjectState,
-  Status,
   TicketRoleQueueEntry,
   TicketRoutingRule,
 } from "../types";
@@ -226,13 +226,7 @@ export const mapIssue = (
       : [],
   };
 };
-const workspaceTaskStatus: Record<string, Status> = {
-  todo: "Todo",
-  in_progress: "In Progress",
-  review: "Review",
-  done: "Done",
-  blocked: "Blocked",
-};
+const workspaceTaskStatus = WORK_STATUS_UI;
 export const mapWorkspaceTask = (item: Record<string, unknown>, members: Member[]): Issue => {
   const assigneeRaw = item.assignee_detail;
   const assigneeId = item.assignee_id ? String(item.assignee_id) : undefined;
@@ -246,6 +240,7 @@ export const mapWorkspaceTask = (item: Record<string, unknown>, members: Member[
     projectIdentifier: "TEAM",
     status: workspaceTaskStatus[String(item.status)] ?? "Todo",
     statusCode: String(item.status ?? "todo"),
+    statusLabel: WORK_STATUS_LABELS[String(item.status ?? "todo")],
     priorityCode: rawPriority,
     hiddenFields: Array.isArray(item.engine_hidden_fields) ? item.engine_hidden_fields.map(String) : [],
     readonlyFields: Array.isArray(item.engine_readonly_fields) ? item.engine_readonly_fields.map(String) : [],

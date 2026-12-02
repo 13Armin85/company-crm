@@ -104,6 +104,127 @@ def settings_for(workspace, manager):
     return DashboardTeamSettings.objects.get_or_create(workspace=workspace, user=manager)[0]
 
 
+def company_administrators(workspace):
+    from .task_policy import is_workspace_administrator
+    from plane.db.models import RolePermission, UserPermissionException
+
+    administrative_roles = RolePermission.objects.filter(
+        role__workspace=workspace, permission__code="Role.Permission.Assign",
+    ).values("role_id")
+    assigned = UserOrganizationRole.objects.filter(workspace=workspace, is_active=True, role__is_active=True).filter(
+        Q(role__system_key="admin") | Q(role_id__in=administrative_roles)
+    ).values("user_id")
+    direct = UserPermissionException.objects.filter(
+        workspace=workspace, is_active=True, effect="ALLOW", permission__code="Role.Permission.Assign",
+    ).values("user_id")
+    members = WorkspaceMember.objects.filter(
+        workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False,
+    ).filter(Q(member_id__in=assigned) | Q(member_id__in=direct)).select_related("member")
+    return [row.member for row in members if is_workspace_administrator(row.member, workspace)
+            or has_permission(row.member, workspace, "Role.Permission.Assign")]
+
+
+def idle_company_cards(workspace, *, now=None, admin_ids=None):
+    """Company-wide availability without exposing unrelated task titles."""
+    from .ticket_core import open_q
+
+    now = now or timezone.now()
+    admins = admin_ids if admin_ids is not None else {user.id for user in company_administrators(workspace)}
+    open_issues = Issue.objects.filter(
+        workspace=workspace, is_draft=False, archived_at__isnull=True,
+        project__archived_at__isnull=True, project__deleted_at__isnull=True,
+    ).filter(open_q())
+    busy = set(IssueAssignee.objects.filter(issue__in=open_issues).values_list("assignee_id", flat=True))
+    busy.update(open_issues.exclude(assignee_id__isnull=True).values_list("assignee_id", flat=True))
+    members = list(WorkspaceMember.objects.filter(
+        workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False,
+    ).exclude(member_id__in=admins | busy).select_related("member").order_by("member__display_name", "member_id"))
+    ids = [row.member_id for row in members]
+    absences = presence_provider().status(workspace, ids, now)
+    roles = defaultdict(list)
+    for row in UserOrganizationRole.objects.filter(workspace=workspace, user_id__in=ids, is_active=True, role__is_active=True).select_related("role"):
+        roles[row.user_id].append({"id": str(row.role_id), "name": row.role.name})
+    units = {row.user_id: row.unit for row in OrganizationUnitMember.objects.filter(
+        unit__workspace=workspace, user_id__in=ids, is_active=True, unit__is_active=True,
+    ).select_related("unit")}
+    activity = dict(EntityEvent.objects.filter(workspace=workspace, created_by_id__in=ids)
+                    .values("created_by_id").annotate(latest=Max("created_at")).values_list("created_by_id", "latest"))
+    capacities = dict(DashboardTeamSettings.objects.filter(workspace=workspace, user_id__in=ids).values_list("user_id", "capacity"))
+    cards = []
+    for row in members:
+        uid, user = row.member_id, row.member
+        unit, absence = units.get(uid), absences.get(uid)
+        last = activity.get(uid)
+        cards.append({
+            "id": str(uid), "name": user.display_name, "avatar": user.avatar or "",
+            "position": roles[uid][0]["name"] if roles[uid] else "", "roles": roles[uid],
+            "unit_id": str(unit.id) if unit else "", "unit": unit.title if unit else "بدون واحد",
+            "team": unit.title if unit else "بدون واحد", "unit_depth": 0,
+            "unit_path": unit.title if unit else "", "substitute": None,
+            "presence": "absent" if absence else "present", "presence_label": "غایب" if absence else "حاضر",
+            "reason": absence["reason"] if absence else "", "return_at": absence["return_at"] if absence else None,
+            "active_tasks": [], "in_progress_count": 0, "open_count": 0, "overdue_count": 0,
+            "capacity": capacities.get(uid, 8), "last_activity": last.isoformat() if last else None,
+            "inactive_hours": round((now - last).total_seconds() / 3600, 1) if last else 999, "workload_percent": 0,
+            "color": "gray" if absence else "red", "label": "بدون کار",
+        })
+    return cards
+
+
+def team_cards(workspace, manager, request=None, options=None):
+    if not has_permission(manager, workspace, "Dashboard.Team.View", request=request):
+        raise PermissionDenied()
+    options = options or {}
+    cards = idle_company_cards(workspace)
+    manager_settings = settings_for(workspace, manager)
+    for card in cards:
+        card.update(color_for(card, manager_settings.rules))
+    term = str(options.get("search", "")).strip().casefold()[:100]
+    if term:
+        cards = [card for card in cards if term in card["name"].casefold()]
+    for key in ("unit", "role", "status"):
+        value = options.get(key)
+        if value:
+            cards = [card for card in cards if (card["unit_id"] == value if key == "unit" else
+                     any(role["id"] == value for role in card["roles"]) if key == "role" else card["color"] == value)]
+    summary = defaultdict(int)
+    for card in cards:
+        summary[card["color"]] += 1
+    return {"cards": cards, "summary": dict(summary), "settings": {"refresh_seconds": 45},
+            "empty": "فرد بدون کار پیدا نشد." if not cards else None}
+
+
+def send_daily_idle_summary(workspace, *, now=None):
+    from django.db import transaction
+    from zoneinfo import ZoneInfo
+    from plane.db.models import Workspace
+
+    now = now or timezone.now()
+    local = now.astimezone(ZoneInfo("Asia/Tehran"))
+    if local.hour != 8:
+        return 0
+    with transaction.atomic():
+        Workspace.objects.select_for_update().get(pk=workspace.pk)
+        admins = company_administrators(workspace)
+        cards = idle_company_cards(workspace, now=now, admin_ids={user.id for user in admins})
+        count = 0
+        for admin in admins:
+            if Notification.objects.filter(workspace=workspace, receiver=admin,
+                    sender="crm:daily-idle-summary", data__date=local.date().isoformat()).exists():
+                continue
+            names = "، ".join(card["name"] for card in cards)
+            Notification.objects.create(
+                workspace=workspace, receiver=admin, sender="crm:daily-idle-summary",
+                entity_name="team_idle_summary", entity_identifier=str(workspace.id),
+                title="گزارش افراد بدون کار ساعت ۸",
+                message={"users": [{"id": card["id"], "name": card["name"]} for card in cards]},
+                message_stripped=f"افراد بدون کار: {names}" if names else "همهٔ کارکنان کار دارند.",
+                data={"date": local.date().isoformat(), "users": [{"id": card["id"], "name": card["name"]} for card in cards]},
+            )
+            count += 1
+        return count
+
+
 def save_team_settings(workspace, manager, data, request=None):
     required = "Dashboard.Team.Rules" if "rules" in data else "Dashboard.Team.View"
     if not has_permission(manager, workspace, required, request=request):
@@ -140,106 +261,3 @@ def save_team_settings(workspace, manager, data, request=None):
     row.save()
     emit_definition(workspace, manager, "dashboard.team_rules_changed", row, before, {"rules": row.rules, "alert_enabled": row.alert_enabled, "alert_minutes": row.alert_minutes})
     return row
-
-
-def team_cards(workspace, manager, request=None, options=None):
-    if not has_permission(manager, workspace, "Dashboard.Team.View", request=request):
-        raise PermissionDenied("مجوز مشاهده تیم من را ندارید.")
-    options = options or {}
-    unit_ids, unit_map = subordinate_units(workspace, manager, bool(options.get("descendants")))
-    memberships = list(OrganizationUnitMember.objects.filter(
-        unit_id__in=unit_ids, is_active=True, user__is_active=True,
-        user__member_workspace__workspace=workspace,
-        user__member_workspace__is_active=True,
-    ).select_related("user", "unit"))
-    by_user = {}
-    for membership in memberships:
-        if membership.user_id != manager.id:
-            by_user.setdefault(membership.user_id, membership)
-    user_ids = set(by_user)
-    if not user_ids:
-        return {"cards": [], "summary": {}, "settings": {"refresh_seconds": 45}, "empty": "زیردستی در دامنهٔ مدیریتی شما پیدا نشد."}
-    now = timezone.now()
-    def unit_tree(unit_id):
-        names, seen = [], set()
-        current = unit_id
-        while current in unit_map and current not in seen:
-            seen.add(current)
-            names.append(unit_map[current]["title"])
-            current = unit_map[current]["parent_id"]
-        return list(reversed(names))
-    absences = presence_provider().status(workspace, user_ids, now)
-    entity = EntityType.objects.get(workspace=workspace, code="ticket", parent__isnull=True)
-    try:
-        query = EntityQuery(entity, manager, request)
-        allowed_ids = query.rows.values("source_id")
-        tasks = list(Issue.objects.filter(workspace=workspace, id__in=allowed_ids).filter(
-            Q(assignee_id__in=user_ids) | Q(issue_assignee__assignee_id__in=user_ids)
-        ).distinct().values("id", "name", "assignee_id", "state_id", "state__group", "status", "target_date", "created_at", "updated_at"))
-    except PermissionDenied:
-        tasks = []
-    task_ids = [row["id"] for row in tasks]
-    assignees = defaultdict(set)
-    for row in IssueAssignee.objects.filter(issue_id__in=task_ids, assignee_id__in=user_ids).values("issue_id", "assignee_id"):
-        assignees[row["issue_id"]].add(row["assignee_id"])
-    numbers = dict(EntityRecord.objects.filter(entity=entity, source_id__in=task_ids).values_list("source_id", "number"))
-    provider = progress_provider()
-    activity = {row["created_by_id"]: row["latest"] for row in EntityEvent.objects.filter(workspace=workspace, created_by_id__in=user_ids).values("created_by_id").annotate(latest=Max("created_at"))}
-    roles = defaultdict(list)
-    for row in UserOrganizationRole.objects.filter(workspace=workspace, user_id__in=user_ids, is_active=True).select_related("role"):
-        roles[row.user_id].append({"id": str(row.role_id), "name": row.role.name})
-    delegates = defaultdict(list)
-    for row in OrganizationUnitDelegate.objects.filter(unit_id__in=unit_ids, is_active=True, user__is_active=True).select_related("user").order_by("priority"):
-        delegates[row.unit_id].append({"id": str(row.user_id), "name": row.user.display_name})
-    capacities = {row.user_id: row.capacity for row in DashboardTeamSettings.objects.filter(workspace=workspace, user_id__in=user_ids)}
-    manager_settings = settings_for(workspace, manager)
-    cards = {}
-    for uid, membership in by_user.items():
-        absence = absences.get(uid)
-        last = activity.get(uid)
-        cards[uid] = {
-            "id": str(uid), "name": membership.user.display_name,
-            "avatar": getattr(membership.user, "avatar", "") or "",
-            "position": roles[uid][0]["name"] if roles[uid] else "",
-            "roles": roles[uid], "unit_id": str(membership.unit_id),
-            "unit": membership.unit.title, "team": membership.unit.title,
-            "unit_depth": max(0, len(unit_tree(membership.unit_id)) - 1),
-            "unit_path": " / ".join(unit_tree(membership.unit_id)),
-            "presence": "absent" if absence else "present",
-            "presence_label": absence["label"] if absence else "حاضر",
-            "reason": absence["reason"] if absence else "",
-            "return_at": absence["return_at"] if absence else None,
-            "substitute": delegates[membership.unit_id][0] if delegates[membership.unit_id] else None,
-            "active_tasks": [], "in_progress_count": 0, "open_count": 0,
-            "overdue_count": 0, "capacity": capacities.get(uid, 8),
-            "last_activity": last.isoformat() if last else None,
-            "inactive_hours": round((now - last).total_seconds() / 3600, 1) if last else 999,
-        }
-    for issue in tasks:
-        targets = assignees[issue["id"]] | ({issue["assignee_id"]} if issue["assignee_id"] else set())
-        active = provider.is_active(issue)
-        open_ = issue["state__group"] not in {"completed", "cancelled"} and issue["status"] not in {"done", "cancelled"}
-        overdue = open_ and issue["target_date"] and issue["target_date"] < now.date()
-        for uid in targets & user_ids:
-            card = cards[uid]
-            card["open_count"] += int(open_)
-            card["overdue_count"] += int(bool(overdue))
-            card["in_progress_count"] += int(active)
-            if active and len(card["active_tasks"]) < 3:
-                card["active_tasks"].append({"id": str(issue["id"]), "number": numbers.get(issue["id"]), "title": issue["name"], "started_at": issue["updated_at"].isoformat() if issue["updated_at"] else issue["created_at"].isoformat()})
-    for card in cards.values():
-        card["workload_percent"] = round(card["open_count"] * 100 / max(1, card["capacity"]))
-        card.update(color_for(card, manager_settings.rules))
-    result = list(cards.values())
-    term = str(options.get("search", "")).strip().casefold()[:100]
-    if term:
-        result = [card for card in result if term in card["name"].casefold()]
-    for key in ("unit", "role", "status"):
-        value = options.get(key)
-        if value:
-            result = [card for card in result if (card["unit_id"] == value if key == "unit" else any(role["id"] == value for role in card["roles"]) if key == "role" else card["color"] == value)]
-    result.sort(key=(lambda card: -card["workload_percent"]) if options.get("sort") == "workload" else (lambda card: card["name"]))
-    summary = defaultdict(int)
-    for card in cards.values():
-        summary[card["color"]] += 1
-    return {"cards": result, "summary": dict(summary), "settings": {"refresh_seconds": 45, "alert_enabled": manager_settings.alert_enabled, "alert_minutes": manager_settings.alert_minutes}, "empty": "زیردستی در دامنهٔ مدیریتی شما پیدا نشد." if not result else None}

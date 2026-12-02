@@ -328,9 +328,11 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
     def _sync_completed_at(self, kwargs):
         """Update completed_at when state changes. Returns kwargs."""
         if not self.project_id:
-            if self.status == "done" and self.completed_at is None:
+            from plane.utils.work_statuses import STATUS_CATEGORIES
+            finished = STATUS_CATEGORIES.get(self.status) == "done"
+            if finished and self.completed_at is None:
                 self.completed_at = timezone.now()
-            elif self.status != "done":
+            elif not finished:
                 self.completed_at = None
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = list(
@@ -342,7 +344,7 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
         if not self._state.adding and not self.has_changed("state_id"):
             return kwargs
 
-        if self.state.group == StateGroup.COMPLETED.value:
+        if self.state.group in {StateGroup.COMPLETED.value, StateGroup.CANCELLED.value}:
             self.completed_at = timezone.now()
         else:
             self.completed_at = None

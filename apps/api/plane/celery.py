@@ -44,7 +44,8 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 app.conf.beat_schedule = {
     "notify-idle-team-managers": {
         "task": "plane.bgtasks.dashboard_alerts.notify_idle_team_managers",
-        "schedule": crontab(minute="*/5"),
+        # Celery runs in UTC: 04:30 UTC is 08:00 Asia/Tehran.
+        "schedule": crontab(hour=4, minute=30),
     },
     "ticket-overdue-flags": {
         "task": "plane.bgtasks.ticket_overdue.mark_overdue_tickets",

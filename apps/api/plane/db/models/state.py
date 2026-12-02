@@ -21,51 +21,14 @@ class StateGroup(models.TextChoices):
 
 
 # Default states
+from plane.utils.work_statuses import WORK_STATUSES
+
 DEFAULT_STATES = [
-    {
-        "name": "Backlog",
-        "color": "#60646C",
-        "sequence": 15000,
-        "group": StateGroup.BACKLOG.value,
-        "default": True,
-    },
-    {
-        "name": "Todo",
-        "color": "#60646C",
-        "sequence": 25000,
-        "group": StateGroup.UNSTARTED.value,
-    },
-    {
-        "name": "In Progress",
-        "color": "#F59E0B",
-        "sequence": 35000,
-        "group": StateGroup.STARTED.value,
-    },
-    {
-        "name": "Review",
-        "color": "#8B5CF6",
-        "sequence": 40000,
-        "group": StateGroup.STARTED.value,
-    },
-    {
-        "name": "Done",
-        "color": "#46A758",
-        "sequence": 45000,
-        "group": StateGroup.COMPLETED.value,
-    },
-    {
-        "name": "Cancelled",
-        "color": "#9AA4BC",
-        "sequence": 55000,
-        "group": StateGroup.CANCELLED.value,
-    },
-    {
-        "name": "Triage",
-        "color": "#4E5355",
-        "sequence": 65000,
-        "group": StateGroup.TRIAGE.value,
-    },
-]
+    {"name": title, "color": "#46A758" if group in {"completed", "cancelled"} else "#F59E0B",
+     "sequence": (index + 1) * 10000, "group": group, **({"default": True} if index == 0 else {})}
+    for index, (_, title, group) in enumerate(WORK_STATUSES)
+] + [{"name": "\u0645\u0646\u062a\u0638\u0631 \u0645\u0634\u062a\u0631\u06cc", "color": "#4E5355", "sequence": 150000, "group": "triage"}]
+
 
 
 class StateManager(SoftDeletionManager):

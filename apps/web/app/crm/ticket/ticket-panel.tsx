@@ -972,14 +972,7 @@ export function ReferDialog({
           );
       }}
     >
-      {mode !== "reject" && (
-        <MemberSelect
-          value={userId}
-          onChange={setUserId}
-          exclude={card.active_referral ? [card.active_referral.to_id] : []}
-          allowed={card.referral_targets}
-        />
-      )}
+      {mode !== "reject" && <MemberSelect value={userId} onChange={setUserId} allowed={card.referral_targets} />}
       {mode === "reject" && card.active_referral && (
         <p className="ticket-muted">تیکت به ارجاع‌دهنده ({card.active_referral.by}) برمی‌گردد.</p>
       )}
@@ -1221,7 +1214,16 @@ const EVENT_GLYPHS: Record<string, LucideIcon> = {
 export function TicketHistory({ id }: { id: string }) {
   const [kind, setKind] = useState("");
   const history = useTicketHistory(id, kind);
-  const visibleEvents = history.data?.filter(isTicketTimelineEvent) || [];
+  const visibleEvents =
+    history.data?.filter(
+      (event) =>
+        isTicketTimelineEvent(event) &&
+        (event.kind !== "status" ||
+          (event.before != null &&
+            event.after != null &&
+            JSON.stringify(event.before) !== JSON.stringify(event.after) &&
+            !(event.before_label && event.after_label && event.before_label === event.after_label)))
+    ) || [];
   return (
     <section className="ticket-history" aria-labelledby="ticket-history-title">
       <header>
@@ -1256,15 +1258,15 @@ export function TicketHistory({ id }: { id: string }) {
         <ol className="ticket-timeline">
           {visibleEvents.map((event) => {
             const Glyph = EVENT_GLYPHS[event.kind] ?? PenLine;
-            const before = event.type === "ticket.referred" ? "—" : historyValue(event.before, event.field);
+            const before =
+              event.type === "ticket.referred" ? "—" : event.before_label || historyValue(event.before, event.field);
             const after =
               event.type === "ticket.referred"
                 ? String(event.metadata.to_name || "گیرنده")
-                : historyValue(event.after, event.field);
+                : event.after_label || historyValue(event.after, event.field);
             const snapshot = event.metadata.status as TicketCard["status"];
             const referredStatus = snapshot?.options?.find((option) => option.id === snapshot.current)?.title;
-            const changed = event.type !== "record.created" && (before !== "—" || after !== "—");
-            const initial = before === "—" && after !== "—";
+            const changed = event.kind === "status" && before !== "—" && after !== "—" && before !== after;
             return (
               <li key={event.id} className={`ticket-event ticket-event-${event.kind}`}>
                 <span className="ticket-event-icon" aria-hidden>
@@ -1277,18 +1279,16 @@ export function TicketHistory({ id }: { id: string }) {
                       {event.created_text || persianMoment(event.created_at)}
                     </time>
                   </div>
-                  <small className="ticket-event-actor">{event.actor}</small>
+                  <small className="ticket-event-actor">
+                    {event.type === "record.created"
+                      ? `ساخته شده توسط ${event.actor}`
+                      : event.type === "ticket.referred"
+                        ? `ارجاع توسط ${event.actor} به ${after}`
+                        : event.actor}
+                  </small>
                   {changed && (
                     <span className="ticket-event-change">
-                      {initial ? (
-                        <>
-                          مقدار اولیه: <bdi>{after}</bdi>
-                        </>
-                      ) : (
-                        <>
-                          <bdi>{before}</bdi> ← <bdi>{after}</bdi>
-                        </>
-                      )}
+                      وضعیت از <bdi>{before}</bdi> به <bdi>{after}</bdi> تغییر کرد.
                     </span>
                   )}
                   {referredStatus && (

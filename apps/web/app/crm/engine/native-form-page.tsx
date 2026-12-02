@@ -22,9 +22,11 @@ export default function NativeFormPage() {
       <PageHeader
         title={`فرم ${page.title}`}
         actions={
-          <Button variant="secondary" onClick={back}>
-            بازگشت
-          </Button>
+          (code === "ticket" || code === "task") && recordId ? undefined : (
+            <Button variant="secondary" onClick={back}>
+              بازگشت
+            </Button>
+          )
         }
       />
       {(code === "ticket" || code === "task") && recordId && <TicketCorePanel id={recordId} />}

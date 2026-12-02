@@ -227,9 +227,11 @@ export function EntityRecordPage() {
         description={creating ? "اطلاعات را تکمیل کنید و برای ذخیره، «ثبت رکورد» را بزنید." : record?.number}
         actions={
           <div className="engine-actions">
-            <Link className="button button-secondary" to={listPath}>
-              بازگشت به فهرست
-            </Link>
+            {(code !== "ticket" || creating) && (
+              <Link className="button button-secondary" to={listPath}>
+                بازگشت به فهرست
+              </Link>
+            )}
             {!creating && code === "ticket" && <TicketReferButton id={recordId} />}
             {record?.can_deactivate && (
               <Button variant="secondary" disabled={mutation.isPending} onClick={() => void action("active")}>

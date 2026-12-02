@@ -20,15 +20,8 @@ def is_workspace_administrator(user, workspace):
 
 
 def validate_other_assignees(user, workspace, assignee_ids):
-    if not user or not user.is_authenticated or is_workspace_administrator(user, workspace):
-        return
-    for value in assignee_ids:
-        try:
-            identifier = UUID(str(getattr(value, "id", value)))
-        except (ValueError, TypeError, AttributeError):
-            continue  # The field serializer reports invalid identifiers.
-        if identifier == user.id:
-            raise ValidationError({"assignee_id": "You cannot assign a task to yourself. Select another team member."})
+    # Self-assignment is allowed; serializers still validate workspace membership.
+    return
 
 
 def validate_creation_assignees(user, slug, data, *, project_id=None, assignee_field="assignee_ids", allow_routing=False):

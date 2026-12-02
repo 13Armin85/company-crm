@@ -558,7 +558,11 @@ class EngineSummaryEndpoint(EngineAPIView):
         labels = value_labels(
             query, [{"values": {item["field"]: item["value"] for item in result}}]
         )
-        return Response({"fields": result, "labels": labels, "record": record})
+        from plane.app.services.entity_schema import schema_fields
+
+        layout, _ = schema_fields(entity, query.subtype)
+        columns = next((section.get("columns", 1) for section in layout.get("sections", []) if section.get("bindings")), 1)
+        return Response({"fields": result, "labels": labels, "record": record, "columns": columns})
 
 
 class EngineBulkEndpoint(EngineAPIView):

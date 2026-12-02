@@ -275,9 +275,10 @@ def _filtered_rows(workspace, actor, params, request=None):
 
 
 def summary(workspace, actor, params, request=None):
+    from plane.utils.work_statuses import WORK_STATUSES
     rows = _filtered_rows(workspace, actor, params, request)
     solved = Q(issue__type__name__in=("حل پشتیبانی", "با پشتیبانی حل شد", "تماس تلفنی")) & (
-        Q(issue__state__group="completed") | Q(issue__project__isnull=True, issue__status="done")
+        Q(issue__state__group="completed") | Q(issue__project__isnull=True, issue__status__in=[code for code, _, group in WORK_STATUSES if group == "completed"])
     )
     solved_total = rows.filter(solved).values("issue_id").distinct().count()
     grouped = list(

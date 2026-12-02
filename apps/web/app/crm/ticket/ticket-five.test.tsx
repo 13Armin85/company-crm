@@ -27,6 +27,7 @@ import {
   ReferralCard,
   TargetCard,
   TicketDetailsCard,
+  TicketHistory,
 } from "./ticket-panel";
 import { isUnassignedEntry } from "../role-queue-model";
 import { ticketActionPermissions } from "../access/permission-map";
@@ -107,6 +108,63 @@ function withClient(node: ReactNode, seed?: (client: QueryClient) => void) {
     </QueryClientProvider>
   );
 }
+
+describe("concise ticket history", () => {
+  it("shows creation actor, every referral and actual status changes without initial-value noise", () => {
+    const event = { field: "", before: null, after: null, reason: "", actor: "علی", created_at: null, metadata: {} };
+    const html = withClient(<TicketHistory id="history-ticket" />, (client) => {
+      client.setQueryData(
+        ["ticket-history", "", "history-ticket", ""],
+        [
+          { ...event, id: "created", type: "record.created", kind: "fields", after: { title: "new" } },
+          {
+            ...event,
+            id: "referral-1",
+            type: "ticket.referred",
+            kind: "assignee",
+            after: ["recipient"],
+            metadata: { to_name: "رضا" },
+          },
+          {
+            ...event,
+            id: "referral-2",
+            type: "ticket.referred",
+            kind: "assignee",
+            after: ["recipient"],
+            metadata: { to_name: "رضا" },
+          },
+          {
+            ...event,
+            id: "changed",
+            type: "record.field_changed",
+            kind: "status",
+            field: "task_status",
+            before: "todo",
+            after: "in_progress",
+          },
+          { ...event, id: "initial-status", type: "record.field_changed", kind: "status", after: "todo" },
+          { ...event, id: "unchanged", type: "record.field_changed", kind: "status", before: "done", after: "done" },
+          {
+            ...event,
+            id: "form-field",
+            type: "record.field_changed",
+            kind: "fields",
+            before: "secret-before",
+            after: "secret-after",
+          },
+        ]
+      );
+    });
+    expect(html).toContain("ساخته شده توسط علی");
+    expect(html.match(/ارجاع توسط علی به رضا/g)).toHaveLength(2);
+    expect(html).toContain("وضعیت از");
+    expect(html).toContain("باز");
+    expect(html).toContain("در حال انجام");
+    expect(html).not.toContain("مقدار اولیه");
+    expect(html).not.toContain("secret-before");
+    expect(html).not.toContain("secret-after");
+  });
+});
 
 describe("target card states (section 6.2)", () => {
   it("shows no target with a manager action only for the manager", () => {
@@ -500,10 +558,19 @@ describe("status categories (ن۶)", () => {
     });
     expect(STATUS_CATEGORY).toEqual({
       todo: "todo",
+      queued: "todo",
+      analysis: "todo",
       in_progress: "in_progress",
       review: "in_progress",
       blocked: "in_progress",
       done: "done",
+      testing: "in_progress",
+      test_failed: "in_progress",
+      test_passed: "done",
+      not_bug: "done",
+      duplicate: "done",
+      impossible: "done",
+      closed: "done",
     });
     expect(workCategory({ group: "cancelled" })).toBe("done");
     expect(workCategory({ status: "custom" })).toBe("todo");

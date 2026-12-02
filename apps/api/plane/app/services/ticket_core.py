@@ -49,7 +49,8 @@ GROUP_CATEGORY = {
     "cancelled": DONE,
 }
 # task-status codes (tickets without a project) → category; review/blocked are still in progress.
-STATUS_CATEGORY = {"todo": TODO, "in_progress": IN_PROGRESS, "review": IN_PROGRESS, "blocked": IN_PROGRESS, "done": DONE}
+from plane.utils.work_statuses import STATUS_CATEGORIES
+STATUS_CATEGORY = STATUS_CATEGORIES
 NEAR_DUE_PERCENT = 20  # decision 9
 CALENDAR_LABELS = {
     "person": "برنامهٔ فرد",
@@ -1089,7 +1090,7 @@ def _check_project_member(issue, user):
 
 def can_refer_to(workspace, actor, target, request=None, *, administrator=None):
     """Referral is independent of organization rank; membership is checked separately."""
-    return actor.id != target.id
+    return True  # Active workspace/project membership is validated by the caller.
 
 
 def refer(workspace, actor, issue_id, data, request=None, previous=None):
@@ -1120,8 +1121,6 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None):
                 raise ValidationError("این تیکت یک ارجاع در انتظار پاسخ دارد.")
         target = _member(workspace, data.get("user_id"))
         validate_other_assignees(actor, workspace, [target.id])
-        if target.id == actor.id and not is_workspace_administrator(actor, workspace):
-            raise ValidationError({"user_id": "نمی‌توانید تیکت را به خودتان ارجاع دهید."})
         if not can_refer_to(workspace, actor, target, request):
             raise ValidationError({"user_id": "یک عضو دیگر را به عنوان گیرنده انتخاب کنید."})
         _check_project_member(issue, target)
@@ -1446,7 +1445,19 @@ def history(issue, kind=None):
                 return "assignee"
             return "fields"
         return kinds.get(row.event_type, "other")
-    return [
+    from plane.utils.work_statuses import WORK_STATUSES
+    labels = {code: title for code, title, _ in WORK_STATUSES}
+    if issue.project_id:
+        labels.update({str(row.id): row.name for row in State.all_state_objects.filter(project_id=issue.project_id)})
+
+    def status_label(value):
+        if isinstance(value, dict):
+            value = next((value[key] for key in ("work_status", "ticket_state", "task_status", "state_id", "status") if value.get(key)), None)
+        if not isinstance(value, str) or not value:
+            return None
+        return labels.get(value, labels.get(value.lower().replace(" ", "_"), value))
+
+    result = [
         {
             "id": str(row.id),
             "type": row.event_type,
@@ -1454,6 +1465,8 @@ def history(issue, kind=None):
             "field": row.field,
             "before": row.before,
             "after": row.after,
+            "before_label": status_label(row.before) if kind_of(row) == "status" else None,
+            "after_label": status_label(row.after) if kind_of(row) == "status" else None,
             "metadata": row.metadata,
             "reason": (row.metadata or {}).get("reason", ""),
             "actor": user_name(actors.get(row.created_by_id)) or "سامانه",
@@ -1462,6 +1475,15 @@ def history(issue, kind=None):
         }
         for row in rows
     ]
+    if not kind and not any(row["type"] == "record.created" for row in result):
+        creator = User.objects.filter(id=issue.created_by_id).first()
+        result.insert(0, {
+            "id": f"created:{issue.id}", "type": "record.created", "kind": "other", "field": "",
+            "before": None, "after": None, "before_label": None, "after_label": None,
+            "metadata": {}, "reason": "", "actor": user_name(creator) or "سامانه",
+            "created_at": iso(issue.created_at, workspace), "created_text": fa_moment(issue.created_at, workspace),
+        })
+    return result
 
 
 def deadline_states(issues, workspace, now=None):

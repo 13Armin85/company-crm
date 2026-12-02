@@ -137,6 +137,8 @@ export interface HistoryEvent {
   field: string;
   before: unknown;
   after: unknown;
+  before_label?: string | null;
+  after_label?: string | null;
   metadata: Record<string, unknown>;
   reason: string;
   actor: string;

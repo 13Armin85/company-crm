@@ -7,20 +7,20 @@ describe("Persian state labels", () => {
     expect(statusDisplayFa("بازبینی مدیر", "Review")).toBe("بازبینی مدیر");
   });
   it.each([
-    ["Backlog", "فهرست انتظار"],
-    [" backlog ", "فهرست انتظار"],
-    ["Cancelled", "لغوشده"],
-    ["Canceled", "لغوشده"],
-    ["cancceled", "لغوشده"],
-    ["Todo", "برای انجام"],
+    ["Backlog", "در صف انجام"],
+    [" backlog ", "در صف انجام"],
+    ["Cancelled", "غیر قابل انجام"],
+    ["Canceled", "غیر قابل انجام"],
+    ["cancceled", "غیر قابل انجام"],
+    ["Todo", "باز"],
     ["In Progress", "در حال انجام"],
     ["in_progress", "در حال انجام"],
-    ["to_do", "برای انجام"],
-    ["unstarted", "برای انجام"],
+    ["to_do", "باز"],
+    ["unstarted", "باز"],
     ["started", "در حال انجام"],
-    ["Review", "بازبینی"],
-    ["Done", "انجام‌شده"],
-    ["Blocked", "مسدود"],
+    ["Review", "در دست بررسی"],
+    ["Done", "انجام شده"],
+    ["Blocked", "منتظر جواب"],
     ["Custom state", "Custom state"],
   ])("shows %s as %s without changing its stored state", (name, expected) => {
     expect(stateNameFa(name)).toBe(expected);

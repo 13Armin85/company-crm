@@ -604,17 +604,10 @@ def initialize_engine(workspace):
         code="task-status",
         defaults={"title": "وضعیت وظیفه", "is_system": True},
     )
-    for pos, (code, title) in enumerate(
-        (
-            ("todo", "انجام‌نشده"),
-            ("in_progress", "در حال انجام"),
-            ("review", "بازبینی"),
-            ("done", "انجام‌شده"),
-            ("blocked", "مسدود"),
-        )
-    ):
-        LookupValue.objects.get_or_create(
-            category=statuses, code=code, defaults={"title": title, "position": pos}
+    from plane.utils.work_statuses import WORK_STATUSES
+    for pos, (code, title, _) in enumerate(WORK_STATUSES):
+        LookupValue.objects.update_or_create(
+            category=statuses, code=code, defaults={"title": title, "position": pos, "is_active": True}
         )
     # Ticket 6: the leave category (annual, sick, …) is owned by another system; it is never seeded here.
     types = {}

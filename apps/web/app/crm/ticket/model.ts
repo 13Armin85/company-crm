@@ -1,3 +1,4 @@
+import { WORK_STATUS_CATEGORIES, WORK_STATUS_LABELS } from "../work-statuses";
 /** Pure helpers of the ticket core UI (ticket 5); no React, no network. */
 import type { DeadlineState, RoutingConditions, RoutingMethod, RoutingRule, TicketDeadline } from "../api/ticket";
 import { formatWorkingMinutes } from "../workflow/model";
@@ -17,13 +18,7 @@ export const GROUP_CATEGORY: Record<string, WorkCategoryId> = {
   completed: "done",
   cancelled: "done",
 };
-export const STATUS_CATEGORY: Record<string, WorkCategoryId> = {
-  todo: "todo",
-  in_progress: "in_progress",
-  review: "in_progress",
-  blocked: "in_progress",
-  done: "done",
-};
+export const STATUS_CATEGORY = WORK_STATUS_CATEGORIES;
 /** Board column ids (the UI status enum) → category. */
 export const UI_STATUS_CATEGORY: Record<string, WorkCategoryId> = {
   Todo: "todo",
@@ -158,7 +153,7 @@ export const PRESETS = [
   { id: "unassigned", label: "بدون مسئول" },
   { id: "overdue", label: "عقب‌افتاده" },
   { id: "closed", label: "بسته‌شده" },
-  { id: "portal", label: "درگاه: منتظر تریاژ" },
+  { id: "portal", label: "درگاه: منتظر مشتری" },
 ] as const;
 
 export type PresetId = (typeof PRESETS)[number]["id"];
@@ -254,6 +249,7 @@ export function eventTitle(type: string, field: string, metadata: Record<string,
 }
 
 const STATUS_CODES: Record<string, string> = {
+  ...WORK_STATUS_LABELS,
   todo: "برای انجام",
   in_progress: "در حال انجام",
   review: "بازبینی",
@@ -274,7 +270,7 @@ export const HIDDEN_EVENTS = new Set(["record.updated"]);
 export function historyValue(value: unknown, field = ""): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "string" && (field === "ticket_state" || field === "task_status" || field === "status"))
-    return STATUS_CODES[value] ?? auditValue(value, field);
+    return WORK_STATUS_LABELS[value] ?? STATUS_CODES[value] ?? auditValue(value, field);
   if (typeof value === "string" && field === "priority") return PRIORITY_CODES[value] ?? auditValue(value, field);
   if (typeof value === "number") return formatWorkingMinutes(value);
   if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value)) return persianMoment(value);

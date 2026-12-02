@@ -1,3 +1,4 @@
+import { visibleFormLayout } from "./form-layout";
 import { ErrorNotice, ErrorState } from "../error-state";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
@@ -299,18 +300,7 @@ export function EngineRecordForm({
             visibleFields
               ? {
                   ...schema,
-                  layout: {
-                    tabs: [],
-                    sections: [
-                      {
-                        id: "summary",
-                        columns: 1,
-                        bindings: visibleFields
-                          .filter((fieldCode) => schema.fields.some((field) => field.code === fieldCode))
-                          .map((field) => ({ field })),
-                      },
-                    ],
-                  },
+                  layout: visibleFormLayout(schema.layout, visibleFields),
                 }
               : schema
           )}

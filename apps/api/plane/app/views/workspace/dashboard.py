@@ -100,53 +100,12 @@ class DashboardTeamEndpoint(EngineAPIView):
         options = request.query_params.dict()
         options["descendants"] = options.get("descendants") == "true"
         data = team_cards(workspace, request.user, request, options)
-        _issue_idle_alerts(workspace, request.user, data)
         return Response(data)
 
 
 def _issue_idle_alerts(workspace, manager, result):
-    # Idle notifications are meaningful only for members of the production
-    # organization structure; team cards can have a broader viewing scope.
-    with transaction.atomic():
-        settings = type(settings_for(workspace, manager)).objects.select_for_update().get(workspace=workspace, user=manager)
-        if not settings.alert_enabled:
-            return
-        now = timezone.now()
-        # The alert window is the manager's own setting; the zone comes from the work calendar.
-        local = now.astimezone(calendar_zone(workspace))
-        if not settings.workday_start <= local.time() < settings.workday_end:
-            return
-        changed = False
-        last_alerted = dict(settings.last_alerted)
-        start = datetime.combine(local.date(), settings.workday_start, tzinfo=local.tzinfo)
-        for card in result["cards"]:
-            if not any(
-                segment.strip() in {"تولید", "واحد تولید", "سازمان تولید"}
-                for segment in card.get("unit_path", "").split("/")
-            ):
-                continue
-            if card["presence"] != "present" or card["in_progress_count"]:
-                continue
-            since = datetime.fromisoformat(card["last_activity"]).astimezone(local.tzinfo) if card["last_activity"] else start
-            since = max(start, since)
-            if (local - since).total_seconds() < settings.alert_minutes * 60:
-                continue
-            previous = datetime.fromisoformat(last_alerted[card["id"]]) if card["id"] in last_alerted else None
-            if previous and now - previous < timedelta(minutes=settings.alert_minutes):
-                continue
-            Notification.objects.create(
-                workspace=workspace, receiver=manager, sender="crm:dashboard-team",
-                entity_name="team_idle", entity_identifier=card["id"],
-                title="عضو تیم بدون کار در حال انجام",
-                message={"user_id": card["id"], "name": card["name"]},
-                message_stripped=f"{card['name']} در ساعت کاری کار در حال انجام ندارد.",
-                data={"user_id": card["id"]},
-            )
-            last_alerted[card["id"]] = now.isoformat()
-            changed = True
-        if changed:
-            settings.last_alerted = last_alerted
-            settings.save(update_fields=["last_alerted"])
+    # Daily summaries are sent only by the scheduled task, never by a page read.
+    return
 
 
 class DashboardTeamSettingsEndpoint(EngineAPIView):

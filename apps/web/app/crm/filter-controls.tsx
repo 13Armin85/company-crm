@@ -1,3 +1,4 @@
+import { WORK_STATUS_LABELS } from "./work-statuses";
 import { useId, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { CompactMultiSelector, FilterDialog, PersianDatePicker, SearchableSelect } from "@plane/ui";
@@ -12,8 +13,8 @@ import {
   WORKSPACE_TASKS,
 } from "./filter-rules";
 import type { DeadlineFilters, DeadlineMode, IssueFilters, ProjectFilters, ProjectTab } from "./filter-rules";
-import type { Issue, Member, Priority, Project, Status } from "./types";
-import { priorityFa, statusFa, toFa } from "./utils";
+import type { Issue, Member, Priority, Project } from "./types";
+import { priorityFa, toFa } from "./utils";
 
 export function DataFilterButton({ count, open, onClick }: { count: number; open: boolean; onClick: () => void }) {
   return (
@@ -134,7 +135,7 @@ export function IssueFilterDialog({
     setDraftState(next);
     onDraftChange?.(next);
   };
-  const statuses = Object.keys(statusFa) as Status[];
+  const statuses = Object.keys(WORK_STATUS_LABELS);
   const priorities = Object.keys(priorityFa) as Priority[];
   return (
     <FilterDialog
@@ -157,7 +158,7 @@ export function IssueFilterDialog({
           label="وضعیت"
           selected={draft.statuses}
           onChange={(ids) => setDraft({ ...draft, statuses: statuses.filter((id) => ids.includes(id)) })}
-          options={statuses.map((id) => ({ id, title: statusFa[id] }))}
+          options={statuses.map((id) => ({ id, title: WORK_STATUS_LABELS[id] }))}
         />
         <CompactMultiSelector
           label="اولویت"

@@ -1,3 +1,4 @@
+import { WORK_STATUS_UI } from "../work-statuses";
 import { memo, useContext } from "react";
 import { TicketDeadlineBadge } from "../ticket/deadline-badge";
 import { Link } from "react-router";
@@ -15,13 +16,7 @@ import { canChangeIssueStatus } from "../task-access";
 import { ChoiceLabelsContext } from "../choice-label-context";
 
 const statusOptions: Status[] = ["Todo", "In Progress", "Review", "Done", "Blocked"];
-const semanticStatus: Record<string, Status> = {
-  todo: "Todo",
-  in_progress: "In Progress",
-  review: "Review",
-  done: "Done",
-  blocked: "Blocked",
-};
+const semanticStatus = WORK_STATUS_UI;
 
 function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolean }) {
   const { data: user } = useCurrentUser(),

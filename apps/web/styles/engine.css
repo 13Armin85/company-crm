@@ -427,6 +427,18 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.engine-record-summary.engine-record-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--summary-columns, 2), minmax(0, 1fr));
+}
+.engine-record-summary-grid > .engine-record-summary-title {
+  grid-column: 1 / -1;
+}
+@media (max-width: 720px) {
+  .engine-record-summary.engine-record-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .engine-record-card {
   min-width: 0;
 }

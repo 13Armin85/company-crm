@@ -72,7 +72,7 @@ describe("referral form and concise timeline", () => {
         <ReferDialog id="ticket" card={card} mode="refer" onClose={() => {}} />
       </MemoryRouter>
     );
-    expect(html).toContain("برای انجام");
+    expect(html).toContain("باز");
     expect(html).toContain("در حال انجام");
     expect(html).not.toContain(">Todo<");
     expect(html).not.toContain(">In Progress<");

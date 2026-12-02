@@ -1,5 +1,6 @@
+import { WORK_STATUS_LABELS } from "./work-statuses";
 import { parseDateOnly, zonedDateTime } from "@plane/ui";
-import type { Issue, Priority, Project, Status } from "./types";
+import type { Issue, Priority, Project } from "./types";
 import { issueReference, matchesRecordSearch } from "./identifiers";
 
 export const UNASSIGNED = "__unassigned__";
@@ -13,7 +14,7 @@ export interface DeadlineFilters {
   dueTo: string;
 }
 export interface IssueFilters extends DeadlineFilters {
-  statuses: Status[];
+  statuses: string[];
   priorities: Priority[];
   projectIds: string[];
   assigneeIds: string[];
@@ -97,7 +98,12 @@ export function filterIssues(issues: Issue[], filters: IssueFilters, query: stri
   if (deadlineFilterError(filters)) return [];
   return issues.filter(
     (issue) =>
-      (!filters.statuses.length || filters.statuses.includes(issue.status)) &&
+      (!filters.statuses.length ||
+        filters.statuses.includes(issue.status) ||
+        filters.statuses.includes(issue.statusCode || "") ||
+        Object.entries(WORK_STATUS_LABELS).some(
+          ([code, title]) => filters.statuses.includes(code) && issue.statusLabel === title
+        )) &&
       (!filters.priorities.length || filters.priorities.includes(issue.priority)) &&
       (!filters.projectIds.length ||
         filters.projectIds.includes(issue.scope === "workspace" ? WORKSPACE_TASKS : (issue.projectId ?? ""))) &&
