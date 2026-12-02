@@ -114,7 +114,17 @@ export function formPreviewSchema(schema: EntityFormSchema, _mode: "create" | "e
   });
 }
 
-function DragItem({ id, children, label }: { id: string; children: ReactNode; label: string }) {
+function DragItem({
+  id,
+  children,
+  label,
+  section = false,
+}: {
+  id: string;
+  children: ReactNode;
+  label: string;
+  section?: boolean;
+}) {
   const drag = useDraggable({ id }),
     drop = useDroppable({ id });
   return (
@@ -123,7 +133,7 @@ function DragItem({ id, children, label }: { id: string; children: ReactNode; la
         drag.setNodeRef(element);
         drop.setNodeRef(element);
       }}
-      className={`engine-drag-item${drop.isOver ? " is-over" : ""}`}
+      className={`engine-drag-item${section ? " engine-section-drag-item" : ""}${drop.isOver ? " is-over" : ""}`}
       style={{ opacity: drag.isDragging ? 0.5 : 1 }}
     >
       <button type="button" className="engine-drag-handle" aria-label={label} {...drag.attributes} {...drag.listeners}>
@@ -658,7 +668,7 @@ export function FormDesigner({
                   ))}
                 </details>
                 {draft.sections.map((section, sectionIndex) => (
-                  <DragItem key={section.id} id={`section:${section.id}`} label="جابه‌جایی بخش">
+                  <DragItem key={section.id} id={`section:${section.id}`} label="جابه‌جایی بخش" section>
                     <div className="engine-design-section">
                       <header className="engine-section-head">
                         <span className="engine-section-index" aria-hidden="true">
@@ -784,6 +794,10 @@ export function FormDesigner({
                             <button
                               type="button"
                               className={`engine-binding${selected?.section === section.id && selected.field === binding.field ? " selected" : ""}`}
+                              aria-pressed={selected?.section === section.id && selected.field === binding.field}
+                              title={
+                                binding.title || fields.find((f) => f.code === binding.field)?.title || binding.field
+                              }
                               onClick={() => setSelected({ section: section.id, field: binding.field })}
                             >
                               <span className="engine-binding-label">

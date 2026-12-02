@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router";
 import { ErrorState } from "../error-state";
-import { TicketPresetBar } from "../ticket/preset-bar";
-import type { PresetId } from "../ticket/model";
+import { MY_WORK_TABS, myWorkTab } from "../my-work-tabs";
+import type { MyWorkTab } from "../my-work-tabs";
 import { useState } from "react";
 import { CalendarClock, Check, CheckCheck, ArrowUpLeft, LayoutDashboard, List, ListTodo, Plus } from "lucide-react";
 import { zonedDateTime } from "@plane/ui";
@@ -17,7 +17,7 @@ import { TablePagination } from "../table-pagination";
 
 export default function MyWorkPage() {
   const [searchParams] = useSearchParams();
-  const [tab, setTab] = useState(searchParams.get("tab") === "referred" ? "referred" : "all");
+  const [tab, setTab] = useState<MyWorkTab>(() => myWorkTab(searchParams.get("tab")));
   const [view, setView] = useState<"list" | "board">("list");
   const [query, setQuery] = useState("");
   const { data: currentUser, isLoading: userLoading } = useCurrentUser();
@@ -30,20 +30,12 @@ export default function MyWorkPage() {
   const { data: members = [] } = useMembers();
   const today = zonedDateTime(new Date(), currentUser?.timeZone)!.date;
   const search = useDebouncedValue(query);
-  const [preset, setPreset] = useState<PresetId>("all");
-  const paging = useTablePaging("my-work", [search, tab, preset]);
-  const table = useTasksTable({ view: "mine", tab, q: search, today, preset, ...paging, enabled: Boolean(access) });
+  const paging = useTablePaging("my-work", [search, tab]);
+  const table = useTasksTable({ view: "mine", tab, q: search, today, ...paging, enabled: Boolean(access) });
   const visible = table.data?.rows ?? [];
   const counts = table.data?.tab_counts ?? {};
   const isLoading = !access || table.isLoading;
-  const items = [
-    { id: "all", label: "دریافتی‌های فعلی", count: counts.all },
-    { id: "referred", label: "ارجاع شده توسط من", count: counts.referred },
-    { id: "today", label: "امروز و عقب‌افتاده", count: counts.today },
-    { id: "upcoming", label: "پیش‌رو", count: counts.upcoming },
-    { id: "done", label: "انجام‌شده", count: counts.done },
-    { id: "history", label: "همهٔ کارهای من", count: counts.history },
-  ];
+  const items = MY_WORK_TABS.map((item) => ({ id: item.id, label: item.label, count: counts[item.id] }));
   const pager = (
     <TablePagination
       page={table.data?.page ?? 1}
@@ -73,28 +65,28 @@ export default function MyWorkPage() {
       <div className="my-work-overview" aria-label="خلاصه کارهای من">
         {[
           {
-            id: "all",
+            id: "mine" as const,
             title: "کارهای باز",
-            count: counts.all ?? 0,
+            count: counts.mine ?? 0,
             icon: ListTodo,
             tone: "accent",
             note: "دریافتی‌های فعلی شما",
           },
           {
-            id: "today",
-            title: "امروز و عقب‌افتاده",
-            count: counts.today ?? 0,
+            id: "overdue" as const,
+            title: "عقب‌افتاده",
+            count: counts.overdue ?? 0,
             icon: CalendarClock,
             tone: "warm",
             note: "نیازمند توجه شما",
           },
           {
-            id: "upcoming",
-            title: "پیش‌رو",
-            count: counts.upcoming ?? 0,
+            id: "referred" as const,
+            title: "ارجاع‌شده توسط من",
+            count: counts.referred ?? 0,
             icon: ArrowUpLeft,
             tone: "blue",
-            note: "موعدهای بعدی و بدون موعد",
+            note: "پیگیری کارهای ارجاعی",
           },
         ].map(({ id, title, count, icon: Icon, tone, note }) => (
           <button
@@ -151,9 +143,8 @@ export default function MyWorkPage() {
           </div>
         </div>
         <div className="my-work-filters">
-          <TabBar chooserKey="my-work-status" items={items} active={tab} onChange={setTab} />
+          <TabBar items={items} active={tab} onChange={(value) => setTab(myWorkTab(value))} />
           <div className="my-work-filter-tools">
-            <TicketPresetBar value={preset} counts={table.data?.preset_counts} onChange={setPreset} />
             <SearchBox value={query} onChange={setQuery} placeholder="جستجوی عنوان، شناسه یا فرستنده…" />
           </div>
         </div>
@@ -180,20 +171,14 @@ export default function MyWorkPage() {
           <IssueKanbanBoard
             issues={visible}
             onStatusChange={(issue, status) => updateStatus.mutate({ issue, status })}
-            readOnly={tab === "done" || tab === "history"}
+            readOnly={tab === "done"}
             allowTransfer
             transferMembers={members}
             transferDisabled={reassign.isPending}
             onAssigneeChange={(issue, assigneeId) => reassign.mutate({ issue, assigneeId })}
           />
         ) : (
-          <WorkTable
-            issues={visible}
-            code="task"
-            readOnly={tab === "done" || tab === "history"}
-            allowTransfer
-            personal
-          />
+          <WorkTable issues={visible} code="task" readOnly={tab === "done"} allowTransfer personal />
         )}
         {!isLoading && visible.length > 0 && pager}
       </section>

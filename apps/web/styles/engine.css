@@ -6007,7 +6007,7 @@ body:has(.engine-workspace) .selector-single-option[data-selected] {
   gap: 16px;
   align-items: start;
 }
-.engine-form-studio .engine-field-library,
+.engine-form-studio .engine-library,
 .engine-form-studio .engine-binding-settings {
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -6032,7 +6032,7 @@ body:has(.engine-workspace) .selector-single-option[data-selected] {
   border-radius: 10px;
   margin-block: 6px;
 }
-.engine-form-studio .engine-form-canvas {
+.engine-form-studio .engine-design-canvas {
   min-height: 420px;
   padding: 16px;
   border: 1px dashed var(--border);
@@ -6126,5 +6126,91 @@ body:has(.engine-workspace) .selector-single-option[data-selected] {
   }
   .engine-form-studio .engine-live-preview {
     padding: 14px;
+  }
+}
+
+/* Keep the section canvas wide enough for its real field layout. */
+.engine-form-studio .engine-designer-columns {
+  grid-template-columns: minmax(180px, 0.55fr) minmax(0, 2fr);
+}
+.engine-form-studio .engine-binding-settings {
+  grid-column: 1 / -1;
+  position: static;
+}
+.engine-form-studio .engine-section-drag-item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  margin-block: 16px;
+}
+.engine-section-drag-item > .engine-drag-handle {
+  margin-top: 16px;
+}
+.engine-form-studio .engine-design-section {
+  min-width: 0;
+  width: 100%;
+}
+.engine-form-studio .engine-design-section > header.engine-section-head {
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  gap: 8px 12px;
+}
+.engine-form-studio .engine-section-meta {
+  grid-column: 2;
+  grid-row: 2;
+  justify-content: flex-start;
+}
+.engine-form-studio .engine-section-head > button {
+  grid-column: 3;
+  grid-row: 1;
+}
+.engine-form-studio .engine-section-title-field input {
+  width: 100%;
+  margin-inline-start: 0;
+}
+.engine-studio-field-grid > .engine-drag-item {
+  margin-block: 0;
+  align-content: start;
+}
+.engine-studio-field-grid > .engine-drag-item > button:not(.engine-binding) {
+  width: 26px;
+  height: 28px;
+  padding: 3px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+}
+.engine-studio-field-grid > .engine-drag-item > button:not(.engine-binding):hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--accent);
+}
+.engine-studio-field-grid .engine-binding {
+  align-items: center;
+  white-space: nowrap;
+}
+.engine-studio-field-grid .engine-binding-label {
+  min-width: 0;
+}
+@media (min-width: 1600px) {
+  .engine-form-studio .engine-designer-columns {
+    grid-template-columns: 200px minmax(520px, 1fr) 260px;
+  }
+  .engine-form-studio .engine-binding-settings {
+    grid-column: auto;
+    position: sticky;
+  }
+}
+@media (max-width: 800px) {
+  .engine-form-studio .engine-designer-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .engine-form-studio .engine-design-canvas {
+    padding: 12px;
+  }
+  .engine-form-studio .engine-design-section {
+    padding: 10px;
+  }
+  .engine-studio-field-grid {
+    gap: 6px;
   }
 }

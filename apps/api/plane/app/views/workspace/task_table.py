@@ -120,6 +120,7 @@ class TaskTableEndpoint(BaseAPIView):
         today = parse_day(request.query_params.get("today")) or timezone.localdate()
         received = assigned & ~Q(created_by=user) & ~DONE & ~ARCHIVED
         if view == "mine":
+            from plane.app.services.ticket_core import overdue_q
             # A sent task remains in the sender's own work alongside the recipient's.
             personal = personal_issue_q(user, slug)
             mine = personal & (assigned | Q(assignee=user) | Q(created_by=user)) & ~ARCHIVED
@@ -127,6 +128,8 @@ class TaskTableEndpoint(BaseAPIView):
             tab_filters = {
                 "all": open_rows,
                 "history": personal,
+                "mine": personal & assigned & ~DONE & ~ARCHIVED,
+                "overdue": personal & overdue_q() & ~ARCHIVED,
                 "done": personal & DONE,
                 "referred": referred_by_me & ~ARCHIVED,
                 "today": open_rows & Q(target_date__isnull=False, target_date__lte=today),
