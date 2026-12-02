@@ -63,9 +63,9 @@ def test_repeated_referrals_ignore_stale_form_recipient_in_every_surface(org, in
         assert len(matching) == 1, table.data
         item = matching[0]
         table_recipient = item["assignee_details"][0]["id"] if in_project else item["assignee_id"]
-        assert table_recipient == str(recipient.id)
+        assert str(table_recipient) == str(recipient.id)
         assert str(item["created_by"]) == str(org["employee"].id)
-        assert item["created_by_detail"]["id"] == str(org["employee"].id)
+        assert str(item["created_by_detail"]["id"]) == str(org["employee"].id)
     record.refresh_from_db()
     assert record.data["assignee"] == str(org["employee"].id)
 
@@ -73,9 +73,11 @@ def test_repeated_referrals_ignore_stale_form_recipient_in_every_surface(org, in
 def test_multiple_current_recipients_have_same_primary_for_every_viewer(org):
     from plane.app.views.workspace.task_history import PersonalIssueSerializer
     legacy_form(org)
-    issue = ticket(org, org["employee"])
-    IssueAssignee.objects.create(workspace=org["workspace"], issue=issue, assignee=org["colleague"])
+    project = Project.objects.create(workspace=org["workspace"], name="Multiple recipients", identifier="MULTI")
+    state = State.objects.create(workspace=org["workspace"], project=project, name="باز", group="unstarted", default=True)
+    issue = ticket(org, org["employee"], project=project, state=state)
+    IssueAssignee.objects.create(workspace=org["workspace"], project=project, issue=issue, assignee=org["colleague"])
     issue.current_assignments = list(issue.issue_assignee.select_related("assignee"))
     for viewer in [org["admin"], org["employee"], org["colleague"]]:
         data = PersonalIssueSerializer(issue, context={"user_id": viewer.id}).data
-        assert data["assignee_details"][0]["id"] == str(org["employee"].id)
+        assert str(data["assignee_details"][0]["id"]) == str(org["employee"].id)
