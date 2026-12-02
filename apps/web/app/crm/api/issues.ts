@@ -184,6 +184,10 @@ export const useReassignIssue = (slug: string) => {
       client.invalidateQueries({ queryKey: ["issues", slug] });
       client.invalidateQueries({ queryKey: ["task-history", slug] });
       toastSuccess("تیکت ارجاع شد");
+      client.invalidateQueries({ queryKey: ["entity-engine", slug] });
+      client.invalidateQueries({ queryKey: ["ticket-core", slug] });
+      client.invalidateQueries({ queryKey: ["ticket-history", slug] });
+      client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
       client.invalidateQueries({ queryKey: ["notifications", slug] });
     },
     onError: (error) => toastError(error, "انتقال کار انجام نشد"),

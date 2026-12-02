@@ -281,7 +281,7 @@ def all_values(entity, row=None, native=None, subtype=None):
                             str,
                             native.issue_assignee.filter(
                                 deleted_at__isnull=True
-                            ).values_list("assignee_id", flat=True),
+                            ).order_by("created_at", "id").values_list("assignee_id", flat=True),
                         )
                     )
                     if source == "assignee_ids"
@@ -289,7 +289,7 @@ def all_values(entity, row=None, native=None, subtype=None):
                 )
             elif is_ticket_recipient_alias(entity, field):
                 assignees = list(
-                    native.issue_assignee.filter(deleted_at__isnull=True).values_list("assignee_id", flat=True)
+                    native.issue_assignee.filter(deleted_at__isnull=True).order_by("created_at", "id").values_list("assignee_id", flat=True)
                 )
                 values[code] = str(assignees[0]) if assignees else None
     return values
@@ -950,7 +950,7 @@ def save_native(
             if alias and is_ticket_recipient_alias(entity, alias):
                 selected = values.get("assignee")
                 current = (
-                    native.issue_assignee.filter(deleted_at__isnull=True).values_list("assignee_id", flat=True).first()
+                    native.issue_assignee.filter(deleted_at__isnull=True).order_by("created_at", "id").values_list("assignee_id", flat=True).first()
                     if native
                     else None
                 )
@@ -1382,7 +1382,7 @@ def save_record(entity, user, payload, request=None, identifier=None):
                             str,
                             native.issue_assignee.filter(
                                 deleted_at__isnull=True
-                            ).values_list("assignee_id", flat=True),
+                            ).order_by("created_at", "id").values_list("assignee_id", flat=True),
                         )
                     )
                     if source == "assignee_ids"
@@ -1390,7 +1390,7 @@ def save_record(entity, user, payload, request=None, identifier=None):
                 )
             elif is_ticket_recipient_alias(entity, field):
                 assignees = list(
-                    native.issue_assignee.filter(deleted_at__isnull=True).values_list("assignee_id", flat=True)
+                    native.issue_assignee.filter(deleted_at__isnull=True).order_by("created_at", "id").values_list("assignee_id", flat=True)
                 )
                 values[code] = str(assignees[0]) if assignees else None
     custom = {

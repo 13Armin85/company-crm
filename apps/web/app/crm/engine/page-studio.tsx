@@ -54,9 +54,11 @@ export function tableColumnChoices(
         if (field && (!field.is_active || field.table_visible === false)) return [];
         const title = binding.title || field?.title || nativeField?.title;
         if (!title) return [];
-        const names = new Set([title, nativeField?.title, ...(nativeField?.aliases || [])]
-          .filter((name): name is string => Boolean(name))
-          .map(normalizePersianSearch));
+        const names = new Set(
+          [title, nativeField?.title, ...(nativeField?.aliases || [])]
+            .filter((name): name is string => Boolean(name))
+            .map(normalizePersianSearch)
+        );
         const native = surface.native_columns.find((column) => names.has(normalizePersianSearch(column)));
         if (!native && !field) return [];
         return [
@@ -77,6 +79,8 @@ export function tableColumnChoices(
             title: bindings.find((binding) => binding.field === field.code)?.title || field.title,
           })),
       ];
+  if (surface.native_columns.includes("ایجادکنندهٔ تیکت"))
+    columns.push({ id: "native:ایجادکنندهٔ تیکت", title: "ایجادکنندهٔ تیکت" });
   return columns.filter((column, index) => columns.findIndex((other) => other.id === column.id) === index);
 }
 export function keepFormColumns(columns: string[], choices: { id: string }[]) {

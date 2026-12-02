@@ -34,7 +34,7 @@ class PersonalIssueSerializer(serializers.ModelSerializer):
     def get_assignee_details(self, issue):
         assignments = sorted(
             issue.current_assignments,
-            key=lambda row: row.assignee_id != self.context["user_id"],
+            key=lambda row: (row.created_at, str(row.id)),
         )
         return UserLiteSerializer([row.assignee for row in assignments], many=True).data
 

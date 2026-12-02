@@ -106,6 +106,7 @@ export const WorkTable = memo(function WorkTable({
           <th scope="col">اولویت</th>
           <th scope="col">موعد</th>
           <th scope="col">مسئول</th>
+          <th scope="col">ایجادکنندهٔ تیکت</th>
           <th scope="col">عملیات</th>
         </tr>
       </thead>
@@ -172,6 +173,12 @@ export const WorkTable = memo(function WorkTable({
                 ) : (
                   <span className="ticket-pill ticket-pill-warning">بدون مسئول</span>
                 )}
+              </div>
+            </td>
+            <td>
+              <div className="surface-work-assignee">
+                <Avatar member={issue.sender} size="sm" />
+                <span>{issue.sender?.displayName || "نامشخص"}</span>
               </div>
             </td>
             <td className="surface-work-actions">

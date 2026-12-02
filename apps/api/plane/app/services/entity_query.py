@@ -56,7 +56,7 @@ from .entity_records import (
     edit_grants,
     field_edit_action,
 )
-from .entity_schema import schema_fields, role_ids, can_field
+from .entity_schema import schema_fields, role_ids, can_field, is_ticket_recipient_alias
 from .entity_rules import normalize, condition_fields, formula_fields
 from .access_control import has_permission
 
@@ -357,6 +357,12 @@ class EntityQuery:
     def source_expression(self, field):
         kind, code = field["kind"], field["code"]
         source = field["binding"].get("source")
+        if is_ticket_recipient_alias(self.entity, field):
+            # Legacy form JSON is a creation snapshot; referrals live in IssueAssignee.
+            current = IssueAssignee.objects.filter(
+                workspace=self.entity.workspace, issue_id=OuterRef("source_id"), deleted_at__isnull=True
+            ).order_by("created_at", "id")
+            return Cast(Subquery(current.values("assignee_id")[:1]), output_type(kind))
         if field["config"].get("relation_lookup"):
             lookup = field["config"]["relation_lookup"]
             head, tail = lookup["path"].split(".", 1)
@@ -406,7 +412,7 @@ class EntityQuery:
                 return ToJSON(
                     ArraySubquery(
                         IssueAssignee.objects.filter(issue_id=OuterRef("source_id"))
-                        .order_by("assignee_id")
+                        .order_by("created_at", "id")
                         .values("assignee_id")
                     )
                 )

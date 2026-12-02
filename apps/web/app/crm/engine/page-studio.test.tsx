@@ -26,6 +26,17 @@ const surface = {
 } as unknown as SurfaceSchema;
 
 describe("table columns from form layout", () => {
+  it("keeps creator metadata available without adding an editable creator input to the form", () => {
+    const choices = tableColumnChoices(
+      { ...surface, native_columns: [...surface.native_columns, "ایجادکنندهٔ تیکت"] },
+      layout,
+      layout.sections[0].bindings
+    );
+    expect(choices.filter((choice) => choice.id === "native:ایجادکنندهٔ تیکت")).toEqual([
+      { id: "native:ایجادکنندهٔ تیکت", title: "ایجادکنندهٔ تیکت" },
+    ]);
+    expect(keepFormColumns(["native:ایجادکنندهٔ تیکت"], choices)).toEqual(["native:ایجادکنندهٔ تیکت"]);
+  });
   it("offers one column per field in the form and omits unrelated native and library fields", () => {
     const bindings = layout.sections.flatMap((section) => section.bindings);
     expect(tableColumnChoices(surface, layout, bindings)).toEqual([

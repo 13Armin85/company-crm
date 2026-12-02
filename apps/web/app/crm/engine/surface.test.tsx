@@ -6,6 +6,8 @@ import { configureNativeFields, SurfaceFieldValue, SurfaceTable, visibleSurfaceC
 import type { NativeField, SurfaceSchema } from "./surface";
 import { createTableTabId, reorderColumn } from "./page-studio";
 import { useUIStore } from "../store";
+import { WorkTable } from "./work-table";
+import { mapIssue, mapWorkspaceTask } from "../api/mappers";
 
 const native: NativeField = {
   code: "description",
@@ -17,6 +19,54 @@ const native: NativeField = {
 };
 
 describe("persistent table operations", () => {
+  it.each(["project", "workspace"])(
+    "renders the immutable creator separately from the current %s recipient",
+    (scope) => {
+      const raw = {
+        id: "ticket-one",
+        name: "Ticket",
+        created_by: "creator",
+        created_by_detail: { id: "creator", display_name: "Original creator" },
+        assignee_details: [{ id: "receiver", display_name: "Current receiver" }],
+        assignee_id: "receiver",
+        assignee_detail: { id: "receiver", display_name: "Current receiver" },
+      };
+      const issue = scope === "project" ? mapIssue(raw, "project", [], []) : mapWorkspaceTask(raw, []);
+      const client = new QueryClient();
+      const html = renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <WorkTable issues={[issue]} readOnly />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+      expect(html).toContain("ایجادکنندهٔ تیکت");
+      expect(html).toContain("Current receiver");
+      expect(html).toContain('data-column="native:ایجادکنندهٔ تیکت"');
+      const creatorCell = html.split('<td data-column="native:ایجادکنندهٔ تیکت"')[1]?.split("</td>")[0];
+      expect(creatorCell).toContain("Original creator");
+      expect(creatorCell).not.toContain("Current receiver");
+    }
+  );
+  it("shows the creator column in existing work tables and saved tabs", () => {
+    const creator = "native:ایجادکنندهٔ تیکت";
+    const provided = ["native:عنوان کار", "native:مسئول", creator, "native:عملیات"];
+    expect(visibleSurfaceColumns(["native:عنوان کار", "native:مسئول"], provided, [], false)).toEqual([
+      "native:عنوان کار",
+      "native:مسئول",
+      creator,
+      "native:عملیات",
+    ]);
+    expect(visibleSurfaceColumns([creator, "native:عنوان کار"], provided, [], false)).toEqual([
+      creator,
+      "native:عنوان کار",
+      "native:عملیات",
+    ]);
+    expect(visibleSurfaceColumns(["native:عنوان کار"], provided, [creator], false)).toEqual([
+      "native:عنوان کار",
+      "native:عملیات",
+    ]);
+  });
   it("keeps row operations when saved or personal columns omit them", () => {
     expect(
       visibleSurfaceColumns(["native:عنوان کار"], ["native:عنوان کار", "native:عملیات"], ["native:عملیات"], false)
