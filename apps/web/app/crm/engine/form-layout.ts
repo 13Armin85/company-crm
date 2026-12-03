@@ -38,7 +38,8 @@ export function draftFormSchema(
       library.find((field) => field.code === binding.field) ||
       schema.fields.find((field) => field.code === binding.field);
     if (!definition || fields.some((field) => field.code === binding.field)) continue;
-    const config = { ...definition.config };
+    // Keep contextual server rules (e.g. project-scoped choices) in the draft preview.
+    const config = { ...(schema.fields.find((field) => field.code === binding.field)?.config || definition.config) };
     for (const key of [
       "required",
       "hidden",

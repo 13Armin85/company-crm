@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SchemaDrivenForm, changeFormValue } from "@plane/ui";
 import type { EntityFormSchema } from "@plane/ui";
+import { draftFormSchema } from "./form-layout";
 
 const schema: EntityFormSchema = {
   entity: "ticket",
@@ -57,5 +58,30 @@ describe("project-dependent subsystem controls", () => {
   it("preserves the current selection and state identity when the same project is selected again", () => {
     const values = { project: "project-a", subsystems: ["subsystem-a"] };
     expect(changeFormValue(schema, values, "project", "project-a")).toBe(values);
+  });
+  it("keeps the server dependency when previewing a field reused from another form", () => {
+    const preview = draftFormSchema(schema, schema.layout, [
+      {
+        id: "subsystems",
+        code: "subsystems",
+        title: "زیرسیستم",
+        kind: "relation",
+        config: { multiple: true, relation_id: "project-relation" },
+        lookup: null,
+        relation_entity: "subsystems",
+        is_active: true,
+        help_text: "",
+        placeholder: "",
+        used_at: null,
+        hidden_from_form: false,
+        show_in_summary: false,
+        searchable: false,
+        filterable: false,
+        table_visible: true,
+      },
+    ]);
+    expect(preview.fields.find((field) => field.code === "subsystems")?.config.parent_required).toBe(true);
+    expect(preview.fields.find((field) => field.code === "subsystems")?.config.depends_on).toBe("project");
+    expect(preview.fields.find((field) => field.code === "subsystems")?.config.relation_id).toBeUndefined();
   });
 });
