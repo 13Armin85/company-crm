@@ -1,6 +1,7 @@
 """A work reference to a project child must use that project's indexed edges."""
 
 from copy import deepcopy
+import json
 from uuid import uuid4
 
 import pytest
@@ -65,6 +66,8 @@ def test_schema_and_options_use_project_dependency_including_resolving(scoped):
     assert options(scoped, parent=str(projects[2].id))["count"] == 0
     assert options(scoped, parent=str(projects[0].id), selected=children[1]["id"], resolve="true")["results"] == []
     assert options(scoped, parent=str(uuid4()))["results"] == []
+    filtered = options(scoped, parent=str(projects[0].id), filter=json.dumps({"field": "title", "op": "not_empty"}))
+    assert {row["id"] for row in filtered["results"]} == {children[0]["id"]}
     library = options(scoped, parent=str(projects[0].id), library="true")
     assert {row["id"] for row in library["results"]} == {children[0]["id"]}
 
@@ -112,6 +115,17 @@ def test_reparenting_cannot_make_existing_work_inconsistent(scoped):
     }, format="json")
     assert moved.status_code == 400, moved.data
     assert rule.links.filter(left_id=children[0]["id"], right_id=projects[0].id).exists()
+
+
+def test_native_issue_api_cannot_bypass_subsystem_scope(scoped):
+    workspace, _, client, _, _, rule, projects, children = scoped
+    url = f"/api/workspaces/{workspace.slug}/projects/{projects[0].id}/issues/"
+    invalid = client.post(url, {"name": "Native invalid", "custom_fields": {rule.right_field.code: [children[1]["id"]]}}, format="json")
+    assert invalid.status_code == 400 and rule.right_field.code in invalid.data, invalid.data
+    valid = client.post(url, {"name": "Native valid", "custom_fields": {rule.right_field.code: [children[0]["id"]]}}, format="json")
+    assert valid.status_code == 201, valid.data
+    changed = client.patch(url + str(valid.data["id"]) + "/", {"custom_fields": {rule.right_field.code: [children[1]["id"]]}}, format="json")
+    assert changed.status_code == 400 and rule.right_field.code in changed.data, changed.data
     project = client.get(endpoint(workspace, f'entities/project/records/{projects[0].id}/')).data
     detached = client.patch(endpoint(workspace, f'entities/project/records/{projects[0].id}/'), {
         "revision": project["revision"], "values": {rule.right_field.code: []},
