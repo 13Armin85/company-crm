@@ -332,19 +332,34 @@
 .designer-inspector-layer {
   position: fixed;
   inset: 0;
-  z-index: 70;
-  pointer-events: none;
+  z-index: 90;
+}
+.designer-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(15 23 42 / 42%);
+  backdrop-filter: blur(3px);
+}
+.designer-modal-position {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
 }
 .engine-form-studio.engine-form-builder.designer-inspector-layer .engine-binding-settings {
+  display: flex;
+  flex-direction: column;
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
-  position: absolute;
-  inset-inline-end: 20px;
-  top: 80px;
-  bottom: 20px;
-  width: min(370px, calc(100vw - 32px));
-  overflow: auto;
-  padding: 20px;
+  position: relative;
+  inset: auto;
+  width: min(680px, 100%);
+  max-height: calc(100dvh - 48px);
+  overflow: hidden;
+  padding: 24px;
   border: 1px solid var(--builder-line);
   border-radius: 16px;
   background: var(--surface);
@@ -352,8 +367,8 @@
   pointer-events: auto;
 }
 .designer-inspector-layer .engine-side-panel-heading {
-  position: sticky;
-  top: -20px;
+  flex-shrink: 0;
+  position: static;
   background: var(--surface);
   z-index: 1;
   padding-block: 12px;
@@ -376,12 +391,24 @@
   cursor: pointer;
 }
 .designer-inspector-layer fieldset.designer-inspector-controls {
+  min-height: 0;
+  flex: 1 1 auto;
   display: grid;
   min-width: 0;
   border: 0;
   padding: 0;
   margin: 0;
   gap: 16px;
+  max-height: calc(100dvh - 250px);
+  overflow-y: auto;
+  padding-inline-end: 8px;
+}
+.designer-modal-footer {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 .designer-inspector-controls > label {
   display: grid;

@@ -1,6 +1,6 @@
 import { draftFormSchema, formWithColumns } from "./form-layout";
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import type { CSSProperties, ReactNode } from "react";
 import {
   DndContext,
@@ -209,8 +209,6 @@ export function FormDesigner({
   const selectedField = fields.find((f) => f.code === selected?.field);
   const closeInspector = () => {
     setSelected(undefined);
-    if (selected && typeof document !== "undefined")
-      document.getElementById(`designer-field-${selected.section}-${selected.field}`)?.focus({ preventScroll: true });
   };
   // Conditions may only compare inputs that are on this form, never the input they belong to.
   const formFieldCodes = new Set(
@@ -600,7 +598,7 @@ export function FormDesigner({
                   </Button>
                 </div>
                 <div className="designer-canvas-toolbar">
-                  <span>?????? ????????</span>
+                  <span>چیدمان ورودی‌ها</span>
                   {canPublish && (
                     <div className="engine-studio-column-picker" role="group" aria-label="تعداد ستون‌های فرم">
                       {([1, 2, 3] as const).map((count) => (
@@ -818,11 +816,6 @@ export function FormDesigner({
                               }
                               onClick={() => {
                                 setSelected({ section: section.id, field: binding.field });
-                                requestAnimationFrame(() =>
-                                  document
-                                    .getElementById(`designer-inspector-${entity.code}`)
-                                    ?.focus({ preventScroll: true })
-                                );
                               }}
                             >
                               <DesignerFieldCard
@@ -884,30 +877,24 @@ export function FormDesigner({
                   </DragItem>
                 ))}
               </main>
-              {viewMode === "layout" &&
-                !editingField &&
-                !creatingField &&
-                selectedBinding &&
-                selectedField &&
-                typeof document !== "undefined" &&
-                createPortal(
-                  <div className="engine-form-studio engine-form-builder designer-inspector-layer">
-                    <aside
+              {viewMode === "layout" && !editingField && !creatingField && selectedBinding && selectedField && (
+                <Dialog
+                  open
+                  onClose={closeInspector}
+                  className="engine-form-studio engine-form-builder designer-inspector-layer"
+                >
+                  <div className="designer-modal-backdrop" aria-hidden="true" />
+                  <div className="designer-modal-position">
+                    <DialogPanel
                       className="engine-binding-settings"
                       id={`designer-inspector-${entity.code}`}
                       tabIndex={-1}
                       aria-label="تنظیمات ورودی انتخاب‌شده"
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape" && !event.defaultPrevented) {
-                          event.stopPropagation();
-                          closeInspector();
-                        }
-                      }}
                     >
                       <div className="engine-side-panel-heading">
                         <span className="engine-step-badge">۳</span>
                         <div>
-                          <h3>تنظیمات ورودی</h3>
+                          <DialogTitle as="h3">تنظیمات ورودی</DialogTitle>
                           <p>رفتار ورودی انتخاب‌شده را فقط در همین فرم تغییر دهید.</p>
                         </div>
                         <button
@@ -1089,10 +1076,15 @@ export function FormDesigner({
                           </div>
                         )}
                       </fieldset>
-                    </aside>
-                  </div>,
-                  document.body
-                )}
+                      <footer className="designer-modal-footer">
+                        <Button variant="secondary" onClick={closeInspector}>
+                          تمام، بازگشت به فرم
+                        </Button>
+                      </footer>
+                    </DialogPanel>
+                  </div>
+                </Dialog>
+              )}
             </div>
           </DndContext>
         </fieldset>
