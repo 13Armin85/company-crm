@@ -11,6 +11,7 @@ import type { MarkdownStorage } from "tiptap-markdown";
 import { CoreEditorExtensions } from "@/extensions";
 // helpers
 import { getEditorRefHelpers } from "@/helpers/editor-ref";
+import { syncEditorContent } from "@/helpers/sync-content";
 // props
 import { CoreEditorProps } from "@/props";
 // types
@@ -88,10 +89,10 @@ export const useEditor = (props: TEditorHookProps) => {
       onTransaction: () => {
         onTransaction?.();
       },
-      onUpdate: ({ editor, transaction }) => {
+      onUpdate: ({ editor: activeEditor, transaction }) => {
         // Check if this update is only due to migration update
         const isMigrationUpdate = transaction?.getMeta("uniqueIdOnlyChange") === true;
-        onChange?.(editor.getJSON(), editor.getHTML(), { isMigrationUpdate });
+        onChange?.(activeEditor.getJSON(), activeEditor.getHTML(), { isMigrationUpdate });
       },
       onDestroy: () => handleEditorReady?.(false),
       onFocus: onEditorFocus,
@@ -105,20 +106,10 @@ export const useEditor = (props: TEditorHookProps) => {
     // supported and value is undefined when the data from swr is not populated
     if (value == null) return;
     if (editor) {
-      const { uploadInProgress: isUploadInProgress } = editor.storage.utility;
-      if (!editor.isDestroyed && !isUploadInProgress) {
-        try {
-          editor.commands.setContent(value, false, {
-            preserveWhitespace: true,
-          });
-          if (editor.state.selection) {
-            const docLength = editor.state.doc.content.size;
-            const relativePosition = Math.min(editor.state.selection.from, docLength - 1);
-            editor.commands.setTextSelection(relativePosition);
-          }
-        } catch (error) {
-          console.error("Error syncing editor content with external value:", error);
-        }
+      try {
+        syncEditorContent(editor, value);
+      } catch (error) {
+        console.error("Error syncing editor content with external value:", error);
       }
     }
   }, [editor, value, id]);
@@ -133,8 +124,8 @@ export const useEditor = (props: TEditorHookProps) => {
   // subscribe to assets list changes
   const assetsList = useEditorState({
     editor,
-    selector: ({ editor }) => ({
-      assets: editor?.storage.utility?.assetsList ?? [],
+    selector: ({ editor: activeEditor }) => ({
+      assets: activeEditor?.storage.utility?.assetsList ?? [],
     }),
   });
   // trigger callback when assets list changes
