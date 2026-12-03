@@ -470,6 +470,9 @@ def schema_fields(entity, subtype=None, draft=False, version=None):
         if field["hidden_from_form"]:
             field["config"]["readonly"] = True
         result[code] = field
+    from .relation_dependencies import configure_relation_dependencies
+
+    configure_relation_dependencies(entity, result)
     if cache is not None:
         cache[cache_key] = deepcopy((layout, result))
     return layout, result

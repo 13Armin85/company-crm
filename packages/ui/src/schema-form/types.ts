@@ -76,6 +76,8 @@ export interface FieldConfig {
   stars?: number;
   multiple?: boolean;
   depends_on?: string;
+  parent_required?: boolean;
+  empty_message?: string;
   extensions?: string[];
   max_file_size?: number;
   formula?: Formula;

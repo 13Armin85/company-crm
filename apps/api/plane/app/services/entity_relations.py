@@ -342,6 +342,12 @@ def validate_relation_values(
         if not multiple and len(identifiers) > 1:
             raise ValidationError({code: "این سمت ارتباط فقط یک رکورد می‌پذیرد."})
         current = getattr(request, "_engine_record_id", None)
+        from .relation_dependencies import validate_work_project_links
+
+        try:
+            validate_work_project_links(entity, relation, direction, current, identifiers)
+        except ValidationError as exc:
+            raise ValidationError({code: exc.detail})
         if entries is None and any(
             item["config"].get("required") for item in relation.link_fields or []
         ):

@@ -703,6 +703,9 @@ class EngineOptionsEndpoint(EngineAPIView):
                 )
             )
             field["binding"] = {}
+            from plane.app.services.relation_dependencies import configure_relation_dependencies
+
+            configure_relation_dependencies(entity, {**fields, field_code: field})
         if not field or not can_field(field, role_ids(request.user, entity.workspace)) or field["config"].get("hidden"):
             raise PermissionDenied("مجوز مشاهده این فیلد را ندارید.")
         query, (offset, size) = request.query_params.get("search", "")[:200], page(request)
@@ -789,6 +792,9 @@ class EngineOptionsEndpoint(EngineAPIView):
                 if target.adapter
                 else record_queryset(target, request.user, request)
             )
+            from plane.app.services.relation_dependencies import project_scoped_rows
+
+            rows = project_scoped_rows(entity, request.user, field, rows, request.query_params.get("parent"), request)
             if resolving:
                 rows = rows.filter(id__in=selected)
             elif not target.adapter:

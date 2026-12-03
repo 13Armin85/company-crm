@@ -30,6 +30,7 @@ function useOptionSource(
   const [options, setOptions] = useState<SchemaOption[]>([]),
     [labels, setLabels] = useState<Record<string, string>>({});
   const [count, setCount] = useState(0),
+    [loaded, setLoaded] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const selectedKey = selected.join(",");
@@ -39,7 +40,7 @@ function useOptionSource(
   const hasLoader = Boolean(loadOptions);
   useEffect(() => {
     const { field: current, loadOptions: load } = latest.current;
-    if (!load || !selectedKey) return;
+    if (!load || !selectedKey || (current.config.parent_required && !parent)) return;
     let live = true;
     void load(current, "", 1, parent, selectedKey.split(","), true)
       // eslint-disable-next-line promise/always-return -- only updates local labels.
@@ -52,7 +53,7 @@ function useOptionSource(
     };
   }, [field.code, hasLoader, parent, selectedKey]);
   useEffect(() => {
-    if (!active || !hasLoader) return;
+    if (!active || !hasLoader || (field.config.parent_required && !parent)) return;
     let live = true;
     const timer = window.setTimeout(() => {
       const { field: current, loadOptions: load } = latest.current;
@@ -68,6 +69,7 @@ function useOptionSource(
           );
           setLabels((old) => ({ ...old, ...Object.fromEntries(data.results.map((r) => [r.id, r.title])) }));
           setCount(data.count);
+          setLoaded(true);
         })
         .catch(() => {
           if (live) setError("دریافت گزینه‌ها انجام نشد؛ دوباره تلاش کنید.");
@@ -80,9 +82,11 @@ function useOptionSource(
       live = false;
       window.clearTimeout(timer);
     };
-  }, [field.code, hasLoader, active, page, parent, query]);
+  }, [field.code, field.config.parent_required, hasLoader, active, page, parent, query]);
   return {
     options,
+    loaded,
+    hasLoader,
     busy,
     error,
     query,
@@ -97,7 +101,7 @@ function useOptionSource(
   };
 }
 
-function OptionStatus({ source }: { source: ReturnType<typeof useOptionSource> }) {
+function OptionStatus({ source, emptyMessage }: { source: ReturnType<typeof useOptionSource>; emptyMessage?: string }) {
   return (
     <>
       {source.busy && (
@@ -106,9 +110,9 @@ function OptionStatus({ source }: { source: ReturnType<typeof useOptionSource> }
         </p>
       )}
       <ErrorNotice message={source.error} />
-      {!source.busy && !source.error && source.options.length === 0 && (
+      {!source.busy && !source.error && (source.loaded || !source.hasLoader) && source.options.length === 0 && (
         <p role="status" className="schema-picker-status">
-          {source.query ? "نتیجه‌ای یافت نشد." : "گزینه‌ای برای انتخاب وجود ندارد."}
+          {source.query ? "نتیجه‌ای یافت نشد." : emptyMessage || "گزینه‌ای برای انتخاب وجود ندارد."}
         </p>
       )}
       {source.hasMore && (
@@ -166,7 +170,9 @@ function OptionField({
               aria-label={field.title}
               aria-invalid={invalid}
               aria-describedby={`${id}-help`}
-              placeholder={field.placeholder || "انتخاب…"}
+              placeholder={
+                field.config.parent_required && !parent ? "ابتدا پروژه را انتخاب کنید" : field.placeholder || "انتخاب…"
+              }
               displayValue={(current: string | null) => (current ? source.label(current) : "")}
               onChange={(event) => source.search(event.target.value)}
             />
@@ -202,7 +208,7 @@ function OptionField({
                 {option.disabled && " (غیرفعال)"}
               </ComboboxOption>
             ))}
-            <OptionStatus source={source} />
+            <OptionStatus source={source} emptyMessage={field.config.empty_message} />
           </ComboboxOptions>
         </Combobox>
       </div>
@@ -240,7 +246,11 @@ function OptionField({
           disabled={disabled}
           onClick={source.activate}
         >
-          <span>{field.placeholder || `انتخاب ${field.title}`}</span>
+          <span>
+            {field.config.parent_required && !parent
+              ? "ابتدا پروژه را انتخاب کنید"
+              : field.placeholder || `انتخاب ${field.title}`}
+          </span>
           <span className="selector-trigger-meta">
             <span className="selector-count">{selected.length.toLocaleString("fa-IR")} انتخاب</span>
             <ChevronDown className="selector-chevron" size={16} strokeWidth={2.2} aria-hidden="true" />
@@ -296,7 +306,7 @@ function OptionField({
               </label>
             ))}
           </div>
-          <OptionStatus source={source} />
+          <OptionStatus source={source} emptyMessage={field.config.empty_message} />
         </PopoverPanel>
       </Popover>
     </fieldset>
@@ -392,6 +402,7 @@ function FormField({
   const disabled = Boolean(
     props.disabled ||
     field.config.readonly ||
+    (field.config.parent_required && !displayed[field.config.depends_on || ""]) ||
     !field.is_active ||
     (props.editing && field.config.editable_after_create === false)
   );
@@ -413,6 +424,7 @@ function FormField({
   if (["select", "multi_select", "user", "unit", "role", "relation"].includes(field.kind)) {
     input = (
       <OptionField
+        key={config.parent_required ? String(displayed[config.depends_on || ""] || "") : undefined}
         id={id}
         field={field}
         value={value}

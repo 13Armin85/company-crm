@@ -10,6 +10,7 @@ export function changeFormValue(
   code: string,
   value: FieldValue
 ): FormValues {
+  if (values[code] === value) return values;
   const next = { ...values, [code]: value };
   for (const child of schema.fields) {
     if (child.config.depends_on === code && !child.config.readonly)

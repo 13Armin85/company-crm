@@ -292,6 +292,9 @@ def all_values(entity, row=None, native=None, subtype=None):
                     native.issue_assignee.filter(deleted_at__isnull=True).order_by("created_at", "id").values_list("assignee_id", flat=True)
                 )
                 values[code] = str(assignees[0]) if assignees else None
+    from .relation_dependencies import hydrate_missing_relation_values
+
+    hydrate_missing_relation_values(entity, fields, values, native.id if native else row.id if row else None)
     return values
 
 
@@ -668,6 +671,12 @@ def validate_reference(
                 if target.adapter
                 else record_queryset(target, user, request)
             )
+            from .relation_dependencies import project_scoped_rows
+
+            rows = project_scoped_rows(entity, user, field, rows, values.get(config.get("depends_on")), request)
+            if config.get("project_scopes") and not target.adapter:
+                previous = old_value if isinstance(old_value, list) else [old_value] if old_value else []
+                rows = rows.filter(Q(is_active=True) | Q(id__in=previous))
         elif kind == "user":
             rows = User.objects.filter(
                 is_active=True,
@@ -710,7 +719,8 @@ def validate_reference(
             )
         if rows.filter(id__in=identifiers).distinct().count() != len(identifiers):
             raise ValidationError(
-                "انتخاب متعلق به این فضای کاری یا دامنه مجاز شما نیست."
+                "زیرسیستم انتخاب‌شده به پروژه انتخاب‌شده تعلق ندارد یا در دسترس نیست."
+                if config.get("project_scopes") else "انتخاب متعلق به این فضای کاری یا دامنه مجاز شما نیست."
             )
         if kind == "file":
             from .entity_files import validate_file
