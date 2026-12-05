@@ -533,7 +533,7 @@ export function ColumnEditor({
         <div className="engine-view-simple-controls">
           <SearchableSelect
             showLabel
-            label="مرتب‌سازی جدول من بر اساس"
+            label="مرتب‌سازی جدول بر اساس"
             value={value.sort[0]?.field || ""}
             options={[
               { id: "", title: "بدون مرتب‌سازی" },
@@ -559,7 +559,7 @@ export function ColumnEditor({
           )}
           <SearchableSelect
             showLabel
-            label="گروه‌بندی جدول من بر اساس"
+            label="گروه‌بندی جدول بر اساس"
             value={value.group || ""}
             options={[
               { id: "", title: "بدون گروه‌بندی" },

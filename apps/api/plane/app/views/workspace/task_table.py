@@ -86,6 +86,8 @@ def _search(raw):
 class TaskTableEndpoint(BaseAPIView):
     @require_permission("Issue.View")
     def get(self, request, slug):
+        counts_only = request.query_params.get("counts_only") == "true"
+        include_counts = counts_only or request.query_params.get("include_counts", "true") not in {"false", "0"}
         user = request.user
         project_ids = _identifier_values(request, "project_ids", WORKSPACE_TASKS)
         assignee_ids = _identifier_values(request, "assignee_ids", UNASSIGNED)
@@ -119,6 +121,7 @@ class TaskTableEndpoint(BaseAPIView):
         view = request.query_params.get("view", "all") if can_view_all else "mine"
         today = parse_day(request.query_params.get("today")) or timezone.localdate()
         received = assigned & ~Q(created_by=user) & ~DONE & ~ARCHIVED
+        in_progress = Q(project__isnull=True, status="in_progress") | Q(project__isnull=False, state__name="در حال انجام")
         if view == "mine":
             from plane.app.services.ticket_core import overdue_q
             # A sent task remains in the sender's own work alongside the recipient's.
@@ -126,6 +129,7 @@ class TaskTableEndpoint(BaseAPIView):
             mine = personal & (assigned | Q(assignee=user) | Q(created_by=user)) & ~ARCHIVED
             open_rows = mine & ~DONE
             tab_filters = {
+                "in_progress": personal & in_progress & ~ARCHIVED,
                 "all": open_rows,
                 "history": personal,
                 "mine": personal & assigned & ~DONE & ~ARCHIVED,
@@ -138,14 +142,15 @@ class TaskTableEndpoint(BaseAPIView):
             counts = count_by_filters(rows, {
                 **tab_filters,
                 "completed_week": mine & Q(completed_at__gte=timezone.now() - timedelta(days=7)),
-            })
-            extra = {"stats": {"completed_this_week": counts.pop("completed_week")}}
+            }) if include_counts else {}
+            extra = {"stats": {"completed_this_week": counts.pop("completed_week")}} if include_counts else {}
         else:
             rows = rows.exclude(ARCHIVED)
             tab_filters = (
-                {"all": Q(), "referred": Q(pk__in=all_referred_ids)}
+                {"in_progress": in_progress, "all": Q(), "referred": Q(pk__in=all_referred_ids)}
                 if admin
                 else {
+                    "in_progress": in_progress,
                     "all": Q(),
                     "received": received,
                     "history": Q(was_assigned) | assigned,
@@ -153,10 +158,10 @@ class TaskTableEndpoint(BaseAPIView):
                 }
             )
             extra = {}
-            counts = count_by_filters(rows, tab_filters)
+            counts = count_by_filters(rows, tab_filters) if include_counts else {}
         extra["tab_counts"] = counts
         tab = request.query_params.get("tab", "")
-        rows = rows.filter(tab_filters.get(tab, next(iter(tab_filters.values()))))
+        rows = rows.filter(tab_filters.get(tab, tab_filters["all"]))
 
         statuses = list_values(request, "statuses")
         if statuses:
@@ -182,12 +187,16 @@ class TaskTableEndpoint(BaseAPIView):
         # tab and filters; counts are computed on the server before the preset narrows the rows.
         from plane.app.services.ticket_core import category_expression, deadline_badges, preset_counts, preset_filter
 
-        extra["preset_counts"] = preset_counts(rows, user)
+        if include_counts:
+            extra["preset_counts"] = preset_counts(rows, user)
+        if counts_only:
+            return Response({"results": [], "count": 0, "page": 1, "pages": 1, "page_size": 10, **extra, "is_admin": admin}, headers={"Cache-Control": "private, no-store"})
         preset = request.query_params.get("preset", "")
         if preset and preset != "all":
             rows = preset_filter(rows, preset, user)
         rows = rows.order_by("-created_at", "id")
 
+        project_states = {}
         def serialize(chunk):
             chunk = list(chunk.annotate(was_assigned_to_me=was_assigned))
             ids = [row.id for row in chunk]
@@ -205,6 +214,9 @@ class TaskTableEndpoint(BaseAPIView):
                 )
             }
             flags = {row.id: row.was_assigned_to_me for row in chunk}
+            from plane.db.models import State
+            for state in State.objects.filter(workspace__slug=slug, project_id__in={item.project_id for item in project_items.values()}).order_by("sequence", "id").values("id", "project_id", "name", "group", "color"):
+                project_states.setdefault(str(state.pop("project_id")), []).append(state)
             tasks = list(WorkspaceTask.all_objects.filter(id__in=ids).select_related("assignee", "created_by"))
             for task in tasks:
                 task.was_assigned_to_me = flags[task.id]
@@ -237,5 +249,6 @@ class TaskTableEndpoint(BaseAPIView):
             return results
 
         response = paginate(request, rows, serialize, extra={**extra, "is_admin": admin})
+        response.data["project_states"] = project_states
         response["Cache-Control"] = "private, no-store"
         return response

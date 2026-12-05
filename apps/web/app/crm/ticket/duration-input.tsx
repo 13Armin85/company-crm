@@ -3,27 +3,31 @@ export function DurationInput({
   hours,
   onDays,
   onHours,
+  hideDays = false,
 }: {
   days: string;
   hours: string;
   onDays: (value: string) => void;
   onHours: (value: string) => void;
+  hideDays?: boolean;
 }) {
   return (
     <fieldset className="ticket-duration">
       <legend>مدت انجام از شروع کار</legend>
-      <label>
-        روز
-        <input
-          aria-label="مدت انجام — روز"
-          type="number"
-          min="0"
-          max="365"
-          step="1"
-          value={days}
-          onChange={(event) => onDays(event.target.value)}
-        />
-      </label>
+      {!hideDays && (
+        <label>
+          تعداد روز
+          <input
+            aria-label="مدت انجام — روز"
+            type="number"
+            min="0"
+            max="365"
+            step="1"
+            value={days}
+            onChange={(event) => onDays(event.target.value)}
+          />
+        </label>
+      )}
       <label>
         ساعت
         <input

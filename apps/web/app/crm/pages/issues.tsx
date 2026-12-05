@@ -30,12 +30,16 @@ export default function IssuesPage() {
   const [filters, setFilters] = useState(emptyIssueFilters);
   const [draft, setDraft] = useState(filters);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [tab, setTab] = useState("all");
+  const [tab, setTab] = useState("in_progress");
   const [preset, setPreset] = useState<PresetId>("all");
   const { data: access, isLoading: accessLoading } = useWorkspaceAccess();
   const isAdmin = access?.is_admin === true || access?.can("Role.Permission.Assign") === true;
-  const { data: projects = [], isLoading: projectsLoading } = useProjects();
-  const { data: members = [], isLoading: membersLoading } = useMembers();
+  const { data: projects = [] } = useProjects(undefined, filterOpen || view === "board");
+  const { data: members = [], isLoading: membersLoading } = useMembers(
+    undefined,
+    undefined,
+    filterOpen || view === "board"
+  );
   const { data: currentUser } = useCurrentUser();
   const slug = useUIStore((state) => state.workspaceSlug) ?? "";
   const updateStatus = useUpdateIssueStatus(slug);
@@ -55,6 +59,19 @@ export default function IssuesPage() {
     preset,
     ...paging,
     enabled: access?.can("Issue.ViewAll") === true,
+    includeCounts: false,
+  });
+  const counters = useTasksTable({
+    view: "all",
+    tab: "all",
+    q: search,
+    filters,
+    today,
+    preset,
+    page: 1,
+    pageSize: 10,
+    countsOnly: true,
+    enabled: Boolean(table.data) && !table.isPlaceholderData,
   });
   // The filter dialog previews how many tasks its draft would match.
   const preview = useTasksTable({
@@ -68,8 +85,8 @@ export default function IssuesPage() {
     enabled: access?.can("Issue.ViewAll") === true && filterOpen && !deadlineFilterError(draft),
   });
   const filtered = table.data?.rows ?? [];
-  const counts = table.data?.tab_counts ?? {};
-  const loading = table.isLoading || projectsLoading;
+  const counts = counters.data?.tab_counts ?? {};
+  const loading = table.isLoading;
   const pager = (
     <TablePagination
       page={table.data?.page ?? 1}
@@ -130,6 +147,7 @@ export default function IssuesPage() {
               active={tab}
               onChange={setTab}
               items={[
+                { id: "in_progress", label: "در حال انجام", count: counts.in_progress },
                 { id: "all", label: "همه کارها", count: counts.all },
                 { id: "referred", label: "تمام تیکت‌های ارجاع شده", count: counts.referred },
               ]}
@@ -140,6 +158,7 @@ export default function IssuesPage() {
               active={tab}
               onChange={setTab}
               items={[
+                { id: "in_progress", label: "در حال انجام", count: counts.in_progress },
                 { id: "all", label: "همه کارهای قابل مشاهده", count: counts.all },
                 { id: "received", label: "دریافتی‌های فعلی", count: counts.received },
                 { id: "history", label: "تاریخچهٔ من (همهٔ زمان‌ها)", count: counts.history },
@@ -148,7 +167,7 @@ export default function IssuesPage() {
             />
           )}
           <div className="content-toolbar issues-toolbar">
-            <TicketPresetBar value={preset} counts={table.data?.preset_counts} onChange={setPreset} />
+            <TicketPresetBar value={preset} counts={counters.data?.preset_counts} onChange={setPreset} />
             <div className="toolbar-actions">
               <SearchBox value={query} onChange={setQuery} placeholder="جستجوی عنوان، شناسه یا فرستنده…" />
               <DataFilterButton

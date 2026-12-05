@@ -461,9 +461,10 @@ function ScheduleFields({
       <label>
         <span>تعداد روز</span>
         <input
+          aria-label="تعداد روز"
           type="number"
-          min={1}
-          max={36600}
+          min={0}
+          max={365}
           step={1}
           value={days}
           onChange={(event) => {
@@ -492,22 +493,21 @@ export function TargetDialog({
   bare?: boolean;
 }) {
   const [start, setStart] = useState(deadline.start_date || "");
-  const [budgetDays, setBudgetDays] = useState(
+  const [budgetHours, setBudgetHours] = useState(String(Math.floor((deadline.target_minutes || 0) / 60) % 24));
+  const [end, setEnd] = useState(deadline.due_date || "");
+  const [days, setDays] = useState(
     String(
       deadline.target_minutes
         ? Math.floor(deadline.target_minutes / 1440)
         : scheduleDays(deadline.start_date || "", deadline.due_date || "") || 0
     )
   );
-  const [budgetHours, setBudgetHours] = useState(String(Math.floor((deadline.target_minutes || 0) / 60) % 24));
-  const [end, setEnd] = useState(deadline.due_date || "");
-  const [days, setDays] = useState(String(scheduleDays(deadline.start_date || "", deadline.due_date || "") || ""));
   const [reason, setReason] = useState("");
   const [clearing, setClearing] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const mutation = useSetTicketTarget(id);
   const errors = [
-    ...(!clearing && end && (!start || scheduleDays(start, end) === null || Number(days) !== scheduleDays(start, end))
+    ...(!clearing && end && (!start || scheduleDays(start, end) === null)
       ? ["بازهٔ تاریخ و تعداد روز را به‌درستی وارد کنید."]
       : []),
     ...(!reason.trim() ? ["دلیل تغییر را بنویسید."] : []),
@@ -526,12 +526,8 @@ export function TargetDialog({
         if (errors.length) return;
         mutation.mutate(
           {
-            ...(clearing
-              ? { start_date: null, due_date: null }
-              : end
-                ? { start_date: start, due_date: end, days: Number(days) }
-                : {}),
-            duration: { days: clearing ? 0 : Number(budgetDays), hours: clearing ? 0 : Number(budgetHours) },
+            ...(clearing ? { start_date: null, due_date: null } : end ? { start_date: start, due_date: end } : {}),
+            duration: { days: clearing ? 0 : Number(days), hours: clearing ? 0 : Number(budgetHours) },
             reason,
           },
           { onSuccess: onClose }
@@ -539,7 +535,7 @@ export function TargetDialog({
       }}
     >
       {!clearing && (
-        <DurationInput days={budgetDays} hours={budgetHours} onDays={setBudgetDays} onHours={setBudgetHours} />
+        <DurationInput hideDays days={days} hours={budgetHours} onDays={setDays} onHours={setBudgetHours} />
       )}
       {!clearing && (
         <ScheduleFields
@@ -550,7 +546,6 @@ export function TargetDialog({
           onEnd={setEnd}
           onDays={(value) => {
             setDays(value);
-            setBudgetDays(value);
           }}
         />
       )}

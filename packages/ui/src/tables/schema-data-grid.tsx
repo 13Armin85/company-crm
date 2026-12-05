@@ -21,6 +21,10 @@ export interface SchemaDataGridProps<T extends { id: string }> {
   renderFooter?: (column: SchemaGridColumn) => ReactNode;
   height?: number;
   onRowClick?: (row: T) => void;
+  selectable?: boolean;
+  rowHeight?: number;
+  rowClassName?: (row: T) => string | undefined;
+  fillHeight?: boolean;
 }
 
 /** Virtual DOM rows complement server pagination; they never replace it. */
@@ -38,18 +42,26 @@ export function SchemaDataGrid<T extends { id: string }>({
   renderFooter,
   onRowClick,
   height = 640,
+  selectable = true,
+  rowHeight = 64,
+  rowClassName,
+  fillHeight = false,
 }: SchemaDataGridProps<T>) {
   const [scroll, setScroll] = useState(0),
     [drag, setDrag] = useState("");
   const [resizing, setResizing] = useState<Record<string, number>>({});
   const container = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
+  const [containerHeight, setContainerHeight] = useState(0);
   const [rowHeights, setRowHeights] = useState<Record<string, number>>({});
   const rowIdentity = rows.map((row) => row.id).join(",");
   useEffect(() => {
     const element = container.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => setContainerWidth(element.clientWidth));
+    const observer = new ResizeObserver(() => {
+      setContainerWidth(element.clientWidth);
+      setContainerHeight(element.clientHeight);
+    });
     observer.observe(element);
     setContainerWidth(element.clientWidth);
     return () => observer.disconnect();
@@ -63,13 +75,16 @@ export function SchemaDataGrid<T extends { id: string }>({
   const totalWidth = ordered.reduce((total, column) => total + minimumWidth(column), 0);
   // Expand the actual tracks as well as the table, so cells and sticky offsets
   // agree when a desktop has more space than the saved minimum widths.
-  const scale = totalWidth ? Math.max(1, (containerWidth - 44) / totalWidth) : 1;
+  const selectionWidth = selectable ? 44 : 0;
+  const scale = totalWidth ? Math.max(1, (containerWidth - selectionWidth) / totalWidth) : 1;
   const width = (column: SchemaGridColumn) => minimumWidth(column) * scale;
   const pinnedWidth = ordered.filter((column) => column.pin).reduce((total, column) => total + width(column), 0);
   const pinsSuspended =
-    containerWidth > 0 && columns.length > 1 && pinnedWidth + 44 > containerWidth - Math.min(160, containerWidth * 0.4);
-  const overflowing = containerWidth > 0 && totalWidth + 44 > containerWidth + 1;
-  const template = `44px ${ordered.map((c) => `${width(c)}px`).join(" ")}`;
+    containerWidth > 0 &&
+    columns.length > 1 &&
+    pinnedWidth + selectionWidth > containerWidth - Math.min(160, containerWidth * 0.4);
+  const overflowing = containerWidth > 0 && totalWidth + selectionWidth > containerWidth + 1;
+  const template = `${selectable ? "44px " : ""}${ordered.map((c) => `${width(c)}px`).join(" ")}`;
   const entries: { row: T; group?: string; key: string }[] = [];
   rows.forEach((row, index) => {
     const key = groupKey?.(row);
@@ -80,11 +95,11 @@ export function SchemaDataGrid<T extends { id: string }>({
   // Measure natural row heights so wrapping never hides data. Keep the window
   // bounded even when a page contains long text, multiple badges or groups.
   const offsets = [0];
-  for (const entry of entries) offsets.push(offsets[offsets.length - 1] + (rowHeights[entry.key] || 64));
+  for (const entry of entries) offsets.push(offsets[offsets.length - 1] + (rowHeights[entry.key] || rowHeight));
   const first = entries.findIndex((_, index) => offsets[index + 1] > scroll);
   const start = Math.max(0, (first < 0 ? entries.length - 1 : first) - 5);
   let end = start;
-  while (end < entries.length && offsets[end] < scroll + height) end++;
+  while (end < entries.length && offsets[end] < scroll + Math.min(height, containerHeight || height)) end++;
   end = Math.min(entries.length, end + 6);
   useEffect(() => {
     const element = container.current;
@@ -110,10 +125,10 @@ export function SchemaDataGrid<T extends { id: string }>({
     if (container.current) container.current.scrollTop = 0;
     setScroll(0);
     setRowHeights({});
-  }, [rowIdentity]);
+  }, [rowIdentity, rowHeight]);
   const style: CSSProperties = {
     gridTemplateColumns: template,
-    minWidth: 44 + totalWidth,
+    minWidth: selectionWidth + totalWidth,
   };
   const pinned = (
     column: SchemaGridColumn,
@@ -130,7 +145,7 @@ export function SchemaDataGrid<T extends { id: string }>({
     return {
       ...cellAppearance,
       position: "sticky",
-      [column.pin]: offset + (column.pin === "right" ? 44 : 0),
+      [column.pin]: offset + (column.pin === "right" ? selectionWidth : 0),
       zIndex: 2,
       // Undefined conditional cell colors must not erase the sticky cell's
       // opaque background and reveal text scrolling underneath it.
@@ -147,28 +162,32 @@ export function SchemaDataGrid<T extends { id: string }>({
         aria-label="جدول داده‌ها"
         tabIndex={0}
         dir="rtl"
-        style={{ maxHeight: `min(${height}px, 70dvh)` }}
+        style={{ maxHeight: `min(${height}px, 70dvh)`, height: fillHeight ? `min(${height}px, 70dvh)` : undefined }}
         onScroll={(event) => setScroll(event.currentTarget.scrollTop)}
       >
         <table role="grid" aria-label="رکوردها" aria-rowcount={rows.length} style={{ minWidth: style.minWidth }}>
           <thead>
             <tr style={style}>
-              <th className="schema-grid-selection">
-                <input
-                  aria-label="انتخاب همه رکوردهای این صفحه"
-                  type="checkbox"
-                  checked={rows.length > 0 && rows.every((r) => selected.includes(r.id))}
-                  ref={(element) => {
-                    if (element)
-                      element.indeterminate =
-                        rows.some((row) => selected.includes(row.id)) &&
-                        !rows.every((row) => selected.includes(row.id));
-                  }}
-                  onChange={(e) => onSelect(e.target.checked ? rows.map((r) => r.id) : [])}
-                />
-              </th>
+              {selectable && (
+                <th className="schema-grid-selection">
+                  <input
+                    aria-label="انتخاب همه رکوردهای این صفحه"
+                    type="checkbox"
+                    checked={rows.length > 0 && rows.every((r) => selected.includes(r.id))}
+                    ref={(element) => {
+                      if (element)
+                        element.indeterminate =
+                          rows.some((row) => selected.includes(row.id)) &&
+                          !rows.every((row) => selected.includes(row.id));
+                    }}
+                    onChange={(e) => onSelect(e.target.checked ? rows.map((r) => r.id) : [])}
+                  />
+                </th>
+              )}
               {ordered.map((column) => (
                 <th
+                  scope="col"
+                  data-column={column.field}
                   key={column.field}
                   style={pinned(column, {}, "var(--schema-grid-header)")}
                   draggable
@@ -238,13 +257,13 @@ export function SchemaDataGrid<T extends { id: string }>({
           <tbody>
             {start > 0 && (
               <tr aria-hidden="true">
-                <td colSpan={ordered.length + 1} style={{ height: offsets[start], padding: 0 }} />
+                <td colSpan={ordered.length + (selectable ? 1 : 0)} style={{ height: offsets[start], padding: 0 }} />
               </tr>
             )}
             {entries.slice(start, end).map(({ row, group, key }, index) =>
               group !== undefined ? (
                 <tr key={key} data-entry-key={key} style={{ ...style, gridTemplateColumns: "1fr", minHeight: 64 }}>
-                  <td colSpan={ordered.length + 1} className="schema-grid-group">
+                  <td colSpan={ordered.length + (selectable ? 1 : 0)} className="schema-grid-group">
                     {groupLabel?.(group) || group}
                   </td>
                 </tr>
@@ -252,6 +271,7 @@ export function SchemaDataGrid<T extends { id: string }>({
                 <tr
                   key={key}
                   data-entry-key={key}
+                  className={rowClassName?.(row)}
                   aria-rowindex={start + index + 2}
                   tabIndex={onRowClick ? 0 : undefined}
                   onClick={(event) => {
@@ -268,22 +288,28 @@ export function SchemaDataGrid<T extends { id: string }>({
                       onRowClick?.(row);
                     }
                   }}
-                  style={{ ...style, ...rowStyle?.(row), minHeight: 64 }}
+                  style={{ ...style, ...rowStyle?.(row), minHeight: rowHeight }}
                 >
-                  <td className="schema-grid-selection">
-                    <input
-                      aria-label={`انتخاب رکورد ${(rows.indexOf(row) + 1).toLocaleString("fa-IR")}`}
-                      type="checkbox"
-                      checked={selected.includes(row.id)}
-                      onChange={(e) =>
-                        onSelect(e.target.checked ? [...selected, row.id] : selected.filter((id) => id !== row.id))
-                      }
-                    />
-                  </td>
+                  {selectable && (
+                    <td className="schema-grid-selection">
+                      <input
+                        aria-label={`انتخاب رکورد ${(rows.indexOf(row) + 1).toLocaleString("fa-IR")}`}
+                        type="checkbox"
+                        checked={selected.includes(row.id)}
+                        onChange={(e) =>
+                          onSelect(e.target.checked ? [...selected, row.id] : selected.filter((id) => id !== row.id))
+                        }
+                      />
+                    </td>
+                  )}
                   {ordered.map((column) => {
                     const content = renderCell(row, column);
                     return (
-                      <td key={column.field} style={pinned(column, cellStyle?.(row, column))}>
+                      <td
+                        data-column={column.field}
+                        key={column.field}
+                        style={pinned(column, cellStyle?.(row, column))}
+                      >
                         {typeof content === "string" || typeof content === "number" ? (
                           <span className="schema-grid-text">{content}</span>
                         ) : (
@@ -298,7 +324,7 @@ export function SchemaDataGrid<T extends { id: string }>({
             {end < entries.length && (
               <tr aria-hidden="true">
                 <td
-                  colSpan={ordered.length + 1}
+                  colSpan={ordered.length + (selectable ? 1 : 0)}
                   style={{ height: offsets[entries.length] - offsets[end], padding: 0 }}
                 />
               </tr>
@@ -307,7 +333,7 @@ export function SchemaDataGrid<T extends { id: string }>({
           {renderFooter && (
             <tfoot>
               <tr style={style}>
-                <td className="schema-grid-selection">کل</td>
+                {selectable && <td className="schema-grid-selection">کل</td>}
                 {ordered.map((column) => (
                   <td key={column.field} style={pinned(column, {}, "var(--schema-grid-header)")}>
                     {renderFooter(column)}

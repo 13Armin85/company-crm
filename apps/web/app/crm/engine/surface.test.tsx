@@ -267,7 +267,7 @@ describe("native form customization", () => {
       table_fields: [{ ...data.schema.fields[0], hidden_from_form: true }],
     });
     const hiddenFromForm = renderTable();
-    expect(hiddenFromForm).toContain('<th data-column="field:score">امتیاز</th>');
+    expect(hiddenFromForm).toContain('data-column="field:score"');
     expect(hiddenFromForm).toContain('<td data-column="field:score"><span class="crm-auto-scroll">7</span></td>');
     expect(hiddenFromForm).not.toContain("فیلد غیرفعال");
     vi.stubGlobal("localStorage", {
@@ -278,9 +278,9 @@ describe("native form customization", () => {
     });
     try {
       const filtered = renderTable();
-      expect(filtered).not.toContain('<th data-column="field:score">امتیاز</th>');
+      expect(filtered).not.toContain('data-column="field:score"');
       expect(filtered).not.toContain('<td data-column="field:score">7</td>');
-      expect(filtered).toContain('<th data-column="native:نام نقش">نام نقش</th>');
+      expect(filtered).toContain('data-column="native:نام نقش"');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -294,8 +294,9 @@ describe("native form customization", () => {
       results: [],
     });
     const personalEntry = renderTable();
-    expect(personalEntry).toContain('href="/entities/role?layout=table"');
-    expect(personalEntry).toContain('<th data-column="native:نام نقش">نام نقش</th>');
+    expect(personalEntry).not.toContain('href="/entities/role?layout=table"');
+    expect(personalEntry).toContain('data-column="native:نام نقش"');
+    expect(personalEntry).toContain("اندازه و چیدمان جدول");
     expect(personalEntry).not.toContain("engine-view-controls");
     client.setQueryData(["entity-engine", slug, "surface", "surfaces/ticket/"], {
       ...data,
@@ -322,7 +323,8 @@ describe("native form customization", () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
-    expect(titleHtml).toContain('<th data-column="native:عنوان کار">موضوع درخواست</th>');
+    expect(titleHtml).toContain('data-column="native:عنوان کار"');
+    expect(titleHtml).toContain("موضوع درخواست");
     client.clear();
   });
 });

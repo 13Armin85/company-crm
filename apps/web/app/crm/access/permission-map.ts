@@ -26,10 +26,9 @@ export function permissionsForPath(pathname: string): string[] {
   return path === "/issues" ? ["Issue.View", pagePermissions[path]] : [pagePermissions[path]];
 }
 
-export function canAccessPath(pathname: string, can: (code: string) => boolean, isAdmin = false): boolean {
+export function canAccessPath(pathname: string, can: (code: string) => boolean, _isAdmin = false): boolean {
   pathname = logicalPath(pathname);
-  if (pathname === "/issues" || pathname.startsWith("/issues/"))
-    return isAdmin && permissionsForPath(pathname).every(can);
+  if (pathname === "/issues" || pathname.startsWith("/issues/")) return permissionsForPath(pathname).every(can);
   if (pathname.startsWith("/sections/")) return false;
   if (pathname.startsWith("/settings/engine"))
     return [

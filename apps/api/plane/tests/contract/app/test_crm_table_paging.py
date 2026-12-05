@@ -126,7 +126,7 @@ def test_unit_manager_sees_subordinate_tickets_across_project_membership(workspa
     RolePermission.objects.create(role=role, permission=OrganizationPermission.objects.get(workspace=workspace, code="Issue.ViewAll"))
     allowed = client.get(f"/api/workspaces/{workspace.slug}/tasks/table/", {"view": "all"})
     assert allowed.status_code == 200 and "managed-ticket" in str(allowed.data)
-    assert "other-ticket" not in str(allowed.data)
+    assert "other-ticket" in str(allowed.data)  # Explicit read-all grant includes every project.
     assert client.get(f"/api/workspaces/{workspace.slug}/tickets/{managed.id}/core/").status_code == 200
 
 

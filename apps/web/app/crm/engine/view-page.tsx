@@ -15,7 +15,7 @@ import { useUIStore } from "../store";
 import { useEngineCatalog, useEngineQuery, useEngineMutation, useEngineSlug, enginePath } from "./api";
 import { ViewFilterEditor, ColumnEditor, ViewValueInput } from "./view-controls";
 import { ViewRenderer, ViewValue, numberText } from "./view-renderers";
-import { viewKinds } from "./view-types";
+import { viewKinds, dataViewDefinition } from "./view-types";
 import { entityDisplayTitle } from "./presentation";
 import { DeletePageButton } from "./delete-page";
 import { PageSettingsButton } from "./page-settings-button";
@@ -518,13 +518,14 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
     const iso = (v: typeof a) => `${v.gy}-${String(v.gm).padStart(2, "0")}-${String(v.gd).padStart(2, "0")}`;
     return { ...definition, settings: { ...definition.settings, calendar_start: iso(a), calendar_end: iso(b) } };
   }, [definition, calendarDate]);
+  const queryDefinition = useMemo(() => (effective ? dataViewDefinition(effective) : null), [effective]);
   const records = useQuery({
     queryKey: [
       "entity-engine",
       slug,
       "view-query",
       code,
-      effective,
+      queryDefinition,
       debouncedSearch,
       page,
       selectedView.startsWith("system:") ? selectedView : "",
@@ -537,7 +538,7 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
         await api.post(
           `${enginePath(slug)}/entities/${code}/query/`,
           {
-            definition: effective,
+            definition: queryDefinition,
             search: debouncedSearch,
             page,
             page_size: 100,
@@ -563,10 +564,14 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
     setSummaryPage(null);
   }, [summaryPage, records.data]);
   const update = (next: ViewDefinition) => {
+    const dataChanged =
+      !definition || JSON.stringify(dataViewDefinition(next)) !== JSON.stringify(dataViewDefinition(definition));
     setSubtype(next.subtype || "");
     setDefinition(next);
-    setPage(1);
-    setSelected([]);
+    if (dataChanged) {
+      setPage(1);
+      setSelected([]);
+    }
   };
   const loadPath = async (path: string) => {
     try {

@@ -1,6 +1,60 @@
 @import "@plane/ui/styles/schema-form.css";
 @import "@plane/ui/styles/schema-data-grid.css";
 
+.main-table-preferences {
+  padding: 10px 12px;
+  border-block-end: 1px solid var(--border);
+  background: var(--surface);
+}
+.main-table-preferences > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.main-table-preference-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding-block: 12px;
+}
+.main-table-preference-controls label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.main-table-preferences p {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.main-table-column-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+  padding-block: 8px;
+}
+.main-table-column-settings label {
+  display: grid;
+  grid-template-columns: 1fr 80px 90px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.main-table-column-settings span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.main-table-preferences input,
+.main-table-preferences select {
+  background: var(--surface-soft);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  min-height: 34px;
+  min-width: 0;
+}
+
 :root[data-theme="dark"] .engine-views-page,
 :root[data-theme="dark"] .engine-view-dialog,
 :root[data-theme="dark"] .engine-record-summary {

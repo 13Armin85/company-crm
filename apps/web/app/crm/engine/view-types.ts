@@ -6,6 +6,18 @@ export interface ViewColumn {
   width: number;
   pin?: "right" | "left" | "";
 }
+
+/** Layout-only changes must not invalidate the table's server data. */
+export function dataViewDefinition(definition: ViewDefinition): ViewDefinition {
+  const columns = definition.columns.map((column) => ({
+    field: column.field,
+    width: 180,
+    ...(column.display ? { display: column.display } : {}),
+  }));
+  // oxlint-disable-next-line unicorn/no-array-sort -- Sort a private projection for ES2022 browsers.
+  columns.sort((left, right) => left.field.localeCompare(right.field));
+  return { ...definition, columns };
+}
 export interface ViewDefinition {
   version: 1;
   type: "table" | "kanban" | "list" | "calendar" | "cards";

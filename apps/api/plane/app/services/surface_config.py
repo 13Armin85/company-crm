@@ -78,7 +78,7 @@ SURFACES = {
             "پروژه",
             "وضعیت",
             "اولویت",
-            "موعد",
+            "مهلت انجام",
             "مسئول",
             "ایجادکنندهٔ تیکت",
             "عملیات",
@@ -95,7 +95,7 @@ SURFACES = {
             "پروژه",
             "وضعیت",
             "اولویت",
-            "موعد",
+            "مهلت انجام",
             "مسئول",
             "ایجادکنندهٔ تیکت",
             "عملیات",
@@ -326,6 +326,20 @@ def allowed(request, workspace, code, manage=False, records=False):
         raise PermissionDenied("مجوز مشاهده یا تنظیم این صفحه را ندارید.")
 
 
+def canonical_work_columns(code, definition):
+    definition = deepcopy(definition)
+    if code not in {"ticket", "task"}:
+        return definition
+    aliases = {"native:موعد", "native:تاریخ اتمام", "native:سررسید", "field:due_date", "engine:due_date"}
+    tabs = definition.get("table_tabs", [])
+    for layout in [definition, *(tabs if isinstance(tabs, list) else [])]:
+        if isinstance(layout, dict) and isinstance(layout.get("columns"), list):
+            columns = layout["columns"]
+            if all(isinstance(column, str) for column in columns) and len(set(columns)) == len(columns):
+                layout["columns"] = list(dict.fromkeys("native:مهلت انجام" if column in aliases else column for column in columns))
+    return definition
+
+
 def configuration(workspace, code):
     # Both work pages share the same table tabs and fields after unification.
     row = SurfaceConfiguration.objects.filter(workspace=workspace, code="ticket" if code == "task" else code).first()
@@ -345,7 +359,7 @@ def configuration(workspace, code):
         for layout in [definition, *definition["table_tabs"]]:
             if "native:عملیات" not in layout.setdefault("columns", []):
                 layout["columns"].append("native:عملیات")
-    return row, definition
+    return row, canonical_work_columns(code, definition)
 
 
 def extra_fields(workspace, definition):
@@ -481,7 +495,7 @@ def validate_definition(workspace, code, definition):
         raise ValidationError("ساختار تنظیمات صفحه معتبر نیست.")
     if not isinstance(definition.get("native", {}), dict) or not isinstance(definition.get("fields", []), list):
         raise ValidationError("فهرست فیلدهای فرم معتبر نیست.")
-    definition = deepcopy(definition)
+    definition = canonical_work_columns(code, definition)
     definition.setdefault("native", {})
     definition.setdefault("fields", [])
     native_map = {f["code"]: f for f in SURFACES[code].get("native", [])}

@@ -121,6 +121,7 @@ describe("relation settings", () => {
 });
 
 describe("relation fields in forms", () => {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- Scenario-local test factory.
   const schema = (field: SchemaField): EntityFormSchema => ({
     entity: "ticket",
     title: "تیکت",
@@ -128,6 +129,7 @@ describe("relation fields in forms", () => {
     fields: [field],
     layout: { tabs: [], sections: [{ id: "main", columns: 1, bindings: [{ field: field.code }] }] },
   });
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- Scenario-local test loader.
   const loadOptions = async () => ({ results: [], count: 0 });
 
   it("renders a single searchable select for the one side and a multi selector for the many side", () => {
@@ -226,6 +228,7 @@ describe("related records", () => {
 });
 
 describe("delete preview dialog", () => {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- Scenario-local test factory.
   const preview = (behavior: "block" | "detach" | "soft_deactivate"): DeletePreview => ({
     impacts: [
       {
@@ -256,6 +259,7 @@ describe("delete preview dialog", () => {
 });
 
 describe("view controls on relation fields", () => {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- Scenario-local test factory.
   const field = (code: string, multiple: boolean): ViewField => ({
     code,
     field_code: code,
@@ -290,6 +294,6 @@ describe("view controls on relation fields", () => {
         onLoadPath={async () => {}}
       />
     );
-    expect(html).toContain("مرتب‌سازی جدول من بر اساس");
+    expect(html).toContain("مرتب‌سازی جدول بر اساس");
   });
 });

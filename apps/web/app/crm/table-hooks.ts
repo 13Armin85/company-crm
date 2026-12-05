@@ -1,6 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
 import {
-  api,
   mapIssue,
   mapMember,
   mapOrganizationRole,
@@ -8,9 +6,7 @@ import {
   mapState,
   mapTicketRoutingRule,
   mapWorkspaceTask,
-  unwrap,
 } from "./api";
-import { useUIStore } from "./store";
 import type { Absence, PermissionException } from "./access/types";
 import type { IssueFilters, ProjectFilters, ProjectTab } from "./filter-rules";
 import { usePagedTable } from "./table-query";
@@ -96,6 +92,8 @@ export function useTasksTable({
   filters,
   today,
   preset,
+  includeCounts = true,
+  countsOnly = false,
   ...paging
 }: Paging & {
   view: "all" | "mine";
@@ -104,12 +102,14 @@ export function useTasksTable({
   filters?: IssueFilters;
   today: string;
   preset?: string;
+  includeCounts?: boolean;
+  countsOnly?: boolean;
 }) {
-  const client = useQueryClient();
   return usePagedTable<
     { kind: "issue" | "task"; item: Raw; deadline?: Issue["deadline"]; category?: Issue["category"] },
     Issue,
     {
+      project_states?: Record<string, Raw[]>;
       tab_counts: Record<string, number>;
       stats?: { completed_this_week: number };
       is_admin: boolean;
@@ -121,6 +121,8 @@ export function useTasksTable({
     params: {
       view,
       tab,
+      include_counts: includeCounts,
+      counts_only: countsOnly,
       q,
       today,
       statuses: filters?.statuses,
@@ -133,28 +135,9 @@ export function useTasksTable({
       preset: preset && preset !== "all" ? preset : undefined,
     },
     ...paging,
-    map: async (rows) => {
-      const workspace = useUIStore.getState().workspaceSlug || "";
-      // Status menus need each project's states; they are cached between pages.
-      const projectIds = [
-        ...new Set(rows.filter((row) => row.kind === "issue").map((row) => String(row.item.project_id))),
-      ];
+    map: (rows, envelope) => {
       const states = Object.fromEntries(
-        await Promise.all(
-          projectIds.map(async (id) => [
-            id,
-            await client
-              .fetchQuery({
-                queryKey: ["project-states", workspace, id],
-                staleTime: 5 * 60_000,
-                queryFn: async () =>
-                  unwrap<Raw[]>((await api.get(`/api/workspaces/${workspace}/projects/${id}/states/`)).data).map(
-                    mapState
-                  ),
-              })
-              .catch(() => []),
-          ])
-        )
+        Object.entries(envelope.project_states || {}).map(([id, values]) => [id, values.map(mapState)])
       );
       return rows.map((row) => ({
         ...(row.kind === "issue"

@@ -52,6 +52,7 @@ vi.mock("./table-hooks", async () => {
       const tabs: Record<string, Issue[]> =
         view === "mine"
           ? {
+              in_progress: mine.filter((issue) => issue.status === "In Progress"),
               all: mine.filter((issue) => issue.status !== "Done"),
               today: [],
               upcoming: [],
@@ -61,7 +62,7 @@ vi.mock("./table-hooks", async () => {
               ),
             }
           : state.admin
-            ? { all: state.issues }
+            ? { all: state.issues, in_progress: state.issues.filter((issue) => issue.status === "In Progress") }
             : {
                 received: state.issues.filter((issue) => isCurrentReceivedIssue(issue, user.id)),
                 history: state.issues.filter((issue) => isPersonalHistoryIssue(issue, user.id)),
@@ -113,8 +114,8 @@ beforeEach(() => {
   state.manageRoles = false;
   state.canCreate = true;
   state.issues = [
-    task("received-from-manager"),
-    task("legacy-self-created", { senderId: user.id }),
+    task("received-from-manager", { status: "In Progress" }),
+    task("legacy-self-created", { senderId: user.id, status: "In Progress" }),
     task("historical-completed", { status: "Done", createdAt: "2011-01-01" }),
     task("historical-transferred", { assignee: { ...user, id: "next-owner" } }),
   ];
@@ -125,8 +126,8 @@ describe("member task pages", () => {
     const html = renderPage(<MyWorkPage />);
     expect(html).toContain("received-from-manager");
     expect(html).toContain("legacy-self-created");
-    expect(html).toContain("historical-completed");
-    expect(html).toContain("historical-transferred");
+    expect(html).not.toContain("historical-completed");
+    expect(html).not.toContain("historical-transferred");
     expect(html).not.toContain('aria-label="انتقال به عضو دیگر"');
     expect(html).toContain('aria-label="تغییر وضعیت');
     expect(html).toContain('aria-label="عملیات کار"');
@@ -168,7 +169,7 @@ describe("member task pages", () => {
   it("keeps task actions in one compact table column", () => {
     state.admin = true;
     const html = renderPage(<IssuesPage />);
-    expect(html).toContain('<th scope="col" data-column="native:عملیات">عملیات</th>');
+    expect(html).toContain('data-column="native:عملیات"');
     expect(html).toContain('class="surface-work-actions"');
     expect(html).toContain('aria-label="عملیات کار"');
     expect(html).not.toContain("has-inline-transfer");

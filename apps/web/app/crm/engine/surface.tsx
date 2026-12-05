@@ -4,7 +4,9 @@ import { Children, cloneElement, isValidElement, useContext, useEffect, useState
 import type { FormEvent, FormHTMLAttributes, ReactElement, ReactNode } from "react";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { Settings2, Table2 } from "lucide-react";
+import { Settings2 } from "lucide-react";
+import { MainTableGrid } from "./main-table-grid";
+import { canonicalSurfaceColumn, canonicalSurfaceColumns } from "./column-aliases";
 import { SchemaDrivenForm, validateSchemaValues, fieldVisible } from "@plane/ui";
 import type {
   EntityFormSchema,
@@ -15,7 +17,7 @@ import type {
   SchemaOption,
   FormLayoutSchema,
 } from "@plane/ui";
-import { api, errorMessage, useWorkspaceAccess } from "../api";
+import { api, errorMessage, useWorkspaceAccess, useCurrentUser } from "../api";
 import { useUIStore } from "../store";
 import { useEngineQuery, useEngineSlug, enginePath } from "./api";
 import { EngineRichText } from "./record-form";
@@ -491,6 +493,8 @@ export function SurfaceTable(props: SurfaceTableProps) {
 }
 
 function ConnectedTable({ code, dynamicColumns = false, children, ...props }: SurfaceTableProps) {
+  const slug = useEngineSlug();
+  const { data: currentUser } = useCurrentUser();
   const config = useSurface(code),
     { data: access } = useWorkspaceAccess();
   const engineCode = config.data?.engine || ({ users: "user", units: "unit" } as Record<string, string>)[code];
@@ -518,20 +522,23 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
   const currentTab =
     activeTab && tabView.isVisible(activeTab) ? activeTab : mainVisible ? "" : visibleTabs[0]?.id || "";
   const selectedTab = tabs.find((tab) => tab.id === currentTab);
-  const providedColumns = headings.map((h) => `native:${textOf(h) || "عملیات"}`);
+  const providedColumns = headings.map((h) => canonicalSurfaceColumn(code, `native:${textOf(h) || "عملیات"}`));
   const configuredTitle = config.data?.schema.fields.find((field) => field.code === "title")?.title;
   const nativeColumnTitle = (column: string) =>
     column === "native:عنوان کار" && configuredTitle ? configuredTitle : column.slice("native:".length);
-  const configuredColumns = config.data?.definition.columns || providedColumns;
+  const configuredColumns = canonicalSurfaceColumns(code, config.data?.definition.columns || providedColumns);
   const baseColumns = dynamicColumns
     ? [
         ...configuredColumns.filter((column) => providedColumns.includes(column)),
         ...providedColumns.filter((column) => !configuredColumns.includes(column)),
       ]
     : configuredColumns;
-  const availableColumns = selectedTab?.columns || baseColumns;
+  const availableColumns = canonicalSurfaceColumns(code, selectedTab?.columns || baseColumns);
   const activeColumnKey = selectedTab?.id || MAIN_TABLE_TAB;
-  const hiddenColumns = columnChoicesByTab.find((item) => item.tabId === activeColumnKey)?.hidden || [];
+  const hiddenColumns = canonicalSurfaceColumns(
+    code,
+    columnChoicesByTab.find((item) => item.tabId === activeColumnKey)?.hidden || []
+  );
   const columns = visibleSurfaceColumns(availableColumns, providedColumns, hiddenColumns, dynamicColumns);
   const values = useSurfaceValues(code, columns.some((c) => !c.startsWith("native:")) ? rows.map(surfaceRowId) : []);
   const fields: (SchemaField & { options_surface?: string })[] = config.data?.table_fields || [
@@ -539,16 +546,18 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
     ...(config.data?.engine_fields || []),
   ];
   const columnChoices = [
-    ...new Set([
-      ...baseColumns,
-      ...headings.map((h) => `native:${textOf(h) || "عملیات"}`),
-      ...fields
-        .filter((f) => f.is_active && !("options_surface" in f && f.options_surface))
-        .map((f) => `field:${f.code}`),
-      ...fields
-        .filter((f) => f.is_active && "options_surface" in f && f.options_surface)
-        .map((f) => `engine:${f.code}`),
-    ]),
+    ...new Set(
+      [
+        ...baseColumns,
+        ...headings.map((h) => canonicalSurfaceColumn(code, `native:${textOf(h) || "عملیات"}`)),
+        ...fields
+          .filter((f) => f.is_active && !("options_surface" in f && f.options_surface))
+          .map((f) => `field:${f.code}`),
+        ...fields
+          .filter((f) => f.is_active && "options_surface" in f && f.options_surface)
+          .map((f) => `engine:${f.code}`),
+      ].map((id) => canonicalSurfaceColumn(code, id))
+    ),
   ].map((id) => ({
     id,
     title: id.startsWith("native:")
@@ -617,12 +626,6 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
               tabView.setHidden(tabView.hidden.filter((item) => item !== id));
             }}
           />
-          {engineCode && access?.can("View.Personal.Create") && (
-            <Link className="surface-table-action" to={`/entities/${encodeURIComponent(engineCode)}?layout=table`}>
-              <Table2 size={15} aria-hidden="true" />
-              جدول من
-            </Link>
-          )}
           {access?.can("FormDesigner.Publish") && (
             <Link
               className="surface-table-action is-icon"
@@ -640,87 +643,43 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
           ستونی برای نمایش انتخاب نشده است؛ از «تب‌های من» ستون‌ها را دوباره فعال کنید.
         </p>
       )}
-      <ScrollableTable {...props}>
-        <thead>
-          <tr>
-            {columns.map((column) => {
-              const native = column.startsWith("native:"),
-                title = column.slice(column.indexOf(":") + 1);
-              const original = headings.find((heading) => `native:${textOf(heading) || "عملیات"}` === column);
-              if (native && isValidElement<{ children?: ReactNode }>(original))
-                return cloneElement(original, {
-                  key: column,
-                  "data-column": column,
-                  children:
-                    column === "native:عنوان کار" && configuredTitle
-                      ? configuredTitle
-                      : textOf(original)
-                        ? original.props.children
-                        : title,
-                } as Record<string, unknown>);
-              return (
-                <th key={column} data-column={column}>
-                  {native ? title : fields.find((f) => f.code === title)?.title || "فیلد غیرفعال"}
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const cells = Children.toArray(row.props.children),
-              id = surfaceRowId(row);
-            return cloneElement(row, {
-              ...(engineCode
-                ? {
-                    onClick: (event: React.MouseEvent<HTMLElement>) => {
-                      if (
-                        !(event.target as HTMLElement).closest(
-                          "a,button,input,select,textarea,[role='button'],[role='menuitem']"
-                        )
-                      )
-                        setSummaryId(id);
-                    },
-                  }
-                : {}),
-              children: columns.map((column) => {
-                const name = column.slice(column.indexOf(":") + 1);
-                if (column.startsWith("native:")) {
-                  const index = headings.findIndex((heading) => (textOf(heading) || "عملیات") === name);
-                  return index >= 0 && isValidElement(cells[index]) ? (
-                    cloneElement(cells[index] as ReactElement<{ "data-column"?: string }>, {
-                      key: column,
-                      "data-column": column,
-                    })
-                  ) : (
-                    <td key={column} data-column={column}>
-                      —
-                    </td>
-                  );
-                }
-                const field = fields.find((f) => f.code === name);
-                return (
-                  <td key={column} data-column={column}>
-                    {field ? (
-                      <AutoScrollText>
-                        <SurfaceFieldValue
-                          code={code}
-                          recordId={id}
-                          field={field}
-                          value={values.data?.[id]?.[name]}
-                          recordValues={values.data?.[id]}
-                        />
-                      </AutoScrollText>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                );
-              }),
-            });
-          })}
-        </tbody>
-      </ScrollableTable>
+      <div className={props.className} style={props.style} aria-label={props["aria-label"]}>
+        <MainTableGrid
+          key={`${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
+          storageKey={`crm-main-grid:${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
+          columns={columns.map((column) => ({
+            field: column,
+            title: columnChoices.find((choice) => choice.id === column)?.title || column.slice(column.indexOf(":") + 1),
+            width: column === "native:عملیات" ? 100 : column.includes("عنوان") || column.includes("نام") ? 280 : 180,
+          }))}
+          rows={rows.map((element) => ({ id: surfaceRowId(element), element }))}
+          rowClassName={(row) => (row.element.props as { className?: string }).className}
+          onRowClick={engineCode ? (row) => setSummaryId(row.id) : undefined}
+          renderCell={(row, column) => {
+            if (column.field.startsWith("native:")) {
+              const index = providedColumns.indexOf(column.field);
+              const cell = Children.toArray(row.element.props.children)[index];
+              if (!isValidElement<{ children?: ReactNode; className?: string }>(cell)) return "—";
+              return <div className={cell.props.className}>{cell.props.children}</div>;
+            }
+            const name = column.field.slice(column.field.indexOf(":") + 1);
+            const field = fields.find((item) => item.code === name);
+            return field ? (
+              <AutoScrollText>
+                <SurfaceFieldValue
+                  code={code}
+                  recordId={row.id}
+                  field={field}
+                  value={values.data?.[row.id]?.[name]}
+                  recordValues={values.data?.[row.id]}
+                />
+              </AutoScrollText>
+            ) : (
+              "—"
+            );
+          }}
+        />
+      </div>
     </div>
   );
 }

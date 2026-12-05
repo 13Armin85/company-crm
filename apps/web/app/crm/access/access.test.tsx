@@ -27,8 +27,9 @@ const canAssignRolePermission = (code: string) => code === "Role.Permission.Assi
 const memberCan = (code: string) => code === "Issue.View" || code === "DailyReport.Submit";
 
 describe("effective permission UI", () => {
-  it("reserves All Work for administrators while keeping personal work available", () => {
-    expect(canAccessPath("/issues", () => true)).toBe(false);
+  it("allows explicit All Work grants without requiring administrator status", () => {
+    expect(canAccessPath("/issues", () => true)).toBe(true);
+    expect(canAccessPath("/sections/work/issues", () => true, false)).toBe(true);
     expect(canAccessPath("/issues", () => true, true)).toBe(true);
     expect(canAccessPath("/issues", memberCan, true)).toBe(false);
     expect(canAccessPath("/my-work", memberCan)).toBe(true);

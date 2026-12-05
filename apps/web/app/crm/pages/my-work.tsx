@@ -27,13 +27,31 @@ export default function MyWorkPage() {
   const slug = useUIStore((state) => state.workspaceSlug) ?? "";
   const updateStatus = useUpdateIssueStatus(slug);
   const reassign = useReassignIssue(slug);
-  const { data: members = [] } = useMembers();
+  const { data: members = [] } = useMembers(undefined, undefined, view === "board");
   const today = zonedDateTime(new Date(), currentUser?.timeZone)!.date;
   const search = useDebouncedValue(query);
   const paging = useTablePaging("my-work", [search, tab]);
-  const table = useTasksTable({ view: "mine", tab, q: search, today, ...paging, enabled: Boolean(access) });
+  const table = useTasksTable({
+    view: "mine",
+    tab,
+    q: search,
+    today,
+    ...paging,
+    enabled: Boolean(access),
+    includeCounts: false,
+  });
+  const counters = useTasksTable({
+    view: "mine",
+    tab: "history",
+    q: search,
+    today,
+    page: 1,
+    pageSize: 10,
+    countsOnly: true,
+    enabled: Boolean(table.data) && !table.isPlaceholderData,
+  });
   const visible = table.data?.rows ?? [];
-  const counts = table.data?.tab_counts ?? {};
+  const counts = counters.data?.tab_counts ?? {};
   const isLoading = !access || table.isLoading;
   const items = MY_WORK_TABS.map((item) => ({ id: item.id, label: item.label, count: counts[item.id] }));
   const pager = (
@@ -101,7 +119,7 @@ export default function MyWorkPage() {
             </span>
             <span className="my-work-stat-copy">
               <span>{title}</span>
-              <strong>{isLoading || userLoading ? "—" : toFa(count)}</strong>
+              <strong>{isLoading || userLoading || !counters.data ? "—" : toFa(count)}</strong>
               <small>{note}</small>
             </span>
           </button>
@@ -112,7 +130,9 @@ export default function MyWorkPage() {
           </span>
           <span className="my-work-stat-copy">
             <span>انجام‌شده این هفته</span>
-            <strong>{isLoading || userLoading ? "—" : toFa(table.data?.stats?.completed_this_week ?? 0)}</strong>
+            <strong>
+              {isLoading || userLoading || !counters.data ? "—" : toFa(counters.data?.stats?.completed_this_week ?? 0)}
+            </strong>
             <small>در هفت روز گذشته</small>
           </span>
         </div>

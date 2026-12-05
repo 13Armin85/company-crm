@@ -1,0 +1,62 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { MainTableGrid, readGridPreferences } from "./main-table-grid";
+import { canonicalSurfaceColumns } from "./column-aliases";
+import { dataViewDefinition } from "./view-types";
+import type { ViewDefinition } from "./view-types";
+import { primaryTablePath } from "./entity-records";
+
+describe("one primary table", () => {
+  it("restores historical deadline aliases without losing or duplicating the live column", () => {
+    expect(
+      canonicalSurfaceColumns("ticket", ["native:عنوان کار", "native:موعد", "field:due_date", "native:عملیات"])
+    ).toEqual(["native:عنوان کار", "native:مهلت انجام", "native:عملیات"]);
+    expect(canonicalSurfaceColumns("project", ["native:موعد"])).toEqual(["native:موعد"]);
+  });
+  it("keeps resizing, pins and reordering out of the server data query", () => {
+    const definition = {
+      type: "table",
+      version: 1,
+      columns: [
+        { field: "title", width: 180 },
+        { field: "due_date", width: 180 },
+      ],
+      sort: [],
+    } as ViewDefinition;
+    const resized = {
+      ...definition,
+      columns: [
+        { field: "due_date", width: 700, pin: "right" as const },
+        { field: "title", width: 250 },
+      ],
+    };
+    expect(dataViewDefinition(resized)).toEqual(dataViewDefinition(definition));
+    expect(dataViewDefinition({ ...definition, sort: [{ field: "title", direction: "desc" }] })).not.toEqual(
+      dataViewDefinition(definition)
+    );
+  });
+  it("clamps malformed stored dimensions", () => {
+    expect(
+      readGridPreferences({ columns: [{ field: "title", width: -90, pin: "bad" }], height: 90000, rowHeight: 10 })
+    ).toEqual({ columns: [{ field: "title", title: "", width: 80, pin: "" }], height: 1000, rowHeight: 64 });
+  });
+  it("offers resizing on the primary grid while retaining row actions", () => {
+    const html = renderToStaticMarkup(
+      <MainTableGrid
+        storageKey="test"
+        columns={[{ field: "title", title: "عنوان", width: 200 }]}
+        rows={[{ id: "a" }]}
+        renderCell={() => <button aria-label="عملیات کار">⋮</button>}
+      />
+    );
+    expect(html).toContain("اندازه و چیدمان جدول");
+    expect(html).toContain("تغییر عرض عنوان");
+    expect(html).toContain('aria-label="عملیات کار"');
+    expect(html).not.toContain("جدول من");
+  });
+  it("redirects legacy native table links to their primary page", () => {
+    expect(primaryTablePath("ticket", true)).toBe("/issues");
+    expect(primaryTablePath("ticket", false)).toBe("/my-work");
+    expect(primaryTablePath("customer", false)).toBeNull();
+  });
+});
