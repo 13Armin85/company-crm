@@ -18,6 +18,7 @@ import { ViewRenderer, ViewValue, numberText } from "./view-renderers";
 import { viewKinds } from "./view-types";
 import { entityDisplayTitle } from "./presentation";
 import { DeletePageButton } from "./delete-page";
+import { PageSettingsButton } from "./page-settings-button";
 import { RecordSummaryDrawer } from "./record-drawer";
 import { RecordImport } from "./record-import";
 import { DuplicateFeedback, duplicateDetails } from "./duplicate-feedback";
@@ -530,6 +531,7 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
       code === "ticket" ? preset : "",
     ],
     enabled: Boolean(slug && effective),
+    staleTime: 5_000,
     queryFn: async ({ signal }): Promise<ViewResult> =>
       (
         await api.post(
@@ -686,6 +688,7 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
               </Link>
             )}
             {entity && <DeletePageButton entity={entity} onRemoved={() => navigate("/entities")} />}
+            <PageSettingsButton entity={entity} />
           </div>
         }
       />

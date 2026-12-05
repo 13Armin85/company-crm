@@ -24,6 +24,8 @@ import type { AuditEvent, EnginePage } from "./api";
 import { entityDisplayTitle } from "./presentation";
 import { NewPageDialog } from "./sidebar-pages";
 import { DeletePageButton } from "./delete-page";
+import { DefinitionEditor } from "./definition-editor";
+import type { EntityDefinition } from "./api";
 import { useNavigationDocument } from "../navigation";
 import { categoryUrl } from "../navigation-paths";
 
@@ -33,6 +35,7 @@ export function EntityDirectoryPage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
   const [creatingPage, setCreatingPage] = useState(false);
+  const [editingPage, setEditingPage] = useState<EntityDefinition | null>(null);
   const [showInactive, setShowInactive] = useState(false);
   const navigation = useNavigationDocument();
   const pageNavigation = useMemo(() => new Map(navigation?.entities.map((page) => [page.code, page])), [navigation]);
@@ -147,6 +150,11 @@ export function EntityDirectoryPage() {
                     </span>
                   </div>
                 </Link>
+                {entity.page_management?.can_manage && !entity.adapter && (
+                  <Button variant="secondary" onClick={() => setEditingPage(entity)}>
+                    تنظیمات صفحه
+                  </Button>
+                )}
                 <DeletePageButton entity={entity} />
               </article>
             );
@@ -154,6 +162,11 @@ export function EntityDirectoryPage() {
         </div>
       )}
       {creatingPage && <NewPageDialog onClose={() => setCreatingPage(false)} />}
+      {editingPage && (
+        <AccessModal title="تنظیمات صفحه" onClose={() => setEditingPage(null)}>
+          <DefinitionEditor kind="entities" row={editingPage} onClose={() => setEditingPage(null)} />
+        </AccessModal>
+      )}
     </div>
   );
 }
@@ -227,6 +240,11 @@ export function EntityRecordPage() {
         description={creating ? "اطلاعات را تکمیل کنید و برای ذخیره، «ثبت رکورد» را بزنید." : record?.number}
         actions={
           <div className="engine-actions">
+            {!creating && !entity?.adapter && entity?.can_create && (
+              <Link className="button button-primary" to={`/entities/${code}/new`}>
+                ثبت جدید
+              </Link>
+            )}
             {(code !== "ticket" || creating) && (
               <Link className="button button-secondary" to={listPath}>
                 بازگشت به فهرست

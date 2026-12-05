@@ -81,7 +81,7 @@ def navigation_payload(request, workspace):
     document = navigation_document(workspace).definition
     can = lambda code: has_permission(request.user, workspace, code, request=request)
     is_admin = is_workspace_administrator(request.user, workspace)
-    can_all_work = is_admin or can("Role.Permission.Assign")
+    can_all_work = is_admin or can("Role.Permission.Assign") or can("Issue.ViewAll")
     categories, routes, seen = [], [], set()
     # Codes and paths are validated against the application route registry. Database
     # titles are plain text; an edited document cannot introduce executable/external URLs.

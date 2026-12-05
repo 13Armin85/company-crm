@@ -92,6 +92,7 @@ export function usePagedTable<Row, Mapped = Row, Extra extends object = object>(
   return useQuery<PageEnvelope<Row> & Extra & { rows: Mapped[] }>({
     queryKey: [options.key, slug, "page", query, options.page, options.pageSize],
     enabled: Boolean(slug) && options.enabled !== false,
+    staleTime: 5_000,
     placeholderData: (previous, previousQuery) =>
       canKeepTablePage(previousQuery?.queryKey, options.key, slug, query.view) ? previous : undefined,
     queryFn: async ({ signal }) => {

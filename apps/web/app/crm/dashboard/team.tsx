@@ -11,7 +11,6 @@ import {
   LayoutGrid,
   Network,
   Palette,
-  RefreshCw,
   Rows3,
   Search,
   SlidersHorizontal,
@@ -182,23 +181,6 @@ export function TeamWidget() {
     );
   return (
     <div className="dashboard-team team-v2">
-      <div className="team-overview">
-        <div className="team-overview-copy">
-          <span className="team-overview-eyebrow">نمای زنده تیم</span>
-          <strong>{toFa(totalMembers)} عضو در تیم</strong>
-          <p>وضعیت حضور و بار کاری اعضا را در یک نگاه ببینید.</p>
-        </div>
-        <button
-          type="button"
-          className="team-refresh"
-          disabled={data.isFetching}
-          onClick={() => void data.refetch()}
-          aria-label="به‌روزرسانی وضعیت تیم"
-        >
-          <RefreshCw size={16} className={data.isFetching ? "team-refresh-spin" : undefined} aria-hidden="true" />
-          <span>به‌روزرسانی</span>
-        </button>
-      </div>
       {statusSummary.length > 0 && (
         <div className="team-status-chips" role="group" aria-label="فیلتر وضعیت">
           <button

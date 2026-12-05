@@ -128,6 +128,8 @@ class IssueCreateSerializer(BaseSerializer):
         return data
 
     def validate(self, attrs):
+        if self.instance and "target_date" in attrs and attrs["target_date"] != self.instance.target_date:
+            raise serializers.ValidationError({"target_date": "مهلت انجام را فقط از باکس مهلت انجام تغییر دهید."})
         allow_triage = self.context.get("allow_triage_state", False)
         state_manager = State.triage_objects if allow_triage else State.objects
 

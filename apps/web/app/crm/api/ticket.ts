@@ -38,6 +38,9 @@ export interface TicketDelayReport {
 }
 
 export interface TicketDeadline {
+  clock_mode?: string;
+  stopped_at?: string | null;
+  server_now?: string;
   state: DeadlineState;
   category: WorkCategory;
   category_title: string;
@@ -210,6 +213,7 @@ function useTicketMutation<TBody, TResult = unknown>(
 export const useSetTicketTarget = (id: string) =>
   useTicketMutation<{
     minutes?: number | null;
+    duration?: { days: number; hours: number };
     reason: string;
     due_date?: string | null;
     start_date?: string | null;

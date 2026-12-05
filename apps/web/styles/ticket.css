@@ -1028,3 +1028,12 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+time[aria-label="مهلت باقی‌مانده"],
+time[aria-label="زمان سپری‌شده"] {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-inline-size: 8ch;
+  margin-inline: 0.4rem;
+}

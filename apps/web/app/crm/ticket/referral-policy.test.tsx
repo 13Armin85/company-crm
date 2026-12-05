@@ -53,7 +53,7 @@ describe("referral form and concise timeline", () => {
       expect(referralDurationErrors(hours, minutes)).toHaveLength(1);
     }
   });
-  it("translates status labels and offers an optional deadline and duration", () => {
+  it("translates status labels and keeps deadline changes in their dedicated box", () => {
     const card = {
       progress_percent: 0,
       details: {},
@@ -76,8 +76,8 @@ describe("referral form and concise timeline", () => {
     expect(html).toContain("در حال انجام");
     expect(html).not.toContain(">Todo<");
     expect(html).not.toContain(">In Progress<");
-    expect(html).toContain("مهلت انجام");
-    expect(html).toContain("تعداد روز");
+    expect(html).not.toContain("مهلت انجام");
+    expect(html).not.toContain("تعداد روز");
     expect(html).not.toContain("دقیقهٔ کاری");
   });
   it.each(["record.created", "ticket.referred", "ticket.routed", "ticket.referral_rejected"])("keeps %s", (type) => {

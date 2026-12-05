@@ -122,6 +122,7 @@ export function useEngineQuery<T>(key: string, path: string, enabled = true) {
   return useQuery({
     queryKey: ["entity-engine", slug, key, path],
     enabled: Boolean(slug && enabled),
+    staleTime: key === "catalog" || key === "schema" || key === "form" ? 30_000 : 5_000,
     queryFn: async ({ signal }): Promise<T> => (await api.get(`${enginePath(slug)}/${path}`, { signal })).data,
   });
 }

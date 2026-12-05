@@ -146,8 +146,9 @@ def test_role_queue_does_not_reveal_or_assign_hidden_project(session_client, wor
     from plane.db.models import OrganizationRole, OrganizationUnit, TicketRoleQueueEntry, TicketRoutingRule, UserOrganizationRole
 
     user = ordinary_member(workspace)
-    permission = OrganizationPermission.objects.get(workspace=workspace, code="Routing.Queue.ViewAll")
-    UserPermissionException.objects.create(workspace=workspace, user=user, permission=permission, effect="ALLOW")
+    for code in ("Routing.Queue.View", "Routing.Queue.ViewAll", "Routing.Queue.Claim"):
+        permission = OrganizationPermission.objects.get(workspace=workspace, code=code)
+        UserPermissionException.objects.create(workspace=workspace, user=user, permission=permission, effect="ALLOW")
     project = Project.objects.create(workspace=workspace, name="Hidden queue project", identifier="QUE")
     state = State.objects.create(project=project, name="Todo", group="unstarted", color="#999999")
     issue = Issue(project=project, name="Hidden queued work", state=state)

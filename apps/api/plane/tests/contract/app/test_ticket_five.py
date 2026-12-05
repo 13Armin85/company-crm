@@ -1061,7 +1061,7 @@ def test_card_has_status_menu_number_and_visible_customers_only(org):
     read_only = core.status_payload(issue, org["outsider"])
     assert read_only["can_change"] is False and read_only["why"]
 
-def test_referral_to_any_rank_carries_deadline_and_duration_atomically(org):
+def test_referral_preserves_deadline_and_rejects_duration_edits_atomically(org):
     issue = ticket(org, org["employee"])
     client = client_for(org["employee"])
     bad = client.post(refer_url(org, issue), {
@@ -1072,13 +1072,15 @@ def test_referral_to_any_rank_carries_deadline_and_duration_atomically(org):
     assert issue.target_date is None
     assert issue.issue_assignee.filter(assignee=org["employee"]).exists()
     assert not issue.routing_decisions.exists()
-    sent = client.post(refer_url(org, issue), {
-        "user_id": str(org["manager"].id), "due_date": "2026-12-20", "target_minutes": 90,
+    changed = client.post(refer_url(org, issue, "target/"), {
+        "due_date": "2026-12-20", "duration": {"days": 0, "hours": 2}, "reason": "تنظیم از باکس مهلت",
     }, format="json")
+    assert changed.status_code == 200, changed.data
+    sent = client.post(refer_url(org, issue), {"user_id": str(org["manager"].id)}, format="json")
     assert sent.status_code == 201, sent.data
     issue.refresh_from_db()
     assert issue.target_date == date(2026, 12, 20)
-    assert issue.target_minutes == 90
+    assert issue.target_minutes == 120
     assert issue.target_started_at is None  # assigning a deadline never starts work
     assert issue.issue_assignee.filter(assignee=org["manager"]).exists()
     decision = issue.routing_decisions.get()
@@ -1095,7 +1097,7 @@ def test_referral_rejects_non_project_members_even_at_higher_rank(org):
     assert card.status_code == 200
     assert str(org["manager"].id) not in card.data["referral_targets"]
     result = client_for(org["employee"]).post(refer_url(org, issue), {
-        "user_id": str(org["manager"].id), "due_date": "2026-12-20",
+        "user_id": str(org["manager"].id),
     }, format="json")
     assert result.status_code == 400
     issue.refresh_from_db()

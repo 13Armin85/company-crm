@@ -38,6 +38,10 @@ def personal_issue_q(user, workspace):
 
 
 def visible_issues(queryset, user, workspace, *, request=None):
+    from .task_policy import is_workspace_administrator
+
+    if is_workspace_administrator(user, workspace) or has_permission(user, workspace, "Issue.ViewAll", request=request):
+        return queryset
     project_ok = Q(project__isnull=True) | Q(
         project_id__in=visible_projects(
             Project.objects.filter(workspace__slug=workspace),
@@ -45,11 +49,7 @@ def visible_issues(queryset, user, workspace, *, request=None):
             workspace,
         ).values("id")
     )
-    assigned = Q(issue_assignee__assignee=user, issue_assignee__deleted_at__isnull=True)
     workspace_row = Workspace.objects.filter(slug=workspace).first() if isinstance(workspace, str) else workspace
-    if has_permission(user, workspace, "Issue.ViewAll", request=request):
-        managed = managed_issue_q(user, workspace_row, request)
-        return queryset.filter(project_ok | assigned | managed).distinct()
     from .ticket_core import participant_q
 
     queue = Q(pk__in=[])
@@ -65,5 +65,5 @@ def visible_issues(queryset, user, workspace, *, request=None):
         )
     # Queue/approval access is explicit and scoped to that particular record.
     return queryset.filter(
-        personal_issue_q(user, workspace) | (project_ok & queue) | participant_q(user, workspace_row)
+        project_ok & (personal_issue_q(user, workspace) | queue | participant_q(user, workspace_row))
     ).distinct()

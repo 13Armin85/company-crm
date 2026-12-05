@@ -1,6 +1,8 @@
 /** Ticket core panel (ticket 5): target-time card, overdue banner, extension / delay / contact dialogs,
  * referral card and the unified history. Every action is re-checked by the server. */
 import { useEffect, useMemo, useState } from "react";
+import { DurationInput } from "./duration-input";
+import { TicketCountdown } from "./countdown";
 import type { FormEvent, ReactNode } from "react";
 import { DialogTitle } from "@headlessui/react";
 import { ModalCore, PersianDatePicker, PersianDateTimePicker, SearchableSelect } from "@plane/ui";
@@ -272,21 +274,40 @@ export function TargetCard({
         <h3 id="ticket-target-title">مهلت انجام</h3>
         <span className={`ticket-pill ticket-pill-${presentation.tone}`}>
           <Icon size={14} aria-hidden />
-          {deadline.duration_days
-            ? `${faDigits(deadline.duration_days)} روز`
-            : deadline.due_date
-              ? "مهلت ثبت شده"
-              : "تعیین نشده"}
+          {deadline.target_minutes
+            ? `${faDigits(Math.floor(deadline.target_minutes / 1440))} روز و ${faDigits(Math.floor(deadline.target_minutes / 60) % 24)} ساعت`
+            : deadline.duration_days
+              ? `${faDigits(deadline.duration_days)} روز`
+              : deadline.due_date
+                ? "مهلت ثبت شده"
+                : "تعیین نشده"}
         </span>
       </header>
       <dl className="ticket-target-meta">
+        <div>
+          <dt>{deadline.target_at ? "زمان باقی‌مانده" : "زمان سپری‌شده"}</dt>
+          <dd>
+            <TicketCountdown
+              target={deadline.target_at}
+              started={deadline.started_at}
+              stopped={deadline.stopped_at}
+              active={!!deadline.started_at && deadline.state !== "closed"}
+            />
+          </dd>
+        </div>
         <div>
           <dt>از تاریخ</dt>
           <dd>{deadline.due_date ? persianDate(deadline.start_date) : "—"}</dd>
         </div>
         <div>
           <dt>مهلت انجام</dt>
-          <dd>{deadline.due_date ? persianDate(deadline.due_date) : "تعیین نشده"}</dd>
+          <dd>
+            {deadline.target_minutes
+              ? deadline.target_text || "پس از شروع کار محاسبه می‌شود"
+              : deadline.due_date
+                ? persianDate(deadline.due_date)
+                : "تعیین نشده"}
+          </dd>
         </div>
       </dl>
       {!deadline.due_date && (deadline.target_minutes || deadline.target_at) && (
@@ -471,6 +492,8 @@ export function TargetDialog({
   bare?: boolean;
 }) {
   const [start, setStart] = useState(deadline.start_date || "");
+  const [budgetDays, setBudgetDays] = useState(String(Math.floor((deadline.target_minutes || 0) / 1440)));
+  const [budgetHours, setBudgetHours] = useState(String(Math.floor((deadline.target_minutes || 0) / 60) % 24));
   const [end, setEnd] = useState(deadline.due_date || "");
   const [days, setDays] = useState(String(scheduleDays(deadline.start_date || "", deadline.due_date || "") || ""));
   const [reason, setReason] = useState("");
@@ -478,7 +501,7 @@ export function TargetDialog({
   const [submitted, setSubmitted] = useState(false);
   const mutation = useSetTicketTarget(id);
   const errors = [
-    ...(!clearing && (!start || !end || scheduleDays(start, end) === null || Number(days) !== scheduleDays(start, end))
+    ...(!clearing && end && (!start || scheduleDays(start, end) === null || Number(days) !== scheduleDays(start, end))
       ? ["بازهٔ تاریخ و تعداد روز را به‌درستی وارد کنید."]
       : []),
     ...(!reason.trim() ? ["دلیل تغییر را بنویسید."] : []),
@@ -497,15 +520,21 @@ export function TargetDialog({
         if (errors.length) return;
         mutation.mutate(
           {
-            start_date: clearing ? null : start,
-            due_date: clearing ? null : end,
-            ...(!clearing ? { days: Number(days) } : {}),
+            ...(clearing
+              ? { start_date: null, due_date: null }
+              : end
+                ? { start_date: start, due_date: end, days: Number(days) }
+                : {}),
+            duration: { days: clearing ? 0 : Number(budgetDays), hours: clearing ? 0 : Number(budgetHours) },
             reason,
           },
           { onSuccess: onClose }
         );
       }}
     >
+      {!clearing && (
+        <DurationInput days={budgetDays} hours={budgetHours} onDays={setBudgetDays} onHours={setBudgetHours} />
+      )}
       {!clearing && (
         <ScheduleFields start={start} end={end} days={days} onStart={setStart} onEnd={setEnd} onDays={setDays} />
       )}
@@ -916,21 +945,11 @@ export function ReferDialog({
   const [reason, setReason] = useState("");
   const [progress, setProgress] = useState(String(card.progress_percent ?? 0));
   const [statusValue, setStatusValue] = useState(card.status?.current ?? "");
-  const [dueDate, setDueDate] = useState(card.due_date || card.details?.due_date || "");
-  const [scheduleStart, setScheduleStart] = useState(card.deadline.start_date || "");
-  const [days, setDays] = useState(
-    String(scheduleDays(card.deadline.start_date || "", card.due_date || card.details?.due_date || "") || "")
-  );
   const [submitted, setSubmitted] = useState(false);
   const refer = useReferTicket(id);
   const respond = useRespondReferral(id);
   const mutation = mode === "refer" ? refer : respond;
   const errors = [
-    ...(mode !== "reject" &&
-    dueDate &&
-    (scheduleDays(scheduleStart, dueDate) === null || Number(days) !== scheduleDays(scheduleStart, dueDate))
-      ? ["بازهٔ تاریخ و تعداد روز معتبر نیست."]
-      : []),
     ...(mode !== "reject" && !userId ? ["گیرنده را انتخاب کنید."] : []),
     ...(mode === "reject" && !reason.trim() ? ["دلیل رد ارجاع الزامی است."] : []),
     ...(mode !== "reject" && (!/^\d+$/.test(progress) || Number(progress) > 100)
@@ -950,23 +969,14 @@ export function ReferDialog({
         setSubmitted(true);
         if (errors.length) return;
         const status = statusValue !== card.status?.current && card.status?.can_change ? statusValue : undefined;
-        const deadline = {
-          ...(dueDate !== (card.due_date || card.details?.due_date || "") ? { due_date: dueDate || null } : {}),
-          ...(dueDate ? { start_date: scheduleStart, due_date: dueDate, days: Number(days) } : {}),
-        };
         if (mode === "refer")
-          refer.mutate(
-            { user_id: userId, reason, progress_percent: Number(progress), status, ...deadline },
-            { onSuccess: onClose }
-          );
+          refer.mutate({ user_id: userId, reason, progress_percent: Number(progress), status }, { onSuccess: onClose });
         else
           respond.mutate(
             {
               action: mode,
               reason,
-              ...(mode === "forward"
-                ? { user_id: userId, progress_percent: Number(progress), status, ...deadline }
-                : {}),
+              ...(mode === "forward" ? { user_id: userId, progress_percent: Number(progress), status } : {}),
             },
             { onSuccess: onClose }
           );
@@ -989,14 +999,6 @@ export function ReferDialog({
               onChange={(event) => setProgress(event.target.value)}
             />
           </label>
-          <ScheduleFields
-            start={scheduleStart}
-            end={dueDate}
-            days={days}
-            onStart={setScheduleStart}
-            onEnd={setDueDate}
-            onDays={setDays}
-          />
           {card.status && (
             <label>
               <span>وضعیت</span>

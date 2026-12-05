@@ -488,11 +488,17 @@ def is_ticket_recipient_alias(entity, field):
     )
 
 
+class FieldRoleIds(set):
+    def __init__(self, values=(), *, administrator=False):
+        super().__init__(values)
+        self.administrator = administrator
+
+
 def role_ids(user, workspace):
     cache = schema_request_cache.get()
     key = ("roles", str(user.id), str(workspace.id))
     if cache is not None and key in cache:
-        return set(cache[key])
+        return FieldRoleIds(cache[key], administrator=getattr(cache[key], "administrator", False))
     result = {
         str(v)
         for v in UserOrganizationRole.objects.filter(
@@ -503,12 +509,16 @@ def role_ids(user, workspace):
             role__deleted_at__isnull=True,
         ).values_list("role_id", flat=True)
     }
+    from .task_policy import is_workspace_administrator
+    result = FieldRoleIds(result, administrator=is_workspace_administrator(user, workspace))
     if cache is not None:
         cache[key] = result
     return result
 
 
 def can_field(field, roles, edit=False):
+    if getattr(roles, "administrator", False):
+        return True
     binding = field.get("binding", {})
     view = binding.get("view_roles")
     if view is not None and not set(view).intersection(roles):

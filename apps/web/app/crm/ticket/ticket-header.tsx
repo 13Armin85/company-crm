@@ -36,8 +36,6 @@ export function TicketHeader({ card, onAction }: { card: TicketCard; onAction: (
   const menu: [HeaderAction, string, boolean][] = [
     ["contact", "حل در تماس", !card.read_only && card.can.contact],
     ["parent", d.parent ? "تغییر تیکت والد" : "تعیین تیکت والد", !card.read_only],
-    ["target", "مهلت و مدت انجام", !card.read_only && card.deadline.can.set_target],
-    ["extension", "درخواست تمدید", !card.read_only && card.deadline.can.request_extension],
     ["delay", "ثبت گزارش تأخیر", !card.read_only && card.deadline.can.report_delay],
   ];
   return (

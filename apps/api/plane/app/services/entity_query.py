@@ -208,6 +208,8 @@ class EntityQuery:
             }
             for field in self.context[key].values():
                 field["config"]["readonly"] = bool(
+                    (entity.adapter == "ticket" and field["binding"].get("source") == "target_date")
+                    or
                     field["config"].get("readonly")
                     or not can_field(field, roles, edit=True)
                     or not self.grants[field_edit_action(entity, field)]
@@ -1126,7 +1128,8 @@ class EntityQuery:
         for i, (path, alias) in enumerate(aliases.items()):
             measures[f"s{i}"] = Sum(alias)
             measures[f"a{i}"] = Avg(alias)
-        totals = self.rows.aggregate(**measures) if measures else {}
+        totals = self.rows.aggregate(_row_count=Count("id"), **measures)
+        self.total_count = totals.pop("_row_count")
         summary = {
             path: {
                 "sum": json_value(totals[f"s{i}"]),
@@ -1205,7 +1208,7 @@ class EntityQuery:
     def execute(self, page=1, page_size=50, *, ordering=None):
         projection = self.projection()
         totals, groups = self.statistics()
-        count = self.rows.count()
+        count = self.total_count
         ordered = self.rows.order_by(*ordering) if ordering is not None else self.ordered()
         rows = ordered.values(
             "id",

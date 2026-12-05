@@ -54,7 +54,7 @@ export default function IssuesPage() {
     today,
     preset,
     ...paging,
-    enabled: isAdmin && access?.can("Issue.ViewAll") === true,
+    enabled: access?.can("Issue.ViewAll") === true,
   });
   // The filter dialog previews how many tasks its draft would match.
   const preview = useTasksTable({
@@ -65,7 +65,7 @@ export default function IssuesPage() {
     today,
     page: 1,
     pageSize: 10,
-    enabled: isAdmin && access?.can("Issue.ViewAll") === true && filterOpen && !deadlineFilterError(draft),
+    enabled: access?.can("Issue.ViewAll") === true && filterOpen && !deadlineFilterError(draft),
   });
   const filtered = table.data?.rows ?? [];
   const counts = table.data?.tab_counts ?? {};
@@ -83,7 +83,7 @@ export default function IssuesPage() {
     />
   );
   if (accessLoading) return <Skeleton rows={7} />;
-  if (!isAdmin || !access?.can("Issue.ViewAll")) return <Navigate to="/my-work" replace />;
+  if (!access?.can("Issue.ViewAll")) return <Navigate to="/my-work" replace />;
   return (
     <div className="issues-page">
       <PageHeader

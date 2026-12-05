@@ -9,14 +9,23 @@ from plane.db.models import UserOrganizationRole, WorkspaceMember, ProjectMember
 
 
 def is_workspace_administrator(user, workspace):
+    from .entity_schema import schema_request_cache
+
+    cache = schema_request_cache.get()
+    key = ("workspace-administrator", str(user.id), str(getattr(workspace, "id", workspace)))
+    if cache is not None and key in cache:
+        return cache[key]
     scope = {"workspace__slug": workspace} if isinstance(workspace, str) else {"workspace_id": getattr(workspace, "id", workspace)}
-    return user.is_authenticated and user.is_active and (
+    result = user.is_authenticated and user.is_active and (
         WorkspaceMember.objects.filter(member=user, is_active=True, **scope).exists()
         and UserOrganizationRole.objects.filter(
             user=user, is_active=True, role__system_key="admin", role__is_active=True,
             role__deleted_at__isnull=True, **scope,
         ).exists()
     )
+    if cache is not None:
+        cache[key] = result
+    return result
 
 
 def validate_other_assignees(user, workspace, assignee_ids):

@@ -126,14 +126,13 @@ def company_administrators(workspace):
 
 def idle_company_cards(workspace, *, now=None, admin_ids=None):
     """Company-wide availability without exposing unrelated task titles."""
-    from .ticket_core import open_q
 
     now = now or timezone.now()
     admins = admin_ids if admin_ids is not None else {user.id for user in company_administrators(workspace)}
     open_issues = Issue.objects.filter(
         workspace=workspace, is_draft=False, archived_at__isnull=True,
         project__archived_at__isnull=True, project__deleted_at__isnull=True,
-    ).filter(open_q())
+    ).filter(Q(project__isnull=True, status="in_progress") | Q(project__isnull=False, state__name="در حال انجام"))
     busy = set(IssueAssignee.objects.filter(issue__in=open_issues).values_list("assignee_id", flat=True))
     busy.update(open_issues.exclude(assignee_id__isnull=True).values_list("assignee_id", flat=True))
     members = list(WorkspaceMember.objects.filter(
@@ -166,7 +165,7 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None):
             "active_tasks": [], "in_progress_count": 0, "open_count": 0, "overdue_count": 0,
             "capacity": capacities.get(uid, 8), "last_activity": last.isoformat() if last else None,
             "inactive_hours": round((now - last).total_seconds() / 3600, 1) if last else 999, "workload_percent": 0,
-            "color": "gray" if absence else "red", "label": "بدون کار",
+            "color": "gray" if absence else "red", "label": "بدون انجام کار",
         })
     return cards
 

@@ -41,7 +41,7 @@ class ProjectScopePermission(WorkspaceScopePermission):
                 return False
         if not project_id:
             return True
-        if is_workspace_administrator(request.user, slug):
+        if is_workspace_administrator(request.user, slug) or (request.method in {"GET", "HEAD", "OPTIONS"} and has_permission(request.user, slug, "Issue.ViewAll", request=request)):
             return Project.objects.filter(workspace__slug=slug, id=project_id).exists()
         if ProjectMember.objects.filter(
             workspace__slug=slug, project_id=project_id, member=request.user, is_active=True,

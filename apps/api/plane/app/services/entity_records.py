@@ -206,6 +206,12 @@ def record_queryset(entity, user, request=None):
         return rows.filter(
             source_id__in=native_queryset(entity, user, request).values("id")
         )
+    from .project_visibility import visible_project_records
+    from .task_policy import is_workspace_administrator
+
+    rows = visible_project_records(rows, entity, user, request)
+    if is_workspace_administrator(user, entity.workspace):
+        return rows
     if entity.view_settings.get("internal_correspondence") is True or not permission(
         entity, user, "view_all", request
     ):
@@ -772,6 +778,8 @@ def validate_values(
         field, config = fields[code], fields[code]["config"]
         if not creating and value == old.get(code):
             continue
+        if not creating and entity.adapter in {"ticket", "task"} and field["binding"].get("source") == "target_date":
+            raise PermissionDenied({code: "مهلت انجام را فقط از باکس مهلت انجام تغییر دهید."})
         if not creating and config.get("secret"):
             raise PermissionDenied(
                 {code: "برای تغییر رمز عبور از عملیات اختصاصی تغییر رمز استفاده کنید."}
@@ -918,6 +926,7 @@ def save_native(
     request=None,
     subtype=None,
     routing_rule=None,
+    target_duration=None,
 ):
     adapter = entity.adapter
     data = {
@@ -925,6 +934,10 @@ def save_native(
         for code, field in fields.items()
         if field["binding"].get("source")
     }
+    if target_duration is not None:
+        from .ticket_duration import duration_minutes
+        data["target_minutes"] = duration_minutes(target_duration)
+        data["target_calendar"] = {"mode": "elapsed"}
     if adapter in {"user", "unit"}:
         from .entity_directory import save_directory
 
@@ -1063,6 +1076,9 @@ def save_native(
                     for state in DEFAULT_STATES
                 ]
             )
+        if creating:
+            from .project_visibility import ensure_administrator_projects
+            ensure_administrator_projects(entity.workspace, project=native)
     elif adapter == "ticket":
         from plane.app.serializers.issue import (
             IssueCreateSerializer,
@@ -1144,7 +1160,7 @@ def save_native(
                 required=False, max_length=30
             )
         serializer.is_valid(raise_exception=True)
-        native = serializer.save()
+        native = serializer.save(**({"target_calendar": {"mode": "elapsed"}, "target_minutes": data["target_minutes"]} if target_duration is not None else {}))
         if attaching_project:
             from plane.utils.work_statuses import WORK_STATUSES
 
@@ -1256,6 +1272,9 @@ def save_record(entity, user, payload, request=None, identifier=None):
     Workspace.objects.select_for_update().get(id=entity.workspace_id)
     entity = EntityType.objects.select_for_update().get(id=entity.id)
     creating = identifier is None
+    target_duration = payload.get("target_duration")
+    if target_duration is not None and (not creating or entity.adapter != "ticket"):
+        raise ValidationError("مدت تیکت فقط در ایجاد یا باکس مهلت انجام تغییر می‌کند.")
     if creating:
         require_action(entity, user, "create", request)
     if not entity.is_active and (creating or entity.view_settings.get("internal_correspondence") is not True):
@@ -1367,7 +1386,7 @@ def save_record(entity, user, payload, request=None, identifier=None):
     if entity.adapter:
         try:
             native = save_native(
-                entity, user, values, fields, native, request, subtype, routing_rule
+                entity, user, values, fields, native, request, subtype, routing_rule, target_duration
             )
         except ValidationError as exc:
             if isinstance(exc.detail, dict):

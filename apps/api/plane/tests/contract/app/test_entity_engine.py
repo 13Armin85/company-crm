@@ -533,6 +533,19 @@ def test_lookup_cascading_historical_deactivation_and_delete_policy(engine):
     assert client.delete(endpoint(workspace, f"definitions/values/{unused.id}/")).status_code == 204
 
 
+def action_granted_member(engine):
+    from plane.db.models import OrganizationPermission, RolePermission
+    workspace, _, client = engine
+    user = User.objects.create_user(email="field-member@contract.example.com", username="field-contract-member")
+    WorkspaceMember.objects.create(workspace=workspace, member=user, role=15)
+    role = OrganizationRole.objects.create(workspace=workspace, name="مجوز عملیات با محدودیت فیلد")
+    RolePermission.objects.bulk_create([RolePermission(role=role, permission=permission)
+        for permission in OrganizationPermission.objects.filter(workspace=workspace)])
+    UserOrganizationRole.objects.create(workspace=workspace, user=user, role=role)
+    client.force_authenticate(user)
+    return user
+
+
 def test_binding_role_acl_enforced_on_schema_read_and_write(engine):
     workspace, owner, client = engine
     secret_role = OrganizationRole.objects.create(workspace=workspace, name="مالی")
@@ -547,7 +560,9 @@ def test_binding_role_acl_enforced_on_schema_read_and_write(engine):
             }
         ],
     )
-    # Built-in administrators do not implicitly override explicit field restrictions.
+    # Administrators see all fields; ordinary action grants retain field restrictions.
+    assert "secret" in {f["code"] for f in client.get(endpoint(workspace, "entities/sample/schema/")).data["fields"]}
+    owner = action_granted_member(engine)
     create_record(engine, entity, {"title": "اول", "secret": "100"}, 403)
     schema = client.get(endpoint(workspace, "entities/sample/schema/"))
     assert "secret" not in {f["code"] for f in schema.data["fields"]}
@@ -737,6 +752,10 @@ def test_native_field_acl_applies_to_old_api_read_write_and_search(engine):
     form.draft["sections"][0]["bindings"][0]["edit_roles"] = [str(secret.id)]
     form.published = FormVersion.objects.create(layout=form, number=2, schema=form.draft)
     form.save()
+    assert "name" in client.get(f"/api/workspaces/{workspace.slug}/projects/{record['id']}/").data
+    member = action_granted_member(engine)
+    from plane.db.models import ProjectMember
+    ProjectMember.objects.create(workspace=workspace, project_id=record["id"], member=member, role=15)
     response = client.get(f"/api/workspaces/{workspace.slug}/projects/{record['id']}/")
     assert response.status_code == 200, response.data
     assert "name" not in response.data

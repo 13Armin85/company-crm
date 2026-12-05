@@ -461,63 +461,65 @@ export default function DashboardPage() {
                   if (source && !sharedActive) reorder(source, widget.id);
                 }}
               >
-                <header>
-                  <div>
-                    {editing && !sharedActive && <GripVertical size={17} />}
-                    <span className="dashboard-widget-icon" aria-hidden="true">
-                      <WidgetIcon size={17} strokeWidth={1.9} />
-                    </span>
-                    <h2>{widget.title || widget.type}</h2>
-                    {widget.locked && <small>قفل</small>}
-                  </div>
-                  <div>
-                    {!sharedActive && (
-                      <button aria-label="تنظیم ویجت" onClick={() => setConfiguredId(widget.id)}>
-                        <Settings2 size={16} />
-                      </button>
-                    )}
-                    <button
-                      aria-label="تازه‌سازی ویجت"
-                      onClick={() => {
-                        void client.invalidateQueries({ queryKey: ["dashboard-widget", slug, widget.id] });
-                        if (widget.type === "team-cards")
-                          void client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
-                        if (widget.type === "calendar") {
-                          void client.invalidateQueries({ queryKey: ["work-calendar", slug] });
-                          void client.invalidateQueries({ queryKey: ["issues", slug] });
-                        }
-                      }}
-                    >
-                      <RefreshCw size={16} />
-                    </button>
-                    <button aria-label="تمام‌صفحه" onClick={() => setFullId(fullId === widget.id ? "" : widget.id)}>
-                      <Expand size={16} />
-                    </button>
-                    {editing && !sharedActive && roleId && (
+                {(widget.type !== "team-cards" || editing) && (
+                  <header>
+                    <div>
+                      {editing && !sharedActive && <GripVertical size={17} />}
+                      <span className="dashboard-widget-icon" aria-hidden="true">
+                        <WidgetIcon size={17} strokeWidth={1.9} />
+                      </span>
+                      <h2>{widget.title || widget.type}</h2>
+                      {widget.locked && <small>قفل</small>}
+                    </div>
+                    <div>
+                      {!sharedActive && (
+                        <button aria-label="تنظیم ویجت" onClick={() => setConfiguredId(widget.id)}>
+                          <Settings2 size={16} />
+                        </button>
+                      )}
                       <button
-                        aria-label={widget.locked ? "باز کردن قفل ویجت" : "قفل کردن ویجت"}
-                        onClick={() => modifyWidget(widget.id, (item) => ({ ...item, locked: !item.locked }))}
-                      >
-                        {widget.locked ? "🔒" : "🔓"}
-                      </button>
-                    )}
-                    {editing && !sharedActive && (
-                      <button
-                        aria-label="حذف ویجت"
-                        disabled={widget.locked && !roleId}
+                        aria-label="تازه‌سازی ویجت"
                         onClick={() => {
-                          if (confirm("این ویجت حذف شود؟"))
-                            modifyTab(active.id, (tab) => ({
-                              ...tab,
-                              widgets: tab.widgets.filter((item) => item.id !== widget.id),
-                            }));
+                          void client.invalidateQueries({ queryKey: ["dashboard-widget", slug, widget.id] });
+                          if (widget.type === "team-cards")
+                            void client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
+                          if (widget.type === "calendar") {
+                            void client.invalidateQueries({ queryKey: ["work-calendar", slug] });
+                            void client.invalidateQueries({ queryKey: ["issues", slug] });
+                          }
                         }}
                       >
-                        <Trash2 size={16} />
+                        <RefreshCw size={16} />
                       </button>
-                    )}
-                  </div>
-                </header>
+                      <button aria-label="تمام‌صفحه" onClick={() => setFullId(fullId === widget.id ? "" : widget.id)}>
+                        <Expand size={16} />
+                      </button>
+                      {editing && !sharedActive && roleId && (
+                        <button
+                          aria-label={widget.locked ? "باز کردن قفل ویجت" : "قفل کردن ویجت"}
+                          onClick={() => modifyWidget(widget.id, (item) => ({ ...item, locked: !item.locked }))}
+                        >
+                          {widget.locked ? "🔒" : "🔓"}
+                        </button>
+                      )}
+                      {editing && !sharedActive && (
+                        <button
+                          aria-label="حذف ویجت"
+                          disabled={widget.locked && !roleId}
+                          onClick={() => {
+                            if (confirm("این ویجت حذف شود؟"))
+                              modifyTab(active.id, (tab) => ({
+                                ...tab,
+                                widgets: tab.widgets.filter((item) => item.id !== widget.id),
+                              }));
+                          }}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      )}
+                    </div>
+                  </header>
+                )}
                 <WidgetContent
                   widget={widget}
                   onSaveNote={

@@ -1,6 +1,7 @@
 import { WORK_STATUS_UI } from "../work-statuses";
 import { memo, useContext } from "react";
 import { TicketDeadlineBadge } from "../ticket/deadline-badge";
+import { TicketCountdown } from "../ticket/countdown";
 import { Link } from "react-router";
 import { IdentifierBadge, SearchableSelect } from "@plane/ui";
 import { CalendarDays, Check, Circle, Folder, UserRound } from "lucide-react";
@@ -104,7 +105,7 @@ export const WorkTable = memo(function WorkTable({
           <th scope="col">پروژه</th>
           <th scope="col">وضعیت</th>
           <th scope="col">اولویت</th>
-          <th scope="col">موعد</th>
+          <th scope="col">مهلت انجام</th>
           <th scope="col">مسئول</th>
           <th scope="col">ایجادکنندهٔ تیکت</th>
           <th scope="col">عملیات</th>
@@ -162,7 +163,15 @@ export const WorkTable = memo(function WorkTable({
             <td>
               <span className={`personal-work-due${!issue.dueDate ? " no-date" : ""}`}>
                 <CalendarDays size={14} aria-hidden="true" />
-                {persianDate(issue.dueDate)}
+                {issue.deadline?.clock_target ? (
+                  <TicketCountdown
+                    target={issue.deadline.clock_target}
+                    stopped={issue.deadline.stopped_at}
+                    active={issue.deadline.state !== "closed"}
+                  />
+                ) : (
+                  persianDate(issue.dueDate)
+                )}
               </span>
             </td>
             <td>

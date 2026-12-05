@@ -1,5 +1,5 @@
 import { ErrorNotice } from "../error-state";
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
 import {
@@ -124,12 +124,21 @@ export function ViewRenderer({
 }) {
   const [editing, setEditing] = useState<{ id: string; field: string; top: number; left: number } | null>(null),
     dragged = useRef<ViewRow | null>(null);
-  const columns = definition.columns.map((c) => ({
-    ...c,
-    title: fields.find((f) => f.code === c.field)?.title || "فیلد بدون عنوان",
-  }));
+  const fieldByCode = useMemo(() => new Map(fields.map((field) => [field.code, field])), [fields]);
+  const columnByPath = useMemo(
+    () => new Map(definition.columns.map((column) => [column.field, column])),
+    [definition.columns]
+  );
+  const columns = useMemo(
+    () =>
+      definition.columns.map((c) => ({
+        ...c,
+        title: fieldByCode.get(c.field)?.title || "فیلد بدون عنوان",
+      })),
+    [definition.columns, fieldByCode]
+  );
   const cell = (row: ViewRow, path: string): ReactNode => {
-    if (definition.columns.find((column) => column.field === path)?.display === "related_list") {
+    if (columnByPath.get(path)?.display === "related_list") {
       const value = row.values[path];
       return (
         <RelatedListPreview
@@ -140,7 +149,7 @@ export function ViewRenderer({
         />
       );
     }
-    const field = fields.find((f) => f.code === path),
+    const field = fieldByCode.get(path),
       style = { color: row.styles.row.color, ...row.styles.cells[path], ...row.styles.badges[path] };
     return (
       <span className="engine-view-cell" style={appearance(row.styles.cells[path])}>

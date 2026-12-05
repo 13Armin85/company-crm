@@ -121,7 +121,7 @@ def test_explicit_view_all_grant_enables_wider_scope_and_navigation(org, project
     assert str(secret.id) in str(result.data["results"])
     assert client.get(base + f"tickets/{secret.id}/core/").status_code == 200
     nav = client.get(base + "navigation/")
-    assert all(item["path"] != "/issues" for category in nav.data["categories"] for item in category["items"])
+    assert any(item["path"] == "/issues" for category in nav.data["categories"] for item in category["items"])
     admin_nav = client_for(org["admin"]).get(base + "navigation/")
     assert any(item["path"] == "/issues" for category in admin_nav.data["categories"] for item in category["items"])
 

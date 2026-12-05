@@ -125,8 +125,8 @@ describe("member task pages", () => {
     const html = renderPage(<MyWorkPage />);
     expect(html).toContain("received-from-manager");
     expect(html).toContain("legacy-self-created");
-    expect(html).not.toContain("historical-completed");
-    expect(html).not.toContain("historical-transferred");
+    expect(html).toContain("historical-completed");
+    expect(html).toContain("historical-transferred");
     expect(html).not.toContain('aria-label="انتقال به عضو دیگر"');
     expect(html).toContain('aria-label="تغییر وضعیت');
     expect(html).toContain('aria-label="عملیات کار"');
@@ -144,7 +144,7 @@ describe("member task pages", () => {
     expect(html).not.toContain("تسک / کار جدید");
   });
   it("does not include another person's tasks in the My Work summary or table", () => {
-    state.issues = [task("another-persons-task", { assignee: { ...user, id: "other" } })];
+    state.issues = [task("another-persons-task", { assignee: { ...user, id: "other" }, wasAssignedToMe: false })];
     const html = renderPage(<MyWorkPage />);
     expect(html).not.toContain("another-persons-task");
     expect(html).not.toContain("personal-work-row");
@@ -153,12 +153,12 @@ describe("member task pages", () => {
   it("keeps All Tasks closed to ordinary users and offers complete history in My Work", () => {
     expect(renderPage(<IssuesPage />)).not.toContain('class="issues-page"');
     const html = renderPage(<MyWorkPage />);
-    expect(html).toContain("همهٔ کارهای من");
-    expect(html).toContain("انجام‌شده");
+    expect(html).toContain("همه");
+    expect(html).toContain("بسته‌شده");
   });
-  it("keeps All Tasks hidden for non-administrators even with broader record access", () => {
+  it("shows All Tasks to a member explicitly granted Issue.ViewAll", () => {
     state.viewAll = true;
-    expect(renderPage(<IssuesPage />)).not.toContain("همه کارها");
+    expect(renderPage(<IssuesPage />)).toContain("همه کارها");
   });
   it("shows All Tasks for custom administrative permissions", () => {
     state.viewAll = true;

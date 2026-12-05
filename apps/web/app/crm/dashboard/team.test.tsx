@@ -63,11 +63,11 @@ describe("dashboard team overview", () => {
         <TeamWidget />
       </MemoryRouter>
     );
-    expect(html).toContain("۲ عضو در تیم");
+    expect(html).not.toContain('class="team-overview"');
     expect(html).toContain("همه اعضا");
     expect(html).toContain("در حال کار");
     expect(html).toContain("غایب");
-    expect(html).toContain('aria-label="به‌روزرسانی وضعیت تیم"');
+    expect(html).toContain('aria-label="فیلتر وضعیت"');
     expect(html).toContain("۳۸٪");
     expect(html).toContain('href="/entities/ticket/task-1"');
   });

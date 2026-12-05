@@ -1,4 +1,5 @@
 import { visibleFormLayout } from "./form-layout";
+import { DurationInput } from "../ticket/duration-input";
 import { reconcileReadonlyFields } from "./record-sync";
 import { ErrorNotice, ErrorState } from "../error-state";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
@@ -165,6 +166,8 @@ export function EngineRecordForm({
 }) {
   const schemaQuery = useEngineSchema(code, subtype, id),
     recordQuery = useEngineRecord(code, id);
+  const [durationDays, setDurationDays] = useState("0");
+  const [durationHours, setDurationHours] = useState("0");
   const mutation = useEngineMutation(),
     transport = useSchemaTransport(code, recordQuery.data?.subtype || subtype, false, id);
   const [values, setValues] = useState<FormValues>({}),
@@ -181,7 +184,10 @@ export function EngineRecordForm({
   const schema = schemaQuery.data,
     record = recordQuery.data;
   const key = `${code}:${subtype}:${id}`;
-  const dirty = readyKey === key && JSON.stringify(values) !== JSON.stringify(baseline.values);
+  const dirty =
+    readyKey === key &&
+    (JSON.stringify(values) !== JSON.stringify(baseline.values) ||
+      (code === "ticket" && !id && (Number(durationDays) !== 0 || Number(durationHours) !== 0)));
   useEffect(() => {
     if (!schema || (id && !record)) return;
     const loaded = { ...schema.defaults, ...(record?.values || initialValues) };
@@ -276,6 +282,9 @@ export function EngineRecordForm({
               method: id ? "patch" : "post",
               data: {
                 values: payload,
+                ...(code === "ticket" && !id
+                  ? { target_duration: { days: Number(durationDays), hours: Number(durationHours) } }
+                  : {}),
                 ...(relationData() ? { relation_data: relationData() } : {}),
                 ...(id ? { revision: record?.revision } : {}),
                 ...(subtype ? { subtype } : {}),
@@ -315,7 +324,15 @@ export function EngineRecordForm({
                   ...schema,
                   layout: visibleFormLayout(schema.layout, visibleFields),
                 }
-              : schema
+              : ["ticket", "task"].includes(code) && id
+                ? {
+                    ...schema,
+                    layout: visibleFormLayout(
+                      schema.layout,
+                      schema.fields.filter((field) => field.binding.source !== "target_date").map((field) => field.code)
+                    ),
+                  }
+                : schema
           )}
           values={values}
           onChange={setValues}
@@ -336,6 +353,14 @@ export function EngineRecordForm({
             ) : null
           }
         />
+        {code === "ticket" && !id && (
+          <DurationInput
+            days={durationDays}
+            hours={durationHours}
+            onDays={setDurationDays}
+            onHours={setDurationHours}
+          />
+        )}
         <footer className="engine-form-footer">
           {canEdit && (
             <Button type="submit" disabled={mutation.isPending || Boolean(savedWithWarning)}>

@@ -304,6 +304,8 @@ class ProjectViewSet(BaseViewSet):
                     role=ROLE.ADMIN.value,
                 )
 
+            from plane.app.services.project_visibility import ensure_administrator_projects
+            ensure_administrator_projects(workspace, project=serializer.instance)
             State.objects.bulk_create(
                 [
                     State(

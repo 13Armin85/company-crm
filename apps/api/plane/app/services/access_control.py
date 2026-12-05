@@ -380,3 +380,6 @@ def sync_plane_membership(workspace, user):
     role = 20 if admin else 15
     WorkspaceMember.objects.filter(workspace=workspace, member=user).update(role=role)
     ProjectMember.objects.filter(workspace=workspace, member=user).update(role=role)
+    if admin:
+        from .project_visibility import ensure_administrator_projects
+        ensure_administrator_projects(workspace, user=user)
