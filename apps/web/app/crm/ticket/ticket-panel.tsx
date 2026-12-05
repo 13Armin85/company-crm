@@ -492,7 +492,13 @@ export function TargetDialog({
   bare?: boolean;
 }) {
   const [start, setStart] = useState(deadline.start_date || "");
-  const [budgetDays, setBudgetDays] = useState(String(Math.floor((deadline.target_minutes || 0) / 1440)));
+  const [budgetDays, setBudgetDays] = useState(
+    String(
+      deadline.target_minutes
+        ? Math.floor(deadline.target_minutes / 1440)
+        : scheduleDays(deadline.start_date || "", deadline.due_date || "") || 0
+    )
+  );
   const [budgetHours, setBudgetHours] = useState(String(Math.floor((deadline.target_minutes || 0) / 60) % 24));
   const [end, setEnd] = useState(deadline.due_date || "");
   const [days, setDays] = useState(String(scheduleDays(deadline.start_date || "", deadline.due_date || "") || ""));
@@ -536,7 +542,17 @@ export function TargetDialog({
         <DurationInput days={budgetDays} hours={budgetHours} onDays={setBudgetDays} onHours={setBudgetHours} />
       )}
       {!clearing && (
-        <ScheduleFields start={start} end={end} days={days} onStart={setStart} onEnd={setEnd} onDays={setDays} />
+        <ScheduleFields
+          start={start}
+          end={end}
+          days={days}
+          onStart={setStart}
+          onEnd={setEnd}
+          onDays={(value) => {
+            setDays(value);
+            setBudgetDays(value);
+          }}
+        />
       )}
       {deadline.due_date && (
         <label className="ticket-check">

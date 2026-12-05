@@ -1,11 +1,12 @@
 import { visibleFormLayout } from "./form-layout";
 import { DurationInput } from "../ticket/duration-input";
+import { scheduleDays } from "../ticket/model";
 import { reconcileReadonlyFields } from "./record-sync";
 import { ErrorNotice, ErrorState } from "../error-state";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Check } from "lucide-react";
-import { SchemaDrivenForm, fieldVisible } from "@plane/ui";
+import { SchemaDrivenForm, fieldVisible, zonedDateTime } from "@plane/ui";
 import type { FormValues, OptionsLoader, SchemaField, SchemaOption } from "@plane/ui";
 import type { TFileHandler } from "@plane/editor";
 import { api, errorMessage } from "../api";
@@ -335,7 +336,16 @@ export function EngineRecordForm({
                 : schema
           )}
           values={values}
-          onChange={setValues}
+          onChange={(next) => {
+            if (code === "ticket" && !id) {
+              const due = schema.fields.find((field) => field.binding.source === "target_date")?.code;
+              if (due && next[due] !== values[due]) {
+                const count = scheduleDays(zonedDateTime(new Date(), "Asia/Tehran")!.date, String(next[due] || ""));
+                if (count !== null) setDurationDays(String(count));
+              }
+            }
+            setValues(next);
+          }}
           errors={errors}
           disabled={!canEdit || mutation.isPending}
           editing={Boolean(id)}

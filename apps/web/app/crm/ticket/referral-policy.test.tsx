@@ -38,6 +38,7 @@ describe("referral form and concise timeline", () => {
     expect(html).toContain("تا تاریخ — مهلت انجام");
     expect(html).toContain("تعداد روز");
     expect(html).toContain('value="3"');
+    expect(html).toMatch(/aria-label="مدت انجام — روز"[^>]*value="3"/);
     expect(html).not.toContain("دقیقه");
     expect(html).not.toContain("ساعت کاری");
   });
