@@ -493,6 +493,7 @@ export function SurfaceTable(props: SurfaceTableProps) {
 }
 
 function ConnectedTable({ code, dynamicColumns = false, children, ...props }: SurfaceTableProps) {
+  const workTable = code === "ticket" || code === "task";
   const slug = useEngineSlug();
   const { data: currentUser } = useCurrentUser();
   const config = useSurface(code),
@@ -517,10 +518,10 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
     code,
     tabs.map((tab) => tab.id)
   );
-  const visibleTabs = tabs.filter((tab) => tabView.isVisible(tab.id));
-  const mainVisible = tabView.isVisible(MAIN_TABLE_TAB);
+  const visibleTabs = tabs.filter((tab) => workTable || tabView.isVisible(tab.id));
+  const mainVisible = workTable || tabView.isVisible(MAIN_TABLE_TAB);
   const currentTab =
-    activeTab && tabView.isVisible(activeTab) ? activeTab : mainVisible ? "" : visibleTabs[0]?.id || "";
+    activeTab && (workTable || tabView.isVisible(activeTab)) ? activeTab : mainVisible ? "" : visibleTabs[0]?.id || "";
   const selectedTab = tabs.find((tab) => tab.id === currentTab);
   const providedColumns = headings.map((h) => canonicalSurfaceColumn(code, `native:${textOf(h) || "عملیات"}`));
   const configuredTitle = config.data?.schema.fields.find((field) => field.code === "title")?.title;
@@ -537,7 +538,7 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
   const activeColumnKey = selectedTab?.id || MAIN_TABLE_TAB;
   const hiddenColumns = canonicalSurfaceColumns(
     code,
-    columnChoicesByTab.find((item) => item.tabId === activeColumnKey)?.hidden || []
+    workTable ? [] : columnChoicesByTab.find((item) => item.tabId === activeColumnKey)?.hidden || []
   );
   const columns = visibleSurfaceColumns(availableColumns, providedColumns, hiddenColumns, dynamicColumns);
   const values = useSurfaceValues(code, columns.some((c) => !c.startsWith("native:")) ? rows.map(surfaceRowId) : []);
@@ -601,31 +602,33 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
           ))}
         </div>
         <div className="surface-table-actions">
-          <TableTabPicker
-            inline
-            tabs={tabs}
-            hidden={tabView.hidden}
-            onChange={tabView.setHidden}
-            activeTabTitle={selectedTab?.title || "جدول اصلی"}
-            activeColumns={availableColumns
-              .filter((id) => id !== "native:عملیات")
-              .map((id) => ({
-                id,
-                title: columnChoices.find((choice) => choice.id === id)?.title || id,
-              }))}
-            hiddenColumns={hiddenColumns}
-            onHiddenColumnsChange={(hidden) =>
-              setColumnChoicesByTab([
-                ...columnChoicesByTab.filter((item) => item.tabId !== activeColumnKey),
-                { tabId: activeColumnKey, hidden },
-              ])
-            }
-            onDeleteTab={(id) => {
-              setOwnTabs(ownTabs.filter((tab) => tab.id !== id));
-              setColumnChoicesByTab(columnChoicesByTab.filter((item) => item.tabId !== id));
-              tabView.setHidden(tabView.hidden.filter((item) => item !== id));
-            }}
-          />
+          {!workTable && (
+            <TableTabPicker
+              inline
+              tabs={tabs}
+              hidden={tabView.hidden}
+              onChange={tabView.setHidden}
+              activeTabTitle={selectedTab?.title || "جدول اصلی"}
+              activeColumns={availableColumns
+                .filter((id) => id !== "native:عملیات")
+                .map((id) => ({
+                  id,
+                  title: columnChoices.find((choice) => choice.id === id)?.title || id,
+                }))}
+              hiddenColumns={hiddenColumns}
+              onHiddenColumnsChange={(hidden) =>
+                setColumnChoicesByTab([
+                  ...columnChoicesByTab.filter((item) => item.tabId !== activeColumnKey),
+                  { tabId: activeColumnKey, hidden },
+                ])
+              }
+              onDeleteTab={(id) => {
+                setOwnTabs(ownTabs.filter((tab) => tab.id !== id));
+                setColumnChoicesByTab(columnChoicesByTab.filter((item) => item.tabId !== id));
+                tabView.setHidden(tabView.hidden.filter((item) => item !== id));
+              }}
+            />
+          )}
           {access?.can("FormDesigner.Publish") && (
             <Link
               className="surface-table-action is-icon"

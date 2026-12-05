@@ -122,6 +122,27 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it("keeps work tabs visible and places customization on the table", () => {
+    state.admin = true;
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) =>
+        key === "crm-table-tabs:issues-admin-status" || key === "crm-table-tabs:ticket"
+          ? JSON.stringify(["in_progress", "all", "referred", "__main__"])
+          : null,
+    });
+    try {
+      const html = renderPage(<IssuesPage />);
+      expect(html).toContain("در حال انجام");
+      expect(html).toContain("تمام تیکت‌های ارجاع شده");
+      expect(html).toContain('role="tab" aria-selected="true">جدول اصلی');
+      expect(html).not.toContain("تب‌های من");
+      expect(html).not.toContain("table-tab-picker-trigger");
+      expect(html).toContain("تنظیمات و شخصی‌سازی جدول");
+      expect(html).toContain("فیلتر");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("shows current received work and a task creation action in My Work", () => {
     const html = renderPage(<MyWorkPage />);
     expect(html).toContain("received-from-manager");

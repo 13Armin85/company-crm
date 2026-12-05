@@ -143,7 +143,6 @@ export default function IssuesPage() {
         <div className="work-list-controls">
           {isAdmin ? (
             <TabBar
-              chooserKey="issues-admin-status"
               active={tab}
               onChange={setTab}
               items={[
@@ -154,7 +153,6 @@ export default function IssuesPage() {
             />
           ) : (
             <TabBar
-              chooserKey="issues-status"
               active={tab}
               onChange={setTab}
               items={[
