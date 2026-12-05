@@ -1,10 +1,6 @@
-import { useCrmLocation as useLocation } from "../navigation";
 /** Small presentational building blocks shared by every CRM page. */
 import { PersianDatePicker } from "@plane/ui";
 import { useContext, useEffect } from "react";
-import { useInRouterContext } from "react-router";
-import { iconForPath, navigationGroups } from "../shell-nav";
-import { useNavigationDocument } from "../navigation";
 import { ChoiceLabelsContext } from "../choice-label-context";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Archive, CircleAlert, Search } from "lucide-react";
@@ -52,27 +48,14 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="page-header">
+    <header className="page-header page-header-minimal">
       <div className="page-header-main">
-        {useInRouterContext() ? <PageHeaderIcon /> : null}
         <div className="page-header-text">
           <h1>{title}</h1>
         </div>
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </header>
-  );
-}
-
-/** Each page carries its section's icon, so the header reads the same across the app. */
-function PageHeaderIcon() {
-  const { pathname } = useLocation();
-  const navigation = useNavigationDocument();
-  const Icon = iconForPath(pathname, navigationGroups(navigation));
-  return (
-    <span className="page-header-icon" aria-hidden="true">
-      <Icon size={22} strokeWidth={1.8} />
-    </span>
   );
 }
 

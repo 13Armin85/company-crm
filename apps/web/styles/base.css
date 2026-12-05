@@ -16,56 +16,46 @@
   max-width: 1600px;
   margin-inline: auto;
 }
-/* A compact title and command bar keeps the content close to the top of each page. */
+/* Minimal page headers sit directly on the content canvas. */
 .page-header,
 :root .dashboard-hero {
   position: relative;
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 20px;
+  gap: 10px 16px;
   max-width: none;
-  margin: -24px -28px 16px;
-  padding: 12px 28px;
+  margin: 0 0 20px;
+  padding: 0;
+  min-height: 36px;
   border: 0;
-  border-bottom: 1px solid var(--border);
   border-radius: 0;
-  background: var(--surface-soft);
+  background: transparent;
   box-shadow: none;
 }
 .page-header::before,
 .page-header::after {
   display: none;
 }
-/* Compact content has 20px gutters (including on mobile). Keep the full-width
-   masthead aligned with those gutters instead of extending 8px past the viewport. */
 :root[data-density="compact"] .page-header,
 :root[data-density="compact"] .dashboard-hero {
-  margin-top: -16px;
-  margin-inline: -20px;
-  padding-inline: 20px;
+  margin: 0 0 16px;
+  padding: 0;
 }
 .page-header-main {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
-  flex: 1 1 240px;
-}
-.page-header-icon {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-md);
-  color: var(--accent);
-  background: var(--accent-soft);
+  max-width: 100%;
+  flex: 1 1 180px;
 }
 .page-header-text {
   min-width: 0;
+  max-width: 100%;
+  flex: 1;
 }
 .page-header .eyebrow,
 .dashboard-hero-date,
@@ -83,14 +73,17 @@
   line-height: 1.4;
 }
 .page-header h1,
-.dashboard-hero h1 {
+.dashboard-hero h1,
+:root[data-density="compact"] .page-header h1 {
   margin: 0;
   color: var(--text-primary);
-  font-size: clamp(18px, 1.4vw, 22px);
-  font-weight: 800;
-  line-height: 1.35;
-  letter-spacing: -0.015em;
-  overflow-wrap: anywhere;
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.6;
+  letter-spacing: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .page-header p,
 .dashboard-hero p {
@@ -100,37 +93,113 @@
   font-size: var(--fs-md);
   line-height: 1.75;
 }
-.page-header .page-actions {
+.page-header .page-actions,
+.project-hero .page-actions,
+:root .dashboard-hero .dashboard-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
-/* Pages that place content right under the header get a tidy gap from the band. */
+:is(.page-header, .project-hero, .dashboard-hero) .button {
+  min-height: 34px;
+  min-width: 0;
+  width: auto;
+  height: auto;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  box-shadow: none;
+}
+.page-header .page-actions .button,
+.project-hero .page-actions .button,
+.dashboard-hero .dashboard-actions .button {
+  flex: 0 0 auto;
+}
+:is(.page-header, .project-hero, .dashboard-hero) .button-secondary {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+}
+:is(.page-header, .project-hero, .dashboard-hero) .button-secondary:hover {
+  background: var(--surface-soft);
+  color: var(--text-primary);
+}
+.dashboard-hero-text {
+  display: flex;
+  flex: 1 1 280px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.dashboard-hero h1 {
+  order: -1;
+  max-width: 100%;
+}
+.dashboard-hero .dashboard-hero-date {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+/* Keep the first content toolbar close to the title row. */
 .page-header + .content-toolbar,
 .page-header + .tab-bar {
   margin-top: -4px;
 }
 .project-hero {
-  gap: 12px 20px;
+  align-items: center;
+  flex-direction: row;
+  gap: 10px 16px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 20px;
 }
 .project-title {
   min-width: 0;
   gap: 10px;
+  flex: 1 1 200px;
 }
-.project-title > span {
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
-  font-size: 20px;
+.project-title > div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
 }
 .project-title h1 {
   margin: 0;
-  font-size: 22px;
-  overflow-wrap: anywhere;
+  min-width: 0;
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-title .identifier-badge {
+  flex-shrink: 0;
+}
+.ticket-header {
+  padding: 0 0 12px;
+  gap: 8px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+.ticket-header-title {
+  display: block;
+  min-width: 0;
+  flex: 1 1 240px;
+  font-size: 20px;
+  font-weight: 650;
+}
+.ticket-header-number {
+  padding: 0;
+  margin-inline: 8px;
+  background: transparent;
+  font-weight: 400;
 }
 
 /* ───── Containers: outlined, never floating ───── */
@@ -603,22 +672,19 @@
   }
   .page-header,
   :root .dashboard-hero {
-    margin: -16px -14px 12px;
-    padding: 10px 14px;
+    margin: 0 0 16px;
+    padding: 0;
     flex-wrap: wrap;
   }
   .page-header-main {
-    flex-basis: 200px;
-    gap: 10px;
-  }
-  .page-header-icon {
-    width: 32px;
-    height: 32px;
-    flex-basis: 32px;
+    flex-basis: 160px;
   }
   .page-header h1,
-  .dashboard-hero h1 {
-    font-size: 19px;
+  :root[data-density="compact"] .page-header h1,
+  .dashboard-hero h1,
+  .project-title h1,
+  .ticket-header-title {
+    font-size: 18px;
   }
   .page-header p,
   .dashboard-hero p {
@@ -626,7 +692,8 @@
   }
   .page-header .page-actions {
     justify-content: flex-start;
-    width: 100%;
+    width: auto;
+    max-width: 100%;
   }
 }
 

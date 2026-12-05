@@ -122,10 +122,9 @@ export default function ProjectDetailPage() {
       )}
       <div className="project-hero">
         <div className="project-title">
-          <span style={{ background: `${project.color}18`, color: project.color }}>{project.identifier[0]}</span>
           <div>
-            <IdentifierBadge value={project.identifier} label="شناسه پروژه" />
             <h1>{project.name}</h1>
+            <IdentifierBadge value={project.identifier} label="شناسه پروژه" />
           </div>
         </div>
         <div className="page-actions">

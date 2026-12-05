@@ -262,16 +262,11 @@ export default function DashboardPage() {
             {today}
           </span>
           <h1>{roleId ? "داشبورد پیش‌فرض نقش" : `${greeting}${user?.displayName ? `، ${user.displayName}` : ""}`}</h1>
-          <p>
-            {roleId
-              ? `چیدمانی که اعضای نقش «${roles.find((role) => role.id === roleId)?.name || ""}» در ابتدا می‌بینند.`
-              : "کارها، تیم و اطلاعات مهم شما در یک نگاه"}
-          </p>
         </div>
         <div className="dashboard-actions">
           {dashboard.data?.can_manage_defaults && (
             <div className="dashboard-view-switch">
-              <span>نمای داشبورد</span>
+              <span className="sr-only">نمای داشبورد</span>
               <SearchableSelect
                 label="انتخاب نمای داشبورد"
                 value={roleId}
