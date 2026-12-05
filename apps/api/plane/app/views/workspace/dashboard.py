@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from plane.app.services.access_control import has_permission
@@ -143,12 +143,13 @@ def _target(workspace, manager, user_id, request):
 class DashboardTeamDetailEndpoint(EngineAPIView):
     def get(self, request, slug, user_id):
         workspace = self.workspace(slug)
-        target = _target(workspace, request.user, user_id, request)
+        # The company-wide card list is the read scope. Management actions below
+        # still require their own permissions and organizational target scope.
         cards = team_cards(workspace, request.user, request, {"descendants": True})["cards"]
-        card = next((row for row in cards if row["id"] == str(target.id)), None)
+        card = next((row for row in cards if row["id"] == str(user_id)), None)
         if not card:
-            raise PermissionDenied()
-        events = EntityEvent.objects.filter(workspace=workspace, created_by=target, created_at__gte=timezone.now()-timedelta(days=7)).values("created_at")
+            raise NotFound("این عضو دیگر در فهرست کارت‌های تیم نیست؛ فهرست را تازه‌سازی کنید.")
+        events = EntityEvent.objects.filter(workspace=workspace, created_by_id=user_id, created_at__gte=timezone.now()-timedelta(days=7)).values("created_at")
         dates = {}
         for event in events:
             key = event["created_at"].date().isoformat()

@@ -3,6 +3,7 @@ import "../../../styles/team.css";
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import {
   Bell,
   CalendarOff,
@@ -79,11 +80,14 @@ export function TeamWidget() {
   const details = useQuery({
     queryKey: ["dashboard-team-detail", slug, selected],
     enabled: Boolean(slug && selected),
-    queryFn: async (): Promise<{
+    retry: false,
+    queryFn: async ({
+      signal,
+    }): Promise<{
       card: TeamCard;
       week_activity: Record<string, number>;
       hours_logged: number | null;
-    }> => (await api.get(`${dashboardUrl(slug)}team/members/${selected}/`)).data,
+    }> => (await api.get(`${dashboardUrl(slug)}team/members/${selected}/`, { signal })).data,
   });
   useEffect(() => {
     if (settings.data) setRules(settings.data.rules);
@@ -350,7 +354,10 @@ export function TeamWidget() {
                 className={`team-member team-${color}`}
                 onClick={() => setSelected(card.id)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") setSelected(card.id);
+                  if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    setSelected(card.id);
+                  }
                 }}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={(event) => {
@@ -470,16 +477,25 @@ export function TeamWidget() {
         </div>
       )}
       {selected && (
-        <div className="dashboard-overlay" role="presentation" onMouseDown={() => setSelected("")}>
-          <aside className="dashboard-drawer team-detail-drawer" onMouseDown={(event) => event.stopPropagation()}>
+        <Dialog open onClose={() => setSelected("")} className="dashboard-overlay" dir="rtl">
+          <DialogPanel className="dashboard-drawer team-detail-drawer">
             <header>
-              <h2>{details.data?.card.name || "جزئیات عضو"}</h2>
+              <DialogTitle as="h2">{details.data?.card.name || "جزئیات عضو"}</DialogTitle>
               <button onClick={() => setSelected("")} aria-label="بستن">
                 <X />
               </button>
             </header>
-            {details.isLoading ? (
-              <Skeleton rows={4} />
+            {details.isError ? (
+              <div role="alert" className="team-detail-section">
+                <p>{errorMessage(details.error, "دریافت جزئیات عضو انجام نشد. فهرست کارت‌ها را تازه‌سازی کنید.")}</p>
+                <Button variant="secondary" onClick={() => void details.refetch()}>
+                  تلاش دوباره
+                </Button>
+              </div>
+            ) : details.isLoading ? (
+              <div role="status" aria-label="در حال دریافت جزئیات عضو">
+                <Skeleton rows={4} />
+              </div>
             ) : (
               details.data && (
                 <>
@@ -581,8 +597,8 @@ export function TeamWidget() {
                 </>
               )
             )}
-          </aside>
-        </div>
+          </DialogPanel>
+        </Dialog>
       )}
       {rulesOpen && (
         <div className="dashboard-overlay" role="presentation" onMouseDown={() => setRulesOpen(false)}>
