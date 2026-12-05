@@ -117,7 +117,7 @@ class TaskTableEndpoint(BaseAPIView):
             Issue.objects.filter(workspace__slug=slug, is_draft=False, project__deleted_at__isnull=True),
             user, slug, request=request,
         ).exclude(state__group="triage")
-        can_view_all = has_permission(user, slug, "Issue.ViewAll", request=request)
+        can_view_all = any(has_permission(user, slug, code, request=request) for code in ("Issue.ViewAll", "Issue.ViewUnprojected"))
         view = request.query_params.get("view", "all") if can_view_all else "mine"
         today = parse_day(request.query_params.get("today")) or timezone.localdate()
         received = assigned & ~Q(created_by=user) & ~DONE & ~ARCHIVED

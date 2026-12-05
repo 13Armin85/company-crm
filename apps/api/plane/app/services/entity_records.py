@@ -178,7 +178,7 @@ def native_queryset(entity, user, request=None):
         return rows
     if entity.adapter == "project":
         return visible_projects(rows, user, entity.workspace.slug)
-    if entity.adapter == "ticket":
+    if entity.adapter in {"ticket", "task"}:
         return visible_issues(rows, user, entity.workspace.slug, request=request)
     if not permission(entity, user, "view_all", request):
         if entity.adapter == "task":

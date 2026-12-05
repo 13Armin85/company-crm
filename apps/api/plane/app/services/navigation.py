@@ -34,7 +34,7 @@ PAGE_PERMISSIONS = {
     "/correspondence/history": (),
     "/leave-requests": ("Workflow.View",),
     "/calendar": ("Issue.View",),
-    "/issues": ("Issue.ViewAll",),
+    "/issues": ("Issue.ViewAll", "Issue.ViewUnprojected"),
     "/projects": ("Project.View",),
     "/reports": ("Report.View", "Report.ViewAll"),
     "/entities": (),  # Read-only directory; catalog and records enforce their own scope.
@@ -81,7 +81,7 @@ def navigation_payload(request, workspace):
     document = navigation_document(workspace).definition
     can = lambda code: has_permission(request.user, workspace, code, request=request)
     is_admin = is_workspace_administrator(request.user, workspace)
-    can_all_work = is_admin or can("Role.Permission.Assign") or can("Issue.ViewAll")
+    can_all_work = can("Issue.ViewAll") or can("Issue.ViewUnprojected")
     categories, routes, seen = [], [], set()
     # Codes and paths are validated against the application route registry. Database
     # titles are plain text; an edited document cannot introduce executable/external URLs.
@@ -105,7 +105,7 @@ def navigation_payload(request, workspace):
             if not registered:
                 continue
             path = registered["path"]
-            if path == "/issues" and not (can_all_work and can("Issue.View") and can("Issue.ViewAll")):
+            if path == "/issues" and not (can_all_work and can("Issue.View")):
                 continue
             item = {
                 "code": registered["code"],
@@ -161,7 +161,7 @@ def navigation_payload(request, workspace):
         if not designer and not permission(root, request.user, "view", request):
             continue
         path = entity_paths.get(root.adapter, f"/entities/{entity.code}")
-        if root.adapter == "ticket" and (not can_all_work or not can("Issue.ViewAll")):
+        if root.adapter == "ticket" and not can_all_work:
             path = "/my-work"
         requested = entity.view_settings.get("navigation_category") or assignments.get(
             entity.code, assignments.get(root.code)

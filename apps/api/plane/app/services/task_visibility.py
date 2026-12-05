@@ -40,8 +40,19 @@ def personal_issue_q(user, workspace):
 def visible_issues(queryset, user, workspace, *, request=None):
     from .task_policy import is_workspace_administrator
 
-    if is_workspace_administrator(user, workspace) or has_permission(user, workspace, "Issue.ViewAll", request=request):
+    if is_workspace_administrator(user, workspace):
         return queryset
+    if not has_permission(user, workspace, "Issue.View", request=request):
+        return queryset.none()
+    all_projects = has_permission(user, workspace, "Issue.ViewAll", request=request)
+    unprojected = has_permission(user, workspace, "Issue.ViewUnprojected", request=request)
+    if all_projects and unprojected:
+        return queryset
+    granted = Q(pk__in=[])
+    if all_projects:
+        granted |= Q(project__isnull=False)
+    if unprojected:
+        granted |= Q(project__isnull=True)
     project_ok = Q(project__isnull=True) | Q(
         project_id__in=visible_projects(
             Project.objects.filter(workspace__slug=workspace),
@@ -65,5 +76,5 @@ def visible_issues(queryset, user, workspace, *, request=None):
         )
     # Queue/approval access is explicit and scoped to that particular record.
     return queryset.filter(
-        project_ok & (personal_issue_q(user, workspace) | queue | participant_q(user, workspace_row))
+        granted | (project_ok & (personal_issue_q(user, workspace) | queue | participant_q(user, workspace_row)))
     ).distinct()

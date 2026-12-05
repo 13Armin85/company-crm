@@ -3,6 +3,7 @@ import { TicketPresetBar } from "../ticket/preset-bar";
 import type { PresetId } from "../ticket/model";
 import { LayoutDashboard, List, Plus } from "lucide-react";
 import { Navigate } from "react-router";
+import { canBrowseAllWork } from "../access/permission-map";
 import { zonedDateTime } from "@plane/ui";
 import {
   useCurrentUser,
@@ -33,6 +34,7 @@ export default function IssuesPage() {
   const [tab, setTab] = useState("in_progress");
   const [preset, setPreset] = useState<PresetId>("all");
   const { data: access, isLoading: accessLoading } = useWorkspaceAccess();
+  const canViewAll = Boolean(access && canBrowseAllWork(access.can));
   const isAdmin = access?.is_admin === true || access?.can("Role.Permission.Assign") === true;
   const { data: projects = [] } = useProjects(undefined, filterOpen || view === "board");
   const { data: members = [], isLoading: membersLoading } = useMembers(
@@ -58,7 +60,7 @@ export default function IssuesPage() {
     today,
     preset,
     ...paging,
-    enabled: access?.can("Issue.ViewAll") === true,
+    enabled: canViewAll,
     includeCounts: false,
   });
   const counters = useTasksTable({
@@ -82,7 +84,7 @@ export default function IssuesPage() {
     today,
     page: 1,
     pageSize: 10,
-    enabled: access?.can("Issue.ViewAll") === true && filterOpen && !deadlineFilterError(draft),
+    enabled: canViewAll && filterOpen && !deadlineFilterError(draft),
   });
   const filtered = table.data?.rows ?? [];
   const counts = counters.data?.tab_counts ?? {};
@@ -100,7 +102,7 @@ export default function IssuesPage() {
     />
   );
   if (accessLoading) return <Skeleton rows={7} />;
-  if (!access?.can("Issue.ViewAll")) return <Navigate to="/my-work" replace />;
+  if (!canViewAll) return <Navigate to="/my-work" replace />;
   return (
     <div className="issues-page">
       <PageHeader

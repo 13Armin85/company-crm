@@ -68,8 +68,7 @@ class WorkspaceTaskListEndpoint(BaseAPIView):
     @require_permission("Issue.View")
     def get(self, request, slug):
         tasks = WorkspaceTask.objects.filter(workspace__slug=slug).select_related("assignee", "created_by")
-        if not has_permission(request.user, slug, "Issue.ViewAll", request=request):
-            tasks = tasks.filter(Q(assignee=request.user) | Q(created_by=request.user))
+        tasks = visible_issues(tasks, request.user, slug, request=request)
         tasks = search_workspace_tasks(request.query_params.get("search", ""), tasks)
         return Response(WorkspaceTaskSerializer(tasks, many=True).data, status=status.HTTP_200_OK)
 

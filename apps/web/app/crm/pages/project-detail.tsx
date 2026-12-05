@@ -126,7 +126,6 @@ export default function ProjectDetailPage() {
           <div>
             <IdentifierBadge value={project.identifier} label="شناسه پروژه" />
             <h1>{project.name}</h1>
-            <p>{plainText(project.description || "برای این پروژه توضیحی ثبت نشده است.")}</p>
           </div>
         </div>
         <div className="page-actions">

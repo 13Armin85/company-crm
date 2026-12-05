@@ -43,9 +43,7 @@ export function IconButton({
 }
 
 export function PageHeader({
-  eyebrow,
   title,
-  description,
   actions,
 }: {
   eyebrow?: string;
@@ -58,9 +56,7 @@ export function PageHeader({
       <div className="page-header-main">
         {useInRouterContext() ? <PageHeaderIcon /> : null}
         <div className="page-header-text">
-          {eyebrow && <span className="eyebrow">{eyebrow}</span>}
           <h1>{title}</h1>
-          {description && <p>{description}</p>}
         </div>
       </div>
       {actions && <div className="page-actions">{actions}</div>}

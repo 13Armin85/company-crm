@@ -199,9 +199,10 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
                 sources[code] = {"source": "designer_access"}
             else:
                 sources[code] = {"source": "designer_required"}
-    read_all = sources.get("Issue.ViewAll")
-    if read_all and read_all["source"] not in {"user_deny", "admin_only"} and "Issue.View" not in sources:
-        sources["Issue.View"] = {**read_all, "implied_by": "Issue.ViewAll"}
+    for read_code in ("Issue.ViewAll", "Issue.ViewUnprojected"):
+        read_all = sources.get(read_code)
+        if read_all and read_all["source"] not in {"user_deny", "admin_only"} and "Issue.View" not in sources:
+            sources["Issue.View"] = {**read_all, "implied_by": read_code}
     explanations = [
         {
             **permission,

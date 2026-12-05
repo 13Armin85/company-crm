@@ -16,8 +16,7 @@
   max-width: 1600px;
   margin-inline: auto;
 }
-/* Page masthead: a full-bleed band under the top bar. Section icon, quiet section name,
-   a strong title and one line of purpose; actions sit on the far edge, vertically centred. */
+/* A compact title and command bar keeps the content close to the top of each page. */
 .page-header,
 :root .dashboard-hero {
   position: relative;
@@ -25,10 +24,10 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 16px 28px;
+  gap: 10px 20px;
   max-width: none;
-  margin: -24px -28px 24px;
-  padding: 22px 28px 20px;
+  margin: -24px -28px 16px;
+  padding: 12px 28px;
   border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
@@ -50,16 +49,16 @@
 .page-header-main {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
   min-width: 0;
-  flex: 1 1 420px;
+  flex: 1 1 240px;
 }
 .page-header-icon {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  flex: 0 0 48px;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-md);
   color: var(--accent);
@@ -87,7 +86,7 @@
 .dashboard-hero h1 {
   margin: 0;
   color: var(--text-primary);
-  font-size: clamp(22px, 1.7vw, 28px);
+  font-size: clamp(18px, 1.4vw, 22px);
   font-weight: 800;
   line-height: 1.35;
   letter-spacing: -0.015em;
@@ -112,6 +111,26 @@
 .page-header + .content-toolbar,
 .page-header + .tab-bar {
   margin-top: -4px;
+}
+.project-hero {
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.project-title {
+  min-width: 0;
+  gap: 10px;
+}
+.project-title > span {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  font-size: 20px;
+}
+.project-title h1 {
+  margin: 0;
+  font-size: 22px;
+  overflow-wrap: anywhere;
 }
 
 /* ───── Containers: outlined, never floating ───── */
@@ -584,22 +603,22 @@
   }
   .page-header,
   :root .dashboard-hero {
-    margin: -16px -14px 18px;
-    padding: 16px 14px;
-    flex-wrap: nowrap;
+    margin: -16px -14px 12px;
+    padding: 10px 14px;
+    flex-wrap: wrap;
   }
   .page-header-main {
-    flex-basis: 100%;
-    gap: 12px;
+    flex-basis: 200px;
+    gap: 10px;
   }
   .page-header-icon {
-    width: 40px;
-    height: 40px;
-    flex-basis: 40px;
+    width: 32px;
+    height: 32px;
+    flex-basis: 32px;
   }
   .page-header h1,
   .dashboard-hero h1 {
-    font-size: var(--fs-3xl);
+    font-size: 19px;
   }
   .page-header p,
   .dashboard-hero p {

@@ -27,7 +27,7 @@ DEFINITIONS = (
     (
         "Issue",
         "کارها",
-        ("View", "ViewAll", "Create", "Edit", "Delete", "Status.Edit", "Assign"),
+        ("View", "ViewAll", "ViewUnprojected", "Create", "Edit", "Delete", "Status.Edit", "Assign"),
         ("View", "Create", "Edit", "Status.Edit", "Assign"),
     ),
     (
@@ -47,6 +47,7 @@ DEFINITIONS = (
     ("Export", "خروجی داده", ("Data",), ()),
 )
 ACTION_NAMES = {
+    "ViewUnprojected": "مشاهدهٔ تیکت‌های بدون پروژه",
     "Create.Personal": "ساخت نمای شخصی",
     "Create.Shared": "ساخت نمای اشتراکی",
     "Manage.All": "مدیریت همه نماها",
@@ -100,6 +101,14 @@ MEMBER_PERMISSIONS = {
     "Issue.Assign",
     "Referral.View",
 }
+
+PERMISSION_REGISTRY["Issue.ViewAll"].update(
+    name="کارها: مشاهدهٔ همهٔ تیکت‌های پروژه‌ها",
+    description="مشاهدهٔ تیکت‌های تمام پروژه‌ها؛ مشاهدهٔ تیکت‌های بدون پروژهٔ دیگران مجوز جداگانه دارد.",
+)
+PERMISSION_REGISTRY["Issue.ViewUnprojected"].update(
+    description="مشاهدهٔ تیکت‌های بدون پروژهٔ همهٔ کاربران؛ این مجوز دسترسی به پروژه‌ها یا ویرایش تیکت را اضافه نمی‌کند.",
+)
 
 TICKET_SIX_PERMISSIONS = {
     "View.Personal.Create": "ساخت جدول شخصی",

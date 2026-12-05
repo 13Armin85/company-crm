@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   admin: false,
   canCreate: true,
   viewAll: false,
+  viewUnprojected: false,
   manageRoles: false,
 }));
 const user: Member = {
@@ -31,7 +32,9 @@ vi.mock("./api", async (importOriginal) => ({
           ? state.admin || state.manageRoles
           : code === "Issue.ViewAll"
             ? state.admin || state.viewAll
-            : code !== "Issue.Create" || state.canCreate,
+            : code === "Issue.ViewUnprojected"
+              ? state.admin || state.viewUnprojected
+              : code !== "Issue.Create" || state.canCreate,
     },
     isLoading: false,
   }),
@@ -111,6 +114,7 @@ const renderPage = (element: ReactNode) =>
 beforeEach(() => {
   state.admin = false;
   state.viewAll = false;
+  state.viewUnprojected = false;
   state.manageRoles = false;
   state.canCreate = true;
   state.issues = [
@@ -122,6 +126,10 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it("shows All Work for the separate unprojected ticket grant", () => {
+    state.viewUnprojected = true;
+    expect(renderPage(<IssuesPage />)).toContain("همه کارها");
+  });
   it("keeps work tabs visible and places customization on the table", () => {
     state.admin = true;
     vi.stubGlobal("localStorage", {

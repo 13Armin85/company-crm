@@ -25,8 +25,14 @@ function PermissionProbe() {
 
 const canAssignRolePermission = (code: string) => code === "Role.Permission.Assign";
 const memberCan = (code: string) => code === "Issue.View" || code === "DailyReport.Submit";
+const unprojectedCan = (code: string) => ["Issue.View", "Issue.ViewUnprojected"].includes(code);
 
 describe("effective permission UI", () => {
+  it("opens All Work for the separate unprojected grant without widening project access", () => {
+    expect(canAccessPath("/sections/work/issues", unprojectedCan)).toBe(true);
+    expect(canAccessPath("/projects", unprojectedCan)).toBe(false);
+    expect(canAccessPath("/issues", (code) => code === "Issue.ViewUnprojected")).toBe(false);
+  });
   it("allows explicit All Work grants without requiring administrator status", () => {
     expect(canAccessPath("/issues", () => true)).toBe(true);
     expect(canAccessPath("/sections/work/issues", () => true, false)).toBe(true);
