@@ -384,3 +384,31 @@
     bottom: -16px;
   }
 }
+
+/* Preserve the native work table hierarchy when personal column sizes change. */
+.horizontal-table-scroll > table.main-native-table.surface-work-table :is(th, td)[data-column] {
+  min-width: 0;
+  max-width: none;
+  overflow: visible;
+}
+.horizontal-table-scroll > table.main-native-table th[data-column] {
+  background: transparent !important;
+  position: relative;
+}
+.horizontal-table-scroll > table.main-native-table.surface-work-table :is(a, strong).surface-work-title {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: transparent;
+  box-shadow: none;
+}
+.horizontal-table-scroll > table.main-native-table.surface-work-table tbody td {
+  height: var(--main-row-height, 64px);
+  padding-block: 10px;
+}
+.horizontal-table-scroll > table.main-native-table :is(td, th)[data-column="native:عملیات"] {
+  position: relative;
+  inset-inline-end: auto;
+  box-shadow: none;
+}

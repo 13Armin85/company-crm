@@ -643,10 +643,12 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
           ستونی برای نمایش انتخاب نشده است؛ از «تب‌های من» ستون‌ها را دوباره فعال کنید.
         </p>
       )}
-      <div className={props.className} style={props.style} aria-label={props["aria-label"]}>
+      <div style={props.style} aria-label={props["aria-label"]}>
         <MainTableGrid
           key={`${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
           storageKey={`crm-main-grid:${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
+          tableClassName={props.className}
+          allowExport={access?.can("Export.Data") === true}
           columns={columns.map((column) => ({
             field: column,
             title: columnChoices.find((choice) => choice.id === column)?.title || column.slice(column.indexOf(":") + 1),
@@ -654,6 +656,25 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
           }))}
           rows={rows.map((element) => ({ id: surfaceRowId(element), element }))}
           rowClassName={(row) => (row.element.props as { className?: string }).className}
+          cellClassName={(row, field) => {
+            const cell = Children.toArray(row.element.props.children)[providedColumns.indexOf(field)];
+            return isValidElement<{ className?: string }>(cell) ? cell.props.className : undefined;
+          }}
+          cellText={(row, column) => {
+            if (!column.startsWith("native:")) {
+              const value = values.data?.[row.id]?.[column.slice(column.indexOf(":") + 1)];
+              return Array.isArray(value) ? value.map(plainText).join("، ") : plainText(value);
+            }
+            const cell = Children.toArray(row.element.props.children)[providedColumns.indexOf(column)];
+            const content = textOf(cell);
+            if (content) return content;
+            const child = isValidElement<{ children?: ReactNode }>(cell)
+              ? Children.toArray(cell.props.children).find(isValidElement)
+              : null;
+            if (isValidElement<{ issue?: { statusLabel?: string; status?: string } }>(child))
+              return child.props.issue?.statusLabel || child.props.issue?.status || "";
+            return "";
+          }}
           onRowClick={engineCode ? (row) => setSummaryId(row.id) : undefined}
           renderCell={(row, column) => {
             if (column.field.startsWith("native:")) {

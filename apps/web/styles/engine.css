@@ -1,6 +1,150 @@
 @import "@plane/ui/styles/schema-form.css";
 @import "@plane/ui/styles/schema-data-grid.css";
 
+/* Native tables retain semantic cells and their established controls/layout. */
+.main-table-scroll {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+.horizontal-table-scroll > .main-native-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--text-primary);
+}
+.horizontal-table-scroll > .main-native-table :is(th, td) {
+  box-sizing: border-box;
+  padding: 12px 16px;
+  vertical-align: middle;
+  text-align: start;
+  border-block-end: 1px solid var(--border);
+  min-width: 0;
+  max-width: none;
+  overflow: visible;
+}
+.horizontal-table-scroll > .main-native-table thead th {
+  position: relative;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: transparent;
+  padding-inline-end: 22px;
+  white-space: nowrap;
+}
+.horizontal-table-scroll > .main-native-table tbody td {
+  height: var(--main-row-height, 64px);
+}
+.horizontal-table-scroll > .main-native-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+.horizontal-table-scroll > .main-native-table :is(th, td)[data-column] {
+  min-width: 0;
+  max-width: none;
+}
+.horizontal-table-scroll
+  > .main-native-table
+  :is(a.surface-work-title, strong.surface-work-title, .main-table-heading) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.main-table-heading {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: grab;
+}
+.main-table-cell-content {
+  min-width: 0;
+  max-width: 100%;
+}
+.main-table-cell-content > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.main-native-table .surface-work-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.main-native-table .searchable-select {
+  width: 100%;
+  min-width: 0;
+}
+.main-native-table .selector-input-row {
+  min-width: 0;
+}
+.main-native-table .selector-input-row input {
+  min-width: 0;
+  width: 100%;
+}
+.main-table-resizer {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  cursor: col-resize;
+  touch-action: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0;
+}
+.main-table-group td {
+  font-weight: 600;
+  background: var(--surface-soft);
+}
+.main-table-preferences .main-table-column-settings {
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+.main-table-column-setting {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) 70px 90px 28px 28px;
+  gap: 5px;
+  align-items: center;
+}
+.main-table-column-settings .main-table-column-setting > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.main-table-column-setting input[type="checkbox"] {
+  min-height: auto;
+}
+.main-table-saved-layout {
+  display: inline-flex;
+  gap: 4px;
+}
+.main-table-empty {
+  padding: 16px;
+  color: var(--text-muted);
+}
+.main-table-preferences button {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  background: var(--surface);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.main-table-preferences button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.main-table-preferences button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+@media (max-width: 500px) {
+  .main-table-preferences .main-table-column-settings {
+    grid-template-columns: 1fr;
+  }
+}
+
 .main-table-preferences {
   padding: 10px 12px;
   border-block-end: 1px solid var(--border);

@@ -258,7 +258,7 @@ describe("native form customization", () => {
         </QueryClientProvider>
       );
     const html = renderTable();
-    expect(html).toContain('<td data-column="field:score"><span class="crm-auto-scroll">7</span></td>');
+    expect(html).toMatch(/<td data-column="field:score"[^>]*>.*?<span class="crm-auto-scroll">7<\/span>/);
     expect(html.indexOf("امتیاز")).toBeLessThan(html.indexOf("نام نقش"));
     expect(html).not.toContain("متن مخفی جدول");
     client.setQueryData(["entity-engine", slug, "surface", "surfaces/roles/"], {
@@ -268,7 +268,7 @@ describe("native form customization", () => {
     });
     const hiddenFromForm = renderTable();
     expect(hiddenFromForm).toContain('data-column="field:score"');
-    expect(hiddenFromForm).toContain('<td data-column="field:score"><span class="crm-auto-scroll">7</span></td>');
+    expect(hiddenFromForm).toMatch(/<td data-column="field:score"[^>]*>.*?<span class="crm-auto-scroll">7<\/span>/);
     expect(hiddenFromForm).not.toContain("فیلد غیرفعال");
     vi.stubGlobal("localStorage", {
       getItem: (key: string) =>
@@ -296,7 +296,7 @@ describe("native form customization", () => {
     const personalEntry = renderTable();
     expect(personalEntry).not.toContain('href="/entities/role?layout=table"');
     expect(personalEntry).toContain('data-column="native:نام نقش"');
-    expect(personalEntry).toContain("اندازه و چیدمان جدول");
+    expect(personalEntry).toContain("تنظیمات و شخصی‌سازی جدول");
     expect(personalEntry).not.toContain("engine-view-controls");
     client.setQueryData(["entity-engine", slug, "surface", "surfaces/ticket/"], {
       ...data,
