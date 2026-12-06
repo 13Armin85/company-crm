@@ -394,6 +394,6 @@ class ExportWorkspaceUserActivityEndpoint(BaseAPIView):
             for activity in user_activities
         ]
         csv_buffer = self.generate_csv_from_rows([header] + rows)
-        response = HttpResponse(csv_buffer.getvalue(), content_type="text/csv")
+        response = HttpResponse("\ufeff" + csv_buffer.getvalue(), content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = 'attachment; filename="workspace-user-activity.csv"'
         return response

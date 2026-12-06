@@ -17,6 +17,7 @@ import { exportDownloadUrl, useExportJob, useRequestExport, useShareOptions } fr
 import { useSlug } from "../api/client";
 import { Button, IconButton, PersianDateInput } from "../components";
 import { toFa } from "../utils";
+import { FileDownloadButton } from "../components/download-file";
 import { MAX_GROUPS, RELATIVE_RANGES, changeOp, defaultFilter, displayCell, fieldOf, rangeLabel } from "./model";
 
 export function ResultMeta({ result }: { result: ReportResult }) {
@@ -557,9 +558,9 @@ function ExportStatus({ job }: { job: ExportJob }) {
       </div>
     );
   return (
-    <a className="button button-secondary" href={exportDownloadUrl(slug, current.id)}>
+    <FileDownloadButton path={exportDownloadUrl(slug, current.id)} filename={`report.${current.format}`}>
       <Download size={16} /> دریافت فایل ({toFa(current.row_count)} ردیف)
-    </a>
+    </FileDownloadButton>
   );
 }
 

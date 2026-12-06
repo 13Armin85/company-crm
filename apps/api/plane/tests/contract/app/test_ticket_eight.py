@@ -85,6 +85,7 @@ D = date(2027, 1, 9)  # Saturday
 MEMBER = ["DailyReport.Submit", "Report.View", "Issue.View", "Issue.Create", "Issue.Edit", "Issue.Status.Edit"]
 MANAGER = MEMBER + [
     "Issue.ViewAll",
+    "Issue.ViewUnprojected",
     "DailyReport.Team.View",
     "Report.Team.View",
     "Report.Build",

@@ -89,12 +89,9 @@ class CSVFormatter(BaseFormatter):
         for row in data:
             writer.writerow(sanitize_csv_row(row))
         buf.seek(0)
-        return buf.getvalue()
+        return "\ufeff" + buf.getvalue()
 
     def format(self, filename, records, schema_class, options: Dict[str, Any] | None = None) -> tuple[str, str]:
-        if not records:
-            return (f"{filename}.csv", "")
-
         # Get field order and labels from schema
         field_order, field_labels = self._get_field_info(schema_class)
 

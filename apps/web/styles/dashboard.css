@@ -307,19 +307,35 @@
 .dashboard-notes-list > li.is-editing {
   border-color: var(--accent);
 }
-.dashboard-notes-list summary {
+.dashboard-notes .dashboard-note-topic {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   cursor: pointer;
   color: var(--text-primary);
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  text-align: start;
+  font-size: var(--fs-sm);
+  font-weight: 600;
 }
-.dashboard-notes-list summary > svg {
-  flex-shrink: 0;
+.dashboard-note-topic:hover {
+  color: var(--accent);
 }
-.dashboard-notes-list details[open] > summary > svg {
-  transform: rotate(180deg);
+.dashboard-note-dialog .dashboard-note-text {
+  max-height: 65dvh;
+  overflow: auto;
+  padding-top: 12px;
+}
+.dashboard-note-dialog > header > button {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
 .dashboard-note-text {
   margin: 8px 0 0;

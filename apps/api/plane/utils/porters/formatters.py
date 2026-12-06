@@ -139,7 +139,7 @@ class CSVFormatter(BaseFormatter):
             for row in data:
                 writer.writerow({k: sanitize_csv_value(row.get(k, "")) for k in fieldnames})
 
-        return output.getvalue()
+        return "\ufeff" + output.getvalue()
 
     def decode(self, content: str, normalize_headers: bool = True) -> List[Dict]:
         """
@@ -149,7 +149,7 @@ class CSVFormatter(BaseFormatter):
             content: CSV string
             normalize_headers: If True, converts 'Display Name' → 'display_name'
         """
-        rows = list(csv.DictReader(StringIO(content), delimiter=self.delimiter))
+        rows = list(csv.DictReader(StringIO(content.removeprefix("\ufeff")), delimiter=self.delimiter))
 
         # Normalize headers: 'Email' → 'email', 'Display Name' → 'display_name'
         if normalize_headers:

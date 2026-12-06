@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { DialogTitle } from "@headlessui/react";
+import { ModalCore } from "@plane/ui";
 import { browserId } from "../browser-id";
 import { persianDate } from "../utils";
 
 export interface DashboardNote {
   id: string;
   text: string;
+  title?: string;
   created_at?: string;
   updated_at?: string;
 }
+
+export const noteTitle = (note: DashboardNote) =>
+  (typeof note.title === "string" && note.title.trim()) || note.text.trim().split(/\r?\n/)[0].slice(0, 100);
 
 /** An explicit empty list also means the legacy note was intentionally deleted. */
 export function dashboardNotes(config: Record<string, unknown>): DashboardNote[] {
@@ -30,11 +36,15 @@ export function NoteWidget({
   const [open, setOpen] = useState(!notes.length);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [title, setTitle] = useState("");
+  const [readingId, setReadingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const busy = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const reading = notes.find((note) => note.id === readingId);
+  const editing = notes.find((note) => note.id === editingId);
   // Background dashboard refreshes must not overwrite an unfinished edit.
   useEffect(() => {
     if (open && editingId) input.current?.focus();
@@ -44,6 +54,7 @@ export function NoteWidget({
     setOpen(false);
     setEditingId(null);
     setDraft("");
+    setTitle("");
   };
   async function persist(next: DashboardNote[], done: () => void) {
     if (!onSave || busy.current) return;
@@ -72,6 +83,7 @@ export function NoteWidget({
             onClick={() => {
               setEditingId(null);
               setDraft("");
+              setTitle("");
               setOpen(true);
               setError("");
               setDeletingId(null);
@@ -87,15 +99,11 @@ export function NoteWidget({
         <ol className="dashboard-notes-list" aria-label="یادداشت‌های ذخیره‌شده">
           {notes.map((note) => (
             <li key={note.id} className={note.id === editingId ? "is-editing" : undefined}>
-              <details>
-                <summary>
-                  <span className="crm-truncate" data-overflow-text={note.text}>
-                    {note.text}
-                  </span>
-                  <ChevronDown size={14} aria-hidden="true" />
-                </summary>
-                <p className="dashboard-note-text">{note.text}</p>
-              </details>
+              <button type="button" className="dashboard-note-topic" onClick={() => setReadingId(note.id)}>
+                <span className="crm-truncate" data-overflow-text={noteTitle(note)}>
+                  {noteTitle(note)}
+                </span>
+              </button>
               <div className="dashboard-note-meta">
                 <span>
                   {note.updated_at && (
@@ -113,6 +121,7 @@ export function NoteWidget({
                       onClick={() => {
                         setEditingId(note.id);
                         setDraft(note.text);
+                        setTitle(noteTitle(note));
                         setOpen(true);
                         setDeletingId(null);
                         setError("");
@@ -146,6 +155,7 @@ export function NoteWidget({
                         () => {
                           setDeletingId(null);
                           if (editingId === note.id) closeEditor();
+                          if (readingId === note.id) setReadingId(null);
                         }
                       )
                     }
@@ -167,7 +177,8 @@ export function NoteWidget({
           onSubmit={(event) => {
             event.preventDefault();
             const text = draft.trim();
-            if (!text || saving) return;
+            const topic = title.trim();
+            if (!text || !topic || saving) return;
             if (editingId && !notes.some((note) => note.id === editingId)) {
               setEditingId(null);
               setError("این یادداشت دیگر وجود ندارد. متن حفظ شده است؛ برای ثبت یادداشت جدید، دوباره ذخیره کنید.");
@@ -175,11 +186,22 @@ export function NoteWidget({
             }
             const now = new Date().toISOString();
             const next = editingId
-              ? notes.map((note) => (note.id === editingId ? { ...note, text, updated_at: now } : note))
-              : [{ id: browserId(), text, created_at: now, updated_at: now }, ...notes];
+              ? notes.map((note) => (note.id === editingId ? { ...note, title: topic, text, updated_at: now } : note))
+              : [{ id: browserId(), title: topic, text, created_at: now, updated_at: now }, ...notes];
             void persist(next, closeEditor);
           }}
         >
+          <label>
+            عنوان یادداشت
+            <input
+              aria-label="عنوان یادداشت"
+              value={title}
+              maxLength={160}
+              required
+              disabled={saving}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          </label>
           <label>
             {editingId ? "ویرایش یادداشت" : "یادداشت جدید"}
             <textarea
@@ -202,13 +224,25 @@ export function NoteWidget({
               disabled={
                 saving ||
                 !draft.trim() ||
-                Boolean(editingId && notes.find((note) => note.id === editingId)?.text === draft.trim())
+                !title.trim() ||
+                Boolean(editing && editing.text === draft.trim() && noteTitle(editing) === title.trim())
               }
             >
               {saving ? "در حال ذخیره…" : "ذخیره یادداشت"}
             </button>
           </div>
         </form>
+      )}
+      {reading && (
+        <ModalCore isOpen handleClose={() => setReadingId(null)} className="create-modal dashboard-note-dialog">
+          <header>
+            <DialogTitle as="h2">{noteTitle(reading)}</DialogTitle>
+            <button type="button" aria-label="بستن یادداشت" onClick={() => setReadingId(null)}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          </header>
+          <p className="dashboard-note-text">{reading.text}</p>
+        </ModalCore>
       )}
       {error && (
         <p className="dashboard-note-error" role="alert">

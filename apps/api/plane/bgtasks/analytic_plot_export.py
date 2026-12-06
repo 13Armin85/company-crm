@@ -83,7 +83,7 @@ def send_export_email(email, slug, csv_buffer, rows):
         to=[email],
         connection=connection,
     )
-    msg.attach(f"{slug}-analytics.csv", csv_buffer.getvalue())
+    msg.attach(f"{slug}-analytics.csv", "\ufeff" + csv_buffer.getvalue(), "text/csv")
     msg.send(fail_silently=False)
     return
 

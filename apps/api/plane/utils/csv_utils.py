@@ -16,7 +16,7 @@ def sanitize_csv_value(value):
 
     See: https://owasp.org/www-community/attacks/CSV_Injection
     """
-    if isinstance(value, str) and value and value[0] in _CSV_FORMULA_TRIGGERS:
+    if isinstance(value, str) and value and (value[0] in _CSV_FORMULA_TRIGGERS or value.lstrip().startswith(("=", "+", "-", "@"))):
         return "'" + value
     return value
 

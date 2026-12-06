@@ -4,6 +4,7 @@ import { TableScroll } from "@plane/ui";
 import { ChevronDown, ChevronLeft, GripHorizontal, GripVertical, SlidersHorizontal, X } from "lucide-react";
 import { TableColumnFilter, TableColumnFilterContext, columnFilterField } from "./table-column-filter";
 import type { SchemaGridColumn } from "@plane/ui";
+import { csvDocument, displayedCellText, saveDownload } from "../csv";
 
 type Preferences = { columns: SchemaGridColumn[]; height: number; rowHeight: number };
 type Layout = Preferences & {
@@ -64,7 +65,6 @@ function persist(key: string, value: unknown) {
     /* Session-only in private browsing. */
   }
 }
-const csv = (text: string) => `"${(/^[=+@\-\t\r]/.test(text) ? "'" + text : text).replaceAll('"', '""')}"`;
 export function MainTableGrid<T extends { id: string }>({
   storageKey,
   columns,
@@ -76,6 +76,7 @@ export function MainTableGrid<T extends { id: string }>({
   cellClassName,
   cellText,
   allowExport = false,
+  exportLoading = false,
   toolbar,
   renderGroupLabel,
 }: {
@@ -89,6 +90,7 @@ export function MainTableGrid<T extends { id: string }>({
   cellClassName?: (row: T, field: string) => string | undefined;
   cellText?: (row: T, field: string) => string;
   allowExport?: boolean;
+  exportLoading?: boolean;
   toolbar?: ReactNode;
   renderGroupLabel?: (row: T, field: string) => ReactNode;
 }) {
@@ -494,18 +496,26 @@ export function MainTableGrid<T extends { id: string }>({
             {allowExport && (
               <button
                 type="button"
+                disabled={exportLoading}
                 onClick={() => {
                   const exportColumns = ordered.filter((column) => column.field !== "native:عملیات");
-                  const data = [
-                    exportColumns.map((column) => csv(column.title)).join(","),
-                    ...filtered.map((row) => exportColumns.map((column) => csv(getText(row, column.field))).join(",")),
-                  ].join("\r\n");
-                  const url = URL.createObjectURL(new Blob(["\ufeff", data], { type: "text/csv;charset=utf-8" }));
-                  const link = document.createElement("a");
-                  link.href = url;
-                  link.download = "table.csv";
-                  link.click();
-                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  const displayed = new Map<string, Map<string, string>>();
+                  table.current?.querySelectorAll<HTMLTableRowElement>("tbody tr[data-entry-key]").forEach((row) => {
+                    const cells = new Map<string, string>();
+                    row
+                      .querySelectorAll<HTMLTableCellElement>("td[data-column]")
+                      .forEach((cell) => cells.set(cell.dataset.column || "", displayedCellText(cell)));
+                    displayed.set(row.dataset.entryKey || "", cells);
+                  });
+                  const data = csvDocument([
+                    exportColumns.map((column) => column.title),
+                    ...filtered.map((row) =>
+                      exportColumns.map(
+                        (column) => displayed.get(row.id)?.get(column.field) ?? getText(row, column.field)
+                      )
+                    ),
+                  ]);
+                  saveDownload(new Blob([data], { type: "text/csv;charset=utf-8" }), "table.csv");
                 }}
               >
                 خروجی CSV این صفحه

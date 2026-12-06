@@ -15,6 +15,7 @@ from plane.db.models import (
     FieldDefinition,
     UserOrganizationRole,
     OrganizationRole,
+    RolePermission,
     User,
     WorkspaceMember,
     OrganizationUnit,
@@ -418,6 +419,15 @@ def test_hidden_fields_cannot_leak_via_query_rules_summary_or_export(engine):
         format="json",
     )
     assert secret_view.status_code == 201, secret_view.data
+    # Built-in administrators intentionally see all fields. Exercise field-role
+    # revocation as an ordinary user while preserving the explicit API grants.
+    reader_role = OrganizationRole.objects.create(workspace=workspace, name="View export reader")
+    RolePermission.objects.bulk_create([
+        RolePermission(role=reader_role, permission=permission)
+        for permission in OrganizationPermission.objects.filter(workspace=workspace)
+    ])
+    UserOrganizationRole.objects.create(workspace=workspace, user=owner, role=reader_role)
+    UserOrganizationRole.objects.filter(workspace=workspace, user=owner, role__system_key="admin").update(is_active=False)
     UserOrganizationRole.objects.filter(workspace=workspace, user=owner, role=role).delete()
     base = endpoint(workspace, f"entities/{entity.code}/")
     result = query(engine, entity, spec("title"))

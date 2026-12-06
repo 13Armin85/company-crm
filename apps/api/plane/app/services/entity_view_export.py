@@ -296,12 +296,9 @@ def update_fingerprint(digest, row, displayed):
 
 
 def safe_text(value):
-    value = str(value)
-    return (
-        "'" + value
-        if value.lstrip().startswith(("=", "+", "-", "@", "\t", "\r"))
-        else value
-    )
+    from plane.utils.csv_utils import sanitize_csv_value
+
+    return sanitize_csv_value(str(value))
 
 
 def export_cell(query, path, value, labels):

@@ -1,4 +1,5 @@
 import { ErrorNotice, ErrorState } from "../error-state";
+import { FileDownloadButton } from "../components/download-file";
 import { TicketPresetBar } from "../ticket/preset-bar";
 import type { PresetId } from "../ticket/model";
 import { useEffect, useMemo, useState } from "react";
@@ -1155,12 +1156,12 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
                     "در حال بررسی"}{" "}
                   · {job.row_count.toLocaleString("fa-IR")} رکورد{" "}
                   {job.status === "ready" && (
-                    <a
-                      className="button button-secondary"
-                      href={`${enginePath(slug)}/entities/${code}/exports/${job.id}/download/`}
+                    <FileDownloadButton
+                      path={`${enginePath(slug)}/entities/${code}/exports/${job.id}/download/`}
+                      filename={`${code}.${job.format}`}
                     >
                       دانلود
-                    </a>
+                    </FileDownloadButton>
                   )}
                   <ErrorNotice message={job.error} />
                 </div>

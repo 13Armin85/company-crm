@@ -2,7 +2,7 @@ import { ScrollableTable } from "@plane/ui";
 import { ErrorNotice } from "../error-state";
 import { Children, cloneElement, isValidElement, useContext, useEffect, useState } from "react";
 import type { FormEvent, FormHTMLAttributes, ReactElement, ReactNode } from "react";
-import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { QueryClientContext, useIsFetching, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { Settings2 } from "lucide-react";
 import { MainTableGrid } from "./main-table-grid";
@@ -516,6 +516,7 @@ export function SurfaceTable(props: SurfaceTableProps) {
 function ConnectedTable({ code, dynamicColumns = false, toolbar, children, ...props }: SurfaceTableProps) {
   const workTable = code === "ticket" || code === "task";
   const slug = useEngineSlug();
+  const labelsLoading = useIsFetching({ queryKey: ["entity-engine", slug, "surface-labels"] }) > 0;
   const { data: currentUser } = useCurrentUser();
   const config = useSurface(code),
     { data: access } = useWorkspaceAccess();
@@ -685,6 +686,7 @@ function ConnectedTable({ code, dynamicColumns = false, toolbar, children, ...pr
           storageKey={`crm-main-grid:${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
           tableClassName={props.className}
           allowExport={access?.can("Export.Data") === true}
+          exportLoading={values.isFetching || labelsLoading}
           columns={columns.map((column) => ({
             field: column,
             title: columnChoices.find((choice) => choice.id === column)?.title || column.slice(column.indexOf(":") + 1),
