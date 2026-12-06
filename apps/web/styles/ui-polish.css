@@ -1,17 +1,56 @@
 /* A composite input has one frame: the wrapper. Inner text inputs remain borderless. */
 :root
-  :is(.selector-input-row, .schema-tag-input, .engine-entity-search-control)
-  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]),
+  :is(
+    .selector-input-row,
+    .schema-tag-input,
+    .engine-entity-search-control,
+    .search-box,
+    .studio-search,
+    .table-column-search,
+    .table-tab-picker-search,
+    .engine-choices-search
+  )
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]),
 :root
-  :is(.selector-input-row, .schema-tag-input, .engine-entity-search-control)
-  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):focus,
+  :is(
+    .selector-input-row,
+    .schema-tag-input,
+    .engine-entity-search-control,
+    .search-box,
+    .studio-search,
+    .table-column-search,
+    .table-tab-picker-search,
+    .engine-choices-search
+  )
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):focus,
 :root
-  :is(.selector-input-row, .schema-tag-input, .engine-entity-search-control)
-  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):focus-visible {
+  :is(
+    .selector-input-row,
+    .schema-tag-input,
+    .engine-entity-search-control,
+    .search-box,
+    .studio-search,
+    .table-column-search,
+    .table-tab-picker-search,
+    .engine-choices-search
+  )
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not(
+    [type="range"]
+  ):focus-visible {
   border: 0;
   outline: 0;
   box-shadow: none;
   background: transparent;
+}
+:root
+  :is(
+    .search-box,
+    .studio-search,
+    .table-column-search,
+    .table-tab-picker-search,
+    .engine-choices-search
+  ):focus-within {
+  border-color: var(--accent);
 }
 :root :is(.selector-input-row, .schema-tag-input, .engine-entity-search-control):focus-within {
   border-color: var(--accent);
