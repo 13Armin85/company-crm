@@ -52,9 +52,9 @@ class WorkspaceTaskSerializer(BaseSerializer):
         ]
 
     def get_work_number(self, issue):
-        number = getattr(self, "_work_numbers", {}).get(issue.id)
-        if number:
-            return number
+        numbers = getattr(self, "_work_numbers", None)
+        if numbers is not None:
+            return numbers.get(issue.id)
         from plane.db.models import EntityRecord
 
         return EntityRecord.objects.filter(entity__code="ticket", entity__parent__isnull=True, source_id=issue.id).values_list("number", flat=True).first()

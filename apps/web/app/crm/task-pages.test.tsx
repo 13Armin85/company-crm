@@ -50,10 +50,12 @@ vi.mock("./api", async (importOriginal) => ({
   useReassignIssue: () => ({ isPending: false, mutate: vi.fn() }),
   useDeleteIssue: () => ({ isPending: false, mutate: vi.fn() }),
 }));
-vi.mock("./table-hooks", async () => {
+vi.mock("./table-hooks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./table-hooks")>();
   const { isCurrentReceivedIssue, isPersonalHistoryIssue } = await import("./task-access");
   // Mirrors the server's tab rules for these rendering tests.
   return {
+    ...actual,
     useTasksTable: ({
       view,
       tab,

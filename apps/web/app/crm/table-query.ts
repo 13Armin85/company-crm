@@ -56,7 +56,8 @@ export function useTablePaging(table: string, resetKey: unknown) {
   };
 }
 
-type Params = Record<string, string | number | boolean | string[] | undefined | null>;
+export type TableParams = Record<string, string | number | boolean | string[] | undefined | null>;
+type Params = TableParams;
 
 /** Never keep another workspace's rows visible during a workspace switch. */
 export function canKeepTablePage(
@@ -70,7 +71,7 @@ export function canKeepTablePage(
   return previousParams?.view === view;
 }
 
-const toQuery = (params: Params) =>
+export const tableQueryParams = (params: Params) =>
   Object.fromEntries(
     Object.entries(params)
       .filter(
@@ -90,7 +91,7 @@ export function usePagedTable<Row, Mapped = Row, Extra extends object = object>(
   map?: (rows: Row[], envelope: PageEnvelope<Row> & Extra) => Mapped[] | Promise<Mapped[]>;
 }) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
-  const query = toQuery(options.params);
+  const query = tableQueryParams(options.params);
   return useQuery<PageEnvelope<Row> & Extra & { rows: Mapped[] }>({
     queryKey: [options.key, slug, "page", query, options.page, options.pageSize],
     enabled: Boolean(slug) && options.enabled !== false,

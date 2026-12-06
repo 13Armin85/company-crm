@@ -5,6 +5,16 @@ import { ChevronDown, ChevronLeft, GripHorizontal, GripVertical, SlidersHorizont
 import { TableColumnFilter, TableColumnFilterContext, columnFilterField } from "./table-column-filter";
 import type { SchemaGridColumn } from "@plane/ui";
 import { csvDocument, displayedCellText, saveDownload } from "../csv";
+import { errorMessage } from "../api";
+
+export type GridExportOptions = {
+  columns: { field: string; title: string }[];
+  rowIds: string[];
+  filters: Record<string, string[]>;
+  sort: string;
+  direction: "asc" | "desc";
+  group: string;
+};
 
 type Preferences = { columns: SchemaGridColumn[]; height: number; rowHeight: number };
 type Layout = Preferences & {
@@ -77,6 +87,7 @@ export function MainTableGrid<T extends { id: string }>({
   cellText,
   allowExport = false,
   exportLoading = false,
+  onExport,
   toolbar,
   renderGroupLabel,
 }: {
@@ -91,6 +102,7 @@ export function MainTableGrid<T extends { id: string }>({
   cellText?: (row: T, field: string) => string;
   allowExport?: boolean;
   exportLoading?: boolean;
+  onExport?: (options: GridExportOptions) => Promise<void>;
   toolbar?: ReactNode;
   renderGroupLabel?: (row: T, field: string) => ReactNode;
 }) {
@@ -105,6 +117,8 @@ export function MainTableGrid<T extends { id: string }>({
   });
   const [layoutName, setLayoutName] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const settingsId = useId();
   const [columnSearch, setColumnSearch] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
@@ -496,9 +510,28 @@ export function MainTableGrid<T extends { id: string }>({
             {allowExport && (
               <button
                 type="button"
-                disabled={exportLoading}
-                onClick={() => {
+                disabled={exportLoading || exporting}
+                onClick={async () => {
                   const exportColumns = ordered.filter((column) => column.field !== "native:عملیات");
+                  if (onExport) {
+                    setExporting(true);
+                    setExportError("");
+                    try {
+                      await onExport({
+                        columns: exportColumns.map(({ field, title }) => ({ field, title })),
+                        rowIds: filtered.map((row) => row.id),
+                        filters: columnFilters,
+                        sort: preferences.sort,
+                        direction: preferences.direction,
+                        group: preferences.group,
+                      });
+                    } catch (error) {
+                      setExportError(errorMessage(error, "دریافت خروجی CSV انجام نشد؛ دوباره تلاش کنید."));
+                    } finally {
+                      setExporting(false);
+                    }
+                    return;
+                  }
                   const displayed = new Map<string, Map<string, string>>();
                   table.current?.querySelectorAll<HTMLTableRowElement>("tbody tr[data-entry-key]").forEach((row) => {
                     const cells = new Map<string, string>();
@@ -518,8 +551,13 @@ export function MainTableGrid<T extends { id: string }>({
                   saveDownload(new Blob([data], { type: "text/csv;charset=utf-8" }), "table.csv");
                 }}
               >
-                خروجی CSV این صفحه
+                {exporting ? "در حال آماده‌سازی خروجی…" : onExport ? "خروجی CSV جدول" : "خروجی CSV این صفحه"}
               </button>
+            )}
+            {exportError && (
+              <p role="alert" className="ticket-error-text">
+                {exportError}
+              </p>
             )}
             <p className="main-table-settings-note">تنظیمات برای حساب شما در این مرورگر ذخیره می‌شود.</p>
           </div>

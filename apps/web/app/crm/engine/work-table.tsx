@@ -17,6 +17,8 @@ import { useCurrentUser, useUpdateIssueStatus, useWorkspaceAccess } from "../api
 import { useUIStore } from "../store";
 import { canChangeIssueStatus } from "../task-access";
 import { ChoiceLabelsContext } from "../choice-label-context";
+import { downloadWorkTable } from "./work-table-export";
+import type { TableParams } from "../table-query";
 
 const statusOptions: Status[] = ["Todo", "In Progress", "Review", "Done", "Blocked"];
 const semanticStatus = WORK_STATUS_UI;
@@ -87,6 +89,7 @@ export const WorkTable = memo(function WorkTable({
   project,
   personal = false,
   toolbar,
+  exportParams,
 }: {
   issues: Issue[];
   code?: "ticket" | "task";
@@ -95,11 +98,18 @@ export const WorkTable = memo(function WorkTable({
   project?: Project;
   personal?: boolean;
   toolbar?: ReactNode;
+  exportParams?: TableParams;
 }) {
+  const slug = useUIStore((state) => state.workspaceSlug) || "";
+  const completeExport =
+    exportParams || (project ? { view: "all", tab: "all", tabs: "unified", project_ids: [project.id] } : undefined);
   return (
     <SurfaceTable
       code={code}
       toolbar={toolbar}
+      onExport={
+        completeExport ? (options) => downloadWorkTable(slug, completeExport, options, !exportParams) : undefined
+      }
       className={`surface-work-table${personal ? " personal-work-table" : ""}`}
       aria-label="فهرست کارها"
     >

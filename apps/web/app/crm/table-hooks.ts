@@ -85,6 +85,51 @@ export const useProjectsTable = ({
     map: (rows) => rows.map(mapProject),
   });
 
+export type TaskTableOptions = {
+  view: "all" | "mine";
+  tab: string;
+  q: string;
+  filters?: IssueFilters;
+  today: string;
+  preset?: string;
+  includeCounts?: boolean;
+  countsOnly?: boolean;
+  unifiedTabs?: boolean;
+  columnFilters?: Record<string, string[]>;
+};
+
+export function taskTableParams({
+  view,
+  tab,
+  q,
+  filters,
+  today,
+  preset,
+  includeCounts = true,
+  countsOnly = false,
+  unifiedTabs = false,
+  columnFilters,
+}: TaskTableOptions) {
+  return {
+    view,
+    tab,
+    include_counts: includeCounts,
+    counts_only: countsOnly,
+    tabs: unifiedTabs ? "unified" : undefined,
+    column_filters: columnFilters ? JSON.stringify(columnFilters) : undefined,
+    q,
+    today,
+    statuses: filters?.statuses,
+    priorities: filters?.priorities,
+    project_ids: filters?.projectIds,
+    assignee_ids: filters?.assigneeIds,
+    deadline: filters?.deadline,
+    due_from: filters?.dueFrom,
+    due_to: filters?.dueTo,
+    preset: preset && preset !== "all" ? preset : undefined,
+  };
+}
+
 export function useTasksTable({
   view,
   tab,
@@ -97,18 +142,7 @@ export function useTasksTable({
   unifiedTabs = false,
   columnFilters,
   ...paging
-}: Paging & {
-  view: "all" | "mine";
-  tab: string;
-  q: string;
-  filters?: IssueFilters;
-  today: string;
-  preset?: string;
-  includeCounts?: boolean;
-  countsOnly?: boolean;
-  unifiedTabs?: boolean;
-  columnFilters?: Record<string, string[]>;
-}) {
+}: Paging & TaskTableOptions) {
   return usePagedTable<
     { kind: "issue" | "task"; item: Raw; deadline?: Issue["deadline"]; category?: Issue["category"] },
     Issue,
@@ -122,24 +156,18 @@ export function useTasksTable({
   >({
     key: "issues",
     path: (slug) => `/api/workspaces/${slug}/tasks/table/`,
-    params: {
+    params: taskTableParams({
       view,
       tab,
-      include_counts: includeCounts,
-      counts_only: countsOnly,
-      tabs: unifiedTabs ? "unified" : undefined,
-      column_filters: columnFilters ? JSON.stringify(columnFilters) : undefined,
       q,
+      filters,
       today,
-      statuses: filters?.statuses,
-      priorities: filters?.priorities,
-      project_ids: filters?.projectIds,
-      assignee_ids: filters?.assigneeIds,
-      deadline: filters?.deadline,
-      due_from: filters?.dueFrom,
-      due_to: filters?.dueTo,
-      preset: preset && preset !== "all" ? preset : undefined,
-    },
+      preset,
+      includeCounts,
+      countsOnly,
+      unifiedTabs,
+      columnFilters,
+    }),
     ...paging,
     map: (rows, envelope) => {
       const states = Object.fromEntries(

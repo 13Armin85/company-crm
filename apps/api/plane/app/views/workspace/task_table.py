@@ -84,10 +84,28 @@ def _search(raw):
 
 
 class TaskTableEndpoint(BaseAPIView):
+    def post(self, request, slug):
+        # Body transport keeps Persian column titles and large filter selections out
+        # of URL/request-line limits; the exact same read/visibility path handles it.
+        from django.http import QueryDict
+        data = request.data
+        if not isinstance(data, dict) or data.get("export") != "csv" or len(data) > 40 or any(not isinstance(value, str) for value in data.values()) or sum(len(value) for value in data.values()) > 512000:
+            raise ValidationError("درخواست خروجی CSV معتبر نیست.")
+        params = QueryDict("", mutable=True)
+        params.update(data)
+        request._request.GET = params
+        return self.get(request, slug=slug)
+
     @require_permission("Issue.View")
     def get(self, request, slug):
+        exporting = request.query_params.get("export") == "csv"
+        if exporting and not has_permission(request.user, slug, "Export.Data", request=request):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("مجوز دریافت خروجی اطلاعات را ندارید.")
         counts_only = request.query_params.get("counts_only") == "true"
         include_counts = counts_only or request.query_params.get("include_counts", "true") not in {"false", "0"}
+        if exporting:
+            counts_only, include_counts = False, False
         user = request.user
         from plane.app.services.work_table_columns import apply_filters, parse_filters, column_options, closed_work_q, ensure_column_access
         flat_tabs = request.query_params.get("tabs") == "unified"
@@ -284,6 +302,9 @@ class TaskTableEndpoint(BaseAPIView):
                     )
             return results
 
+        if exporting:
+            from plane.app.services.work_table_export import work_table_csv
+            return work_table_csv(request, slug, rows, serialize)
         response = paginate(request, rows, serialize, extra={**extra, "is_admin": admin})
         response.data["project_states"] = project_states
         response["Cache-Control"] = "private, no-store"

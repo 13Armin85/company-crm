@@ -6,6 +6,7 @@ import { QueryClientContext, useIsFetching, useQuery } from "@tanstack/react-que
 import { Link } from "react-router";
 import { Settings2 } from "lucide-react";
 import { MainTableGrid } from "./main-table-grid";
+import type { GridExportOptions } from "./main-table-grid";
 import { canonicalSurfaceColumn, canonicalSurfaceColumns } from "./column-aliases";
 import { SchemaDrivenForm, validateSchemaValues, fieldVisible } from "@plane/ui";
 import type {
@@ -530,6 +531,7 @@ const surfaceRowId = (row: ReactElement) =>
     .at(-1) || "";
 
 type SurfaceTableProps = {
+  onExport?: (options: GridExportOptions) => Promise<void>;
   code: string;
   dynamicColumns?: boolean;
   toolbar?: ReactNode;
@@ -566,11 +568,11 @@ export function workValueColumns(code: string, columns: string[], fields: Schema
 export function SurfaceTable(props: SurfaceTableProps) {
   const client = useContext(QueryClientContext);
   if (client) return <ConnectedTable {...props} />;
-  const { code: _code, dynamicColumns: _dynamicColumns, toolbar: _toolbar, ...tableProps } = props;
+  const { code: _code, dynamicColumns: _dynamicColumns, toolbar: _toolbar, onExport: _onExport, ...tableProps } = props;
   return <ScrollableTable {...tableProps} />;
 }
 
-function ConnectedTable({ code, dynamicColumns = false, toolbar, children, ...props }: SurfaceTableProps) {
+function ConnectedTable({ code, dynamicColumns = false, toolbar, children, onExport, ...props }: SurfaceTableProps) {
   const workTable = code === "ticket" || code === "task";
   const slug = useEngineSlug();
   const labelsLoading = useIsFetching({ queryKey: ["entity-engine", slug, "surface-labels"] }) > 0;
@@ -743,6 +745,7 @@ function ConnectedTable({ code, dynamicColumns = false, toolbar, children, ...pr
           storageKey={`crm-main-grid:${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
           tableClassName={props.className}
           allowExport={access?.can("Export.Data") === true}
+          onExport={onExport}
           exportLoading={values.isFetching || labelsLoading}
           columns={columns.map((column) => ({
             field: column,

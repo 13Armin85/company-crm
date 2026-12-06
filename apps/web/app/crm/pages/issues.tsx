@@ -25,7 +25,7 @@ import { deadlineFilterError, emptyIssueFilters, issueFilterCount } from "../fil
 import { IssueKanbanBoard } from "../kanban";
 import { useUIStore } from "../store";
 import { toFa } from "../utils";
-import { useTasksTable } from "../table-hooks";
+import { taskTableParams, useTasksTable } from "../table-hooks";
 import { useDebouncedValue, useTablePaging } from "../table-query";
 import { TablePagination } from "../table-pagination";
 import { ErrorState } from "../error-state";
@@ -294,6 +294,15 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
                 issues={filtered}
                 code={personal ? "task" : "ticket"}
                 personal={personal}
+                exportParams={taskTableParams({
+                  view: scope,
+                  tab: activeTab,
+                  unifiedTabs: true,
+                  columnFilters,
+                  q: search,
+                  filters,
+                  today,
+                })}
               />
             </TableColumnFilterContext.Provider>
             {pager}
