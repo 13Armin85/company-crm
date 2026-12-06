@@ -26,7 +26,7 @@ def test_flat_tabs_use_the_exact_five_terminal_statuses(org):
     assert ids(response(org, tab="active")) == {str(row.id) for row in active}
     assert ids(response(org)) == {str(row.id) for row in terminal + active}
     counts = response(org, counts_only="true").data["tab_counts"]
-    assert list(counts) == ["all", "in_progress", "referred", "active", "overdue", "closed", "portal", "waiting_customer", "unassigned"]
+    assert list(counts) == ["all", "in_progress", "referred", "unreferred", "active", "overdue", "closed", "portal", "unassigned"]
     assert counts["all"] == 10 and counts["closed"] == 5
 
 
@@ -92,6 +92,37 @@ def test_referred_unassigned_and_overdue_tabs(org):
     overdue = ticket(org, assignee=org["employee"], status="in_progress", target_minutes=1440)
     Issue.objects.filter(pk=overdue.pk).update(target_anchor_at=timezone.now()-timedelta(days=2), target_at=timezone.now()-timedelta(days=1))
     assert str(overdue.id) in ids(response(org, tab="overdue"))
+
+
+def test_unreferred_is_the_complement_of_referrals_and_keeps_personal_scope(org):
+    mine = ticket(org, assignee=org["employee"])
+    referred = ticket(org, assignee=org["employee"])
+    ticket_core.refer(org["workspace"], org["employee"], referred.id, {"user_id": str(org["colleague"].id), "reason": "پیگیری"})
+    secret = ticket(org, assignee=org["outsider"])
+    assert ids(response(org, tab="unreferred")) == {str(mine.id), str(secret.id)}
+    assert ids(response(org, user="employee", view="mine", tab="unreferred")) == {str(mine.id)}
+    assert ids(response(org, user="employee", view="mine", tab="referred")) == {str(referred.id)}
+    assert ids(response(org, tab="referred")) | ids(response(org, tab="unreferred")) == ids(response(org))
+    counts = response(org, counts_only="true").data["tab_counts"]
+    assert counts["referred"] == 1 and counts["unreferred"] == 2
+
+
+def test_portal_and_waiting_customer_are_one_union_without_duplicates(org):
+    from plane.db.models import EntityType, EntityRecord, PortalAccount
+    workspace = org["workspace"]
+    customer_type = EntityType.objects.create(workspace=workspace, code="customer", title="Customer")
+    customer = EntityRecord.objects.create(workspace=workspace, entity=customer_type, number="Customer union", data={})
+    account = PortalAccount.objects.create(workspace=workspace, customer_record=customer, username="union-customer")
+    external = ticket(org, assignee=org["employee"], portal_account=account)
+    waiting = ticket(org, assignee=org["employee"], portal_stage="awaiting_customer")
+    both = ticket(org, assignee=org["employee"], portal_account=account, portal_stage="awaiting_customer")
+    ticket(org, assignee=org["outsider"])
+    expected = {str(row.id) for row in (external, waiting, both)}
+    assert ids(response(org, tab="portal")) == expected
+    assert ids(response(org, user="employee", view="mine", tab="portal")) == expected
+    assert ids(response(org, tab="waiting_customer")) == expected
+    counts = response(org, counts_only="true").data["tab_counts"]
+    assert counts["portal"] == 3 and "waiting_customer" not in counts
 
 
 def test_three_day_budget_is_72_hours_from_first_start_and_badges_include_days(engine):

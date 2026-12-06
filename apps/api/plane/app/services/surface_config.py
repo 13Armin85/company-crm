@@ -921,9 +921,14 @@ def scoped_objects(workspace, code, user, request):
 def read_values(request, workspace, code, identifiers):
     allowed(request, workspace, code, records=True)
     if code in {"task", "ticket"}:
+        from .work_table_values import requested_columns, work_table_values
+        columns = requested_columns(request)
         result = {}
         for entity in EntityType.objects.filter(workspace=workspace, code="ticket", parent__isnull=True):
             rows = list(native_queryset(entity, request.user, request).filter(id__in=identifiers))
+            if columns is not None and not entity.view_settings.get("internal_correspondence"):
+                result.update(work_table_values(entity, request.user, rows, columns, request))
+                continue
             sidecars = {
                 str(r.source_id): r
                 for r in EntityRecord.objects.filter(entity=entity, source_id__in=[r.id for r in rows])

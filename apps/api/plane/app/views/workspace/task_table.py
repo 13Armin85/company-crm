@@ -138,11 +138,11 @@ class TaskTableEndpoint(BaseAPIView):
                 "all": Q(),
                 "in_progress": in_progress,
                 "referred": Q(pk__in=all_referred_ids),
+                "unreferred": ~Q(pk__in=all_referred_ids),
                 "active": ~closed,
                 "overdue": ~closed & (Q(target_anchor_at__isnull=False, target_at__lt=timezone.now()) | Q(target_minutes__isnull=True, target_date__lt=today)),
                 "closed": closed,
-                "portal": Q(portal_account__isnull=False),
-                "waiting_customer": Q(portal_stage="awaiting_customer") | Q(state__name="منتظر مشتری") | Q(state__group="triage"),
+                "portal": Q(portal_account__isnull=False) | Q(portal_stage="awaiting_customer") | Q(state__name="منتظر مشتری") | Q(state__group="triage"),
                 "unassigned": Q(assignee__isnull=True) & ~Q(Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk")))),
             }
             counts, extra = {}, {}
@@ -185,6 +185,8 @@ class TaskTableEndpoint(BaseAPIView):
             counts = count_by_filters(rows, tab_filters) if include_counts else {}
         extra["tab_counts"] = counts
         tab = request.query_params.get("tab", "")
+        if flat_tabs and tab == "waiting_customer":
+            tab = "portal"
         selected_tab = tab_filters.get(tab, tab_filters["all"])
         if not flat_tabs:
             rows = rows.filter(selected_tab)
@@ -231,13 +233,14 @@ class TaskTableEndpoint(BaseAPIView):
 
         project_states = {}
         def serialize(chunk):
-            chunk = list(chunk.annotate(was_assigned_to_me=was_assigned))
+            chunk = list(chunk.only("id").annotate(was_assigned_to_me=was_assigned))
             ids = [row.id for row in chunk]
             project_items = {
                 row.id: row
                 for row in Issue.objects.filter(id__in=ids, project__isnull=False)
                 .annotate(was_assigned_to_me=Exists(IssueAssignee.all_objects.filter(issue_id=OuterRef("pk"), assignee=user)))
                 .select_related("project", "state", "created_by")
+                .defer("description_html", "description_binary", "description_stripped")
                 .prefetch_related(
                     Prefetch(
                         "issue_assignee",
@@ -250,7 +253,7 @@ class TaskTableEndpoint(BaseAPIView):
             from plane.db.models import State
             for state in State.objects.filter(workspace__slug=slug, project_id__in={item.project_id for item in project_items.values()}).order_by("sequence", "id").values("id", "project_id", "name", "group", "color"):
                 project_states.setdefault(str(state.pop("project_id")), []).append(state)
-            tasks = list(WorkspaceTask.all_objects.filter(id__in=ids).select_related("assignee", "created_by"))
+            tasks = list(WorkspaceTask.all_objects.filter(id__in=ids).select_related("assignee", "created_by").defer("description_html", "description_binary", "description_stripped"))
             for task in tasks:
                 task.was_assigned_to_me = flags[task.id]
             task_data = {

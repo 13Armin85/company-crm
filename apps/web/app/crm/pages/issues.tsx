@@ -19,6 +19,7 @@ import {
 } from "../api";
 import { Button, EmptyState, PageHeader, SearchBox, Skeleton, TabBar } from "../components";
 import { WorkTable } from "../engine/work-table";
+import { useSurface } from "../engine/surface";
 import { DataFilterButton, IssueFilterDialog } from "../filter-controls";
 import { deadlineFilterError, emptyIssueFilters, issueFilterCount } from "../filter-rules";
 import { IssueKanbanBoard } from "../kanban";
@@ -48,6 +49,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
       mine: "active",
       sent: "referred",
       received: "active",
+      waiting_customer: "portal",
     };
     const value = aliases[requested] || requested;
     return WORK_LIST_TABS.some((item) => item.id === value) ? value : "in_progress";
@@ -55,6 +57,8 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const [columnFilters, setColumnFilters] = useState<ColumnSelections>({});
   const { data: access, isLoading: accessLoading } = useWorkspaceAccess();
   const canViewAll = Boolean(access && canBrowseAllWork(access.can));
+  // Load table metadata alongside the first rows, rather than after they arrive.
+  useSurface(personal ? "task" : "ticket", (personal ? Boolean(access) : canViewAll) && view === "list");
   const scope = personal ? ("mine" as const) : ("all" as const);
   const { data: projects = [] } = useProjects(undefined, filterOpen || view === "board");
   const { data: members = [], isLoading: membersLoading } = useMembers(
@@ -164,19 +168,22 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
     }),
     [slug, currentUser?.id, scope, activeTab, search, filters, columnFilters, today]
   );
-  const searchToolbar = (
-    <div className="work-table-query-row">
-      <span role="status">{toFa(table.data?.count ?? 0)} کار</span>
-      <SearchBox value={query} onChange={setQuery} placeholder="جستجوی عنوان، شناسه یا فرستنده…" />
-      <DataFilterButton
-        count={issueFilterCount(filters) + Object.values(columnFilters).filter((values) => values.length).length}
-        open={filterOpen}
-        onClick={() => {
-          setDraft(filters);
-          setFilterOpen(true);
-        }}
-      />
-    </div>
+  const searchToolbar = useMemo(
+    () => (
+      <div className="work-table-query-row">
+        <span role="status">{toFa(table.data?.count ?? 0)} کار</span>
+        <SearchBox value={query} onChange={setQuery} placeholder="جستجوی عنوان، شناسه یا فرستنده…" />
+        <DataFilterButton
+          count={issueFilterCount(filters) + Object.values(columnFilters).filter((values) => values.length).length}
+          open={filterOpen}
+          onClick={() => {
+            setDraft(filters);
+            setFilterOpen(true);
+          }}
+        />
+      </div>
+    ),
+    [table.data?.count, query, filters, columnFilters, filterOpen]
   );
   if (accessLoading) return <Skeleton rows={7} />;
   if (!personal && !canViewAll) return <Navigate to="/my-work" replace />;

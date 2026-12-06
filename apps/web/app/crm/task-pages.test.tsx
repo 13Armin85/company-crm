@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   viewAll: false,
   viewUnprojected: false,
   manageRoles: false,
+  tableCalls: [] as { view: string; tab: string }[],
 }));
 const user: Member = {
   id: "owner",
@@ -52,6 +53,7 @@ vi.mock("./table-hooks", async () => {
   // Mirrors the server's tab rules for these rendering tests.
   return {
     useTasksTable: ({ view, tab }: { view: "all" | "mine"; tab: string }) => {
+      state.tableCalls.push({ view, tab });
       const mine = state.issues.filter((issue) => issue.assignee?.id === user.id || issue.senderId === user.id);
       const tabs: Record<string, Issue[]> =
         view === "mine"
@@ -113,6 +115,7 @@ const renderPage = (element: ReactNode, entry = "/") =>
     </QueryClientProvider>
   );
 beforeEach(() => {
+  state.tableCalls = [];
   state.admin = false;
   state.viewAll = false;
   state.viewUnprojected = false;
@@ -127,6 +130,34 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it("offers unreferred work in both scopes and maps old customer-waiting links to the combined tab", () => {
+    state.admin = true;
+    expect(WORK_LIST_TABS.map((item) => item.id)).toEqual([
+      "all",
+      "in_progress",
+      "referred",
+      "unreferred",
+      "active",
+      "overdue",
+      "closed",
+      "portal",
+      "unassigned",
+    ]);
+    for (const [element, view] of [
+      [<IssuesPage key="all" />, "all"],
+      [<MyWorkPage key="mine" />, "mine"],
+    ] as const) {
+      state.tableCalls = [];
+      const html = renderPage(element, "/?tab=unreferred");
+      expect(html).toContain("تیکت‌های ارجاع‌نشده");
+      expect(html).toContain("درگاه و منتظر مشتری");
+      expect(html).not.toContain("تمام تیکت‌های ارجاع شده");
+      expect(state.tableCalls[0]).toEqual({ view, tab: "unreferred" });
+      state.tableCalls = [];
+      renderPage(element, "/?tab=waiting_customer");
+      expect(state.tableCalls[0]).toEqual({ view, tab: "portal" });
+    }
+  });
   it("restores private tab visibility before requesting the table", () => {
     state.admin = true;
     vi.stubGlobal("localStorage", {
@@ -174,7 +205,7 @@ describe("member task pages", () => {
     try {
       const html = renderPage(<IssuesPage />);
       expect(html).toContain("در حال انجام");
-      expect(html).toContain("تمام تیکت‌های ارجاع شده");
+      expect(html).toContain("تیکت‌های ارجاع شده");
       expect(html).not.toContain('aria-label="تب‌های جدول"');
       expect(html).not.toContain("تب‌های من");
       expect(html).toContain("table-tab-picker-trigger");

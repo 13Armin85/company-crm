@@ -26,7 +26,9 @@ export function useDebouncedValue<T>(value: T, delay = 300) {
 /** Page and page size for one table; the size is remembered per table in this browser. */
 export function useTablePaging(table: string, resetKey: unknown) {
   const storageKey = `crm-page-size:${table}`;
-  const [page, setPage] = useState(1);
+  const reset = JSON.stringify(resetKey);
+  const [pageState, setPageState] = useState({ page: 1, reset });
+  const page = pageState.reset === reset ? pageState.page : 1;
   const [pageSize, setPageSizeState] = useState<number>(() => {
     try {
       const stored = Number(localStorage.getItem(storageKey));
@@ -35,9 +37,9 @@ export function useTablePaging(table: string, resetKey: unknown) {
       return 25;
     }
   });
-  const reset = JSON.stringify(resetKey);
-  // A new search or filter always starts again from the first page.
-  useEffect(() => setPage(1), [reset]);
+  // Reset immediately, so changing a tab never requests the previous page first.
+  useEffect(() => setPageState((previous) => (previous.reset === reset ? previous : { page: 1, reset })), [reset]);
+  const setPage = (next: number) => setPageState({ page: next, reset });
   return {
     page,
     pageSize,

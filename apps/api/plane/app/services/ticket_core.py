@@ -1596,7 +1596,7 @@ def deadline_badges(issue_ids, workspace, now=None):
     rows = list(
         Issue.objects.filter(id__in=[i for i in issue_ids if i], workspace=workspace).select_related(
             "state", "workspace", "type"
-        )
+        ).defer("description_html", "description_binary", "description_stripped")
     )
     states = deadline_states(rows, workspace, now)
     return {

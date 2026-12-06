@@ -78,15 +78,18 @@ export interface SurfaceDesigner {
   locked_fields: Record<string, string>;
   limits: { table_tabs: number; tab_title: number; field_title: number; options: number };
 }
-export const useSurface = (code: string) =>
-  useEngineQuery<SurfaceSchema>("surface", `surfaces/${code}/`, Boolean(code));
+export const useSurface = (code: string, enabled = true) =>
+  useEngineQuery<SurfaceSchema>("surface", `surfaces/${code}/`, Boolean(code && enabled));
 
-export function useSurfaceValues(code: string, ids: string[]) {
+export function useSurfaceValues(code: string, ids: string[], columns?: string[]) {
   const slug = useEngineSlug();
   // eslint-disable-next-line unicorn/no-array-sort -- Sort a private copy for browsers without toSorted.
   const key = [...new Set(ids)].sort().join(",");
+  // Keep the full-record cache separate from the table's smaller projection.
+  // oxlint-disable-next-line unicorn/no-array-sort -- Sort a private copy for ES2022 browsers.
+  const projection = columns ? [...new Set(columns)].sort().join(",") : undefined;
   return useQuery({
-    queryKey: ["entity-engine", slug, "surface-values", code, key],
+    queryKey: ["entity-engine", slug, "surface-values", code, key, ...(projection ? [projection] : [])],
     enabled: Boolean(slug && key && code),
     queryFn: async ({ signal }): Promise<Record<string, FormValues>> => {
       const identifiers = key.split(","),
@@ -97,7 +100,7 @@ export function useSurfaceValues(code: string, ids: string[]) {
           async (batch) =>
             (
               await api.get(`${enginePath(slug)}/surfaces/${code}/values/`, {
-                params: { ids: batch.join(",") },
+                params: { ids: batch.join(","), columns: projection },
                 signal,
               })
             ).data.values as Record<string, FormValues>
@@ -491,6 +494,18 @@ export function visibleSurfaceColumns(available: string[], provided: string[], h
   return provided.includes(actions) ? [...columns, actions] : columns;
 }
 
+export function workValueColumns(code: string, columns: string[], fields: SchemaField[]): string[] | undefined {
+  const custom = columns.filter((column) => !column.startsWith("native:"));
+  if (!["task", "ticket"].includes(code) || !custom.length || custom.some((column) => !column.startsWith("engine:")))
+    return undefined;
+  const required = new Set(custom.map((column) => column.slice("engine:".length)));
+  for (const name of required) {
+    const dependency = fields.find((field) => field.code === name)?.config.depends_on;
+    if (typeof dependency === "string" && fields.some((field) => field.code === dependency)) required.add(dependency);
+  }
+  return Array.from(required);
+}
+
 export function SurfaceTable(props: SurfaceTableProps) {
   const client = useContext(QueryClientContext);
   if (client) return <ConnectedTable {...props} />;
@@ -552,11 +567,15 @@ function ConnectedTable({ code, dynamicColumns = false, toolbar, children, ...pr
     workTable ? [] : columnChoicesByTab.find((item) => item.tabId === activeColumnKey)?.hidden || []
   );
   const columns = visibleSurfaceColumns(availableColumns, providedColumns, hiddenColumns, dynamicColumns);
-  const values = useSurfaceValues(code, columns.some((c) => !c.startsWith("native:")) ? rows.map(surfaceRowId) : []);
   const fields: (SchemaField & { options_surface?: string })[] = config.data?.table_fields || [
     ...(config.data?.schema.fields || []),
     ...(config.data?.engine_fields || []),
   ];
+  const values = useSurfaceValues(
+    code,
+    columns.some((c) => !c.startsWith("native:")) ? rows.map(surfaceRowId) : [],
+    workValueColumns(code, columns, fields)
+  );
   const columnChoices = [
     ...new Set(
       [

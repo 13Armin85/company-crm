@@ -2,7 +2,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { configureNativeFields, SurfaceFieldValue, SurfaceTable, visibleSurfaceColumns } from "./surface";
+import {
+  configureNativeFields,
+  SurfaceFieldValue,
+  SurfaceTable,
+  visibleSurfaceColumns,
+  workValueColumns,
+} from "./surface";
+import type { SchemaField } from "@plane/ui";
 import type { NativeField, SurfaceSchema } from "./surface";
 import { createTableTabId, reorderColumn } from "./page-studio";
 import { useUIStore } from "../store";
@@ -17,6 +24,24 @@ const native: NativeField = {
   locked: false,
   aliases: [],
 };
+
+describe("work table value projections", () => {
+  it("loads configured columns and their selector dependencies without changing other surfaces", () => {
+    const fields = [
+      { code: "assignee", config: { depends_on: "project" } },
+      { code: "project", config: {} },
+      { code: "title", config: {} },
+    ] as SchemaField[];
+    expect(workValueColumns("ticket", ["engine:title", "engine:assignee", "native:عملیات"], fields)).toEqual([
+      "title",
+      "assignee",
+      "project",
+    ]);
+    expect(workValueColumns("roles", ["field:score"], fields)).toBeUndefined();
+    expect(workValueColumns("ticket", ["field:legacy_note"], fields)).toBeUndefined();
+    expect(workValueColumns("ticket", ["native:عنوان کار"], fields)).toBeUndefined();
+  });
+});
 
 describe("persistent table operations", () => {
   it.each(["project", "workspace"])(
