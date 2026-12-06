@@ -40,7 +40,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(() => {
-    const requested = searchParams.get("tab") || "all";
+    const requested = searchParams.get("tab") || "in_progress";
     const aliases: Record<string, string> = {
       done: "closed",
       history: "all",
@@ -49,7 +49,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
       received: "active",
     };
     const value = aliases[requested] || requested;
-    return WORK_LIST_TABS.some((item) => item.id === value) ? value : "all";
+    return WORK_LIST_TABS.some((item) => item.id === value) ? value : "in_progress";
   });
   const [columnFilters, setColumnFilters] = useState<ColumnSelections>({});
   const { data: access, isLoading: accessLoading } = useWorkspaceAccess();

@@ -106,10 +106,10 @@ const task = (id: string, values: Partial<Issue> = {}): Issue => ({
   wasAssignedToMe: true,
   ...values,
 });
-const renderPage = (element: ReactNode) =>
+const renderPage = (element: ReactNode, entry = "/") =>
   renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
-      <RouterProvider router={createMemoryRouter([{ path: "*", element }])} />
+      <RouterProvider router={createMemoryRouter([{ path: "*", element }], { initialEntries: [entry] })} />
     </QueryClientProvider>
   );
 beforeEach(() => {
@@ -127,6 +127,20 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it.each(["all-work", "my-work"])(
+    "opens in-progress work by default on %s and preserves explicit tab links",
+    (page) => {
+      state.admin = true;
+      const element = page === "my-work" ? <MyWorkPage /> : <IssuesPage />;
+      for (const entry of ["/", "/?tab=unknown"]) {
+        const html = renderPage(element, entry);
+        expect(html).toMatch(/class="active"[^>]*><span class="work-tab-label">در حال انجام<\/span>/);
+        expect(html).toContain("received-from-manager");
+        expect(html).not.toContain("historical-completed");
+      }
+      expect(renderPage(element, "/?tab=all")).toContain("historical-completed");
+    }
+  );
   it("shows All Work for the separate unprojected ticket grant", () => {
     state.viewUnprojected = true;
     expect(renderPage(<IssuesPage />)).toContain("همه کارها");
@@ -160,8 +174,8 @@ describe("member task pages", () => {
     const html = renderPage(<MyWorkPage />);
     expect(html).toContain("received-from-manager");
     expect(html).toContain("legacy-self-created");
-    expect(html).toContain("historical-completed");
-    expect(html).toContain("historical-transferred");
+    expect(html).not.toContain("historical-completed");
+    expect(html).not.toContain("historical-transferred");
     expect(html).not.toContain('aria-label="انتقال به عضو دیگر"');
     expect(html).toContain('aria-label="تغییر وضعیت');
     expect(html).toContain('aria-label="عملیات کار"');
