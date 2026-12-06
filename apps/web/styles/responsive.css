@@ -36,6 +36,16 @@
   min-width: 0;
   container: form-builder / inline-size;
 }
+:root .engine-form-builder .engine-layout-scroll {
+  min-width: 0;
+  max-height: clamp(280px, 70dvh, 840px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  scroll-padding-block: 12px;
+}
+:root .engine-form-builder .engine-library-list {
+  overscroll-behavior-y: auto;
+}
 :root
   .engine-form-builder
   :is(.engine-design-canvas, .engine-design-section, .engine-library, .engine-library-field, .engine-binding) {

@@ -532,7 +532,13 @@ export function FormDesigner({
           {!fields.some((field) => field.is_active) && <p>هنوز ورودی‌ای تعریف نشده است. از «ورودی جدید» شروع کنید.</p>}
         </section>
       )}
-      <div hidden={viewMode !== "layout"}>
+      <div
+        className="engine-layout-scroll"
+        role="region"
+        aria-label="چیدمان ورودی‌های فرم"
+        tabIndex={0}
+        hidden={viewMode !== "layout"}
+      >
         <fieldset disabled={!canPublish} className="engine-layout-controls">
           <DndContext sensors={sensors} onDragEnd={drop}>
             <div className="engine-designer-columns">
