@@ -521,11 +521,11 @@ export default function DashboardPage() {
                   widget={widget}
                   onSaveNote={
                     !sharedActive && !roleId && access?.can("Dashboard.Personal.Manage")
-                      ? async (text) => {
+                      ? async (notes) => {
                           const next = tabs.map((tab) =>
                             Object.assign({}, tab, {
                               widgets: tab.widgets.map((item) =>
-                                item.id === widget.id ? { ...item, config: { ...item.config, text } } : item
+                                item.id === widget.id ? { ...item, config: { ...item.config, notes, text: "" } } : item
                               ),
                             })
                           );

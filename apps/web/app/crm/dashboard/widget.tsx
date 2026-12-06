@@ -1,5 +1,4 @@
 import { ScrollableTable } from "@plane/ui";
-import { useEffect, useState } from "react";
 import { ErrorState } from "../error-state";
 import { Link, useNavigate } from "react-router";
 import {
@@ -23,6 +22,8 @@ import { DashboardCalendar } from "./calendar";
 import { TeamWidget } from "./team";
 import { ReferredWidget } from "./referred-widget";
 import type { DashboardWidget } from "./types";
+import { dashboardNotes, NoteWidget } from "./notes";
+import type { DashboardNote } from "./notes";
 import {
   activityDescription,
   chartLabel,
@@ -49,20 +50,22 @@ export function WidgetContent({
   onSaveNote,
 }: {
   widget: DashboardWidget;
-  onSaveNote?: (text: string) => Promise<void>;
+  onSaveNote?: (notes: DashboardNote[]) => Promise<void>;
 }) {
-  return widget.type === "referred-by-me" ? (
+  return widget.type === "note" ? (
+    <NoteWidget notes={dashboardNotes(widget.config)} onSave={onSaveNote} />
+  ) : widget.type === "referred-by-me" ? (
     <ReferredWidget rows={Number(widget.config.rows || 8)} />
   ) : widget.type === "team-cards" ? (
     <TeamWidget />
   ) : widget.type === "calendar" ? (
     <DashboardCalendar widget={widget} />
   ) : (
-    <DataWidget widget={widget} onSaveNote={onSaveNote} />
+    <DataWidget widget={widget} />
   );
 }
 
-function DataWidget({ widget, onSaveNote }: { widget: DashboardWidget; onSaveNote?: (text: string) => Promise<void> }) {
+function DataWidget({ widget }: { widget: DashboardWidget }) {
   const result = useWidgetData(widget);
   const navigate = useNavigate();
   const entity = String(widget.config.entity || "ticket");
@@ -268,7 +271,6 @@ function DataWidget({ widget, onSaveNote }: { widget: DashboardWidget; onSaveNot
         ))}
       </div>
     );
-  if (widget.type === "note") return <NoteWidget text={String(data.value || "")} onSave={onSaveNote} />;
   if (widget.type === "links")
     return (
       <div className="dashboard-links">
@@ -331,44 +333,4 @@ function DataWidget({ widget, onSaveNote }: { widget: DashboardWidget; onSaveNot
       <div className="dashboard-empty-small">کاری ارجاع نشده است.</div>
     );
   return <div className="dashboard-empty-small">داده‌ای برای نمایش وجود ندارد.</div>;
-}
-
-export function NoteWidget({ text, onSave }: { text: string; onSave?: (text: string) => Promise<void> }) {
-  const [draft, setDraft] = useState(text);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  useEffect(() => setDraft(text), [text]);
-  if (!onSave) return <p className="dashboard-note">{text || "یادداشتی ثبت نشده است."}</p>;
-  return (
-    <form
-      className="dashboard-note-editor"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (saving || draft === text) return;
-        setSaving(true);
-        setError("");
-        try {
-          await onSave(draft);
-        } catch {
-          setError("ذخیره یادداشت انجام نشد. دوباره تلاش کنید.");
-        } finally {
-          setSaving(false);
-        }
-      }}
-    >
-      <textarea
-        aria-label="یادداشت شخصی"
-        placeholder="یادداشت خود را اینجا بنویسید…"
-        value={draft}
-        maxLength={10000}
-        onChange={(event) => setDraft(event.target.value)}
-      />
-      <div>
-        <button type="submit" disabled={saving || draft === text}>
-          {saving ? "در حال ذخیره…" : "ذخیره یادداشت"}
-        </button>
-      </div>
-      {error && <p role="alert">{error}</p>}
-    </form>
-  );
 }
