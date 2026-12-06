@@ -105,7 +105,8 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
     page: 1,
     pageSize: 10,
     countsOnly: true,
-    enabled: Boolean(table.data) && !table.isPlaceholderData,
+    // Paging must not re-enable (and refetch) the unchanged global counters.
+    enabled: Boolean(table.data),
   });
   // The filter dialog previews how many tasks its draft would match.
   const preview = useTasksTable({
@@ -118,6 +119,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
     today,
     page: 1,
     pageSize: 10,
+    countsOnly: true,
     enabled: (personal ? Boolean(access) : canViewAll) && filterOpen && !deadlineFilterError(draft),
   });
   const filtered = table.data?.rows ?? [];
@@ -259,7 +261,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
             today={today}
             timeZone={currentUser?.timeZone}
             loading={preview.isFetching || membersLoading}
-            serverCount={preview.data?.count ?? 0}
+            serverCount={preview.data?.tab_counts?.[activeTab] ?? 0}
             onDraftChange={setDraft}
             onClose={() => setFilterOpen(false)}
             onApply={(next) => {

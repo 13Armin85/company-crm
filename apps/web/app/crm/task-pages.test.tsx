@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   viewUnprojected: false,
   manageRoles: false,
   tableCalls: [] as { view: string; tab: string }[],
+  tableRequests: [] as { countsOnly?: boolean; enabled?: boolean }[],
+  placeholder: false,
 }));
 const user: Member = {
   id: "owner",
@@ -52,8 +54,18 @@ vi.mock("./table-hooks", async () => {
   const { isCurrentReceivedIssue, isPersonalHistoryIssue } = await import("./task-access");
   // Mirrors the server's tab rules for these rendering tests.
   return {
-    useTasksTable: ({ view, tab }: { view: "all" | "mine"; tab: string }) => {
+    useTasksTable: ({
+      view,
+      tab,
+      ...request
+    }: {
+      view: "all" | "mine";
+      tab: string;
+      countsOnly?: boolean;
+      enabled?: boolean;
+    }) => {
       state.tableCalls.push({ view, tab });
+      state.tableRequests.push(request);
       const mine = state.issues.filter((issue) => issue.assignee?.id === user.id || issue.senderId === user.id);
       const tabs: Record<string, Issue[]> =
         view === "mine"
@@ -87,6 +99,7 @@ vi.mock("./table-hooks", async () => {
         },
         isLoading: false,
         isFetching: false,
+        isPlaceholderData: state.placeholder,
       };
     },
   };
@@ -116,6 +129,8 @@ const renderPage = (element: ReactNode, entry = "/") =>
   );
 beforeEach(() => {
   state.tableCalls = [];
+  state.tableRequests = [];
+  state.placeholder = false;
   state.admin = false;
   state.viewAll = false;
   state.viewUnprojected = false;
@@ -130,6 +145,17 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it("keeps counters enabled during page changes and only counts the filter preview", () => {
+    state.admin = true;
+    state.placeholder = true;
+    for (const element of [<IssuesPage key="all" />, <MyWorkPage key="mine" />]) {
+      state.tableRequests = [];
+      renderPage(element);
+      expect(state.tableRequests[0].countsOnly).not.toBe(true);
+      expect(state.tableRequests[1]).toMatchObject({ countsOnly: true, enabled: true });
+      expect(state.tableRequests[2]).toMatchObject({ countsOnly: true, enabled: false });
+    }
+  });
   it("offers unreferred work in both scopes and maps old customer-waiting links to the combined tab", () => {
     state.admin = true;
     expect(WORK_LIST_TABS.map((item) => item.id)).toEqual([
