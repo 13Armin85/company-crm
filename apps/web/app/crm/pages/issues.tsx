@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { LayoutDashboard, List, Plus } from "lucide-react";
 import { Navigate, useSearchParams } from "react-router";
 import { WORK_LIST_TABS } from "../work-list-tabs";
+import { TableTabPicker, useHiddenTabs } from "../engine/table-tab-picker";
 import { TableColumnFilterContext } from "../engine/table-column-filter";
 import type { ColumnSelections } from "../engine/table-column-filter";
 import { canBrowseAllWork } from "../access/permission-map";
@@ -63,13 +64,19 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   );
   const { data: currentUser } = useCurrentUser();
   const slug = useUIStore((state) => state.workspaceSlug) ?? "";
+  const tabPreferenceKey = `work-status:${slug}:${currentUser?.id || "pending"}:${scope}`;
+  const [hiddenTabs, setHiddenTabs] = useHiddenTabs(tabPreferenceKey);
+  const visibleTabs = WORK_LIST_TABS.filter((item) => !hiddenTabs.includes(item.id));
+  const shownTabs = visibleTabs.length ? visibleTabs : WORK_LIST_TABS.filter((item) => item.id === "in_progress");
   const updateStatus = useUpdateIssueStatus(slug);
   const reassign = useReassignIssue(slug);
   const canCreate = access?.can("Issue.Create") === true;
   const setCreate = useUIStore((state) => state.setCreateOpen);
   const today = zonedDateTime(new Date(), currentUser?.timeZone)!.date;
   const search = useDebouncedValue(query);
-  const activeTab = tab;
+  const activeTab = shownTabs.some((item) => item.id === tab)
+    ? tab
+    : (shownTabs.find((item) => item.id === "in_progress") || shownTabs[0]).id;
   const paging = useTablePaging("issues", [search, activeTab, filters, columnFilters]);
   const table = useTasksTable({
     view: scope,
@@ -177,7 +184,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
     <div className={personal ? "my-work-page" : "issues-page"}>
       <PageHeader
         eyebrow="مرکز کارها"
-        title={personal ? "کارهای من" : "همه کارها"}
+        title={personal ? "کارهای من" : "کارها"}
         description="کارهای خود و کارهایی که به دیگران فرستاده‌اید را مدیریت کنید"
         actions={
           canCreate ? (
@@ -187,7 +194,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
           ) : undefined
         }
       />
-      <section className="panel work-list-panel" aria-label="فهرست همهٔ کارها">
+      <section className="panel work-list-panel" aria-label={personal ? "فهرست کارهای من" : "فهرست کارها"}>
         <div className="work-list-heading">
           <div>
             <h2>فهرست کارها</h2>
@@ -214,9 +221,24 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
         </div>
         <div className="work-list-controls">
           <TabBar
-            active={tab}
+            active={activeTab}
             onChange={setTab}
-            items={WORK_LIST_TABS.map((item) => ({ id: item.id, label: item.label, count: counts[item.id] }))}
+            items={shownTabs.map((item) => ({ id: item.id, label: item.label, count: counts[item.id] }))}
+          />
+          <TableTabPicker
+            label="نمایش تب‌ها"
+            includeMain={false}
+            tabs={WORK_LIST_TABS.map((item) => ({ id: item.id, title: item.label }))}
+            hidden={hiddenTabs.filter((id) => !shownTabs.some((item) => item.id === id))}
+            onChange={(next) => {
+              setHiddenTabs(next);
+              const nextTabs = WORK_LIST_TABS.filter((item) => !next.includes(item.id));
+              setTab(
+                nextTabs.some((item) => item.id === activeTab)
+                  ? activeTab
+                  : (nextTabs.find((item) => item.id === "in_progress") || nextTabs[0] || WORK_LIST_TABS[1]).id
+              );
+            }}
           />
         </div>
         {view === "board" && searchToolbar}

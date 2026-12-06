@@ -1,5 +1,5 @@
 export const WORK_LIST_TABS = [
-  { id: "all", label: "همه کارها" },
+  { id: "all", label: "همه" },
   { id: "in_progress", label: "در حال انجام" },
   { id: "referred", label: "تمام تیکت‌های ارجاع شده" },
   { id: "active", label: "تیکت‌های در جریان" },

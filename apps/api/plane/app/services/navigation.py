@@ -115,6 +115,8 @@ def navigation_payload(request, workspace):
                 "icon": str(stored.get("icon", registered["icon"]))[:80],
                 "end": registered["end"],
             }
+            if path == "/issues" and re.sub(r"[\s\u200c]+", "", item["label"]) == "همهکارها":
+                item["label"] = "کارها"
             routes.append({**item, "category": code})
             grants = PAGE_PERMISSIONS.get(path, ())
             if (path != "/settings/engine" or is_admin or can("FormDesigner.Access")) and (not grants or any(can(grant) for grant in grants)):

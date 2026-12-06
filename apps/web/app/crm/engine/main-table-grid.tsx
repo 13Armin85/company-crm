@@ -3,13 +3,6 @@ import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import { TableScroll } from "@plane/ui";
 import { ChevronDown, ChevronLeft, GripHorizontal, GripVertical, SlidersHorizontal, X } from "lucide-react";
 import { TableColumnFilter, TableColumnFilterContext, columnFilterField } from "./table-column-filter";
-const MANDATORY_WORK_COLUMNS = new Set([
-  "native:عملیات",
-  "native:تاریخ ایجاد تیکت",
-  "native:مهلت انجام",
-  "native:تاریخ پایان تیکت",
-  "native:ایجادکنندهٔ تیکت",
-]);
 import type { SchemaGridColumn } from "@plane/ui";
 
 type Preferences = { columns: SchemaGridColumn[]; height: number; rowHeight: number };
@@ -137,9 +130,8 @@ export function MainTableGrid<T extends { id: string }>({
       })
     );
   }, [columns, preferences.columns]);
-  const visible = arranged.filter(
-    (column) => !preferences.hidden.includes(column.field) || MANDATORY_WORK_COLUMNS.has(column.field)
-  );
+  const selectedColumns = arranged.filter((column) => !preferences.hidden.includes(column.field));
+  const visible = selectedColumns.length ? selectedColumns : arranged.slice(0, 1);
   const ordered = [
     ...visible.filter((column) => column.pin === "right"),
     ...visible.filter((column) => !column.pin),
@@ -406,8 +398,8 @@ export function MainTableGrid<T extends { id: string }>({
                       <input
                         type="checkbox"
                         aria-label={`نمایش ${column.title}`}
-                        checked={!preferences.hidden.includes(column.field) || MANDATORY_WORK_COLUMNS.has(column.field)}
-                        disabled={MANDATORY_WORK_COLUMNS.has(column.field)}
+                        checked={visible.some((item) => item.field === column.field)}
+                        disabled={visible.length === 1 && visible[0].field === column.field}
                         onChange={(event) =>
                           update({
                             hidden: event.target.checked

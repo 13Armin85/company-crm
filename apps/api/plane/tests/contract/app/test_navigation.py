@@ -56,6 +56,21 @@ def test_database_categories_labels_and_safe_paths(navigation):
     assert next(row for row in pages if row["code"] == "roles")["category"] == "company"
 
 
+@pytest.mark.parametrize("stored_label", ["همه کارها", "همه کار ها", "عنوان اختصاصی"])
+def test_work_page_uses_short_name_for_legacy_navigation_and_keeps_custom_names(navigation, stored_label):
+    workspace, client = navigation
+    document = deepcopy(DEFAULT_NAVIGATION)
+    work = next(category for category in document["categories"] if category["id"] == "work")
+    next(item for item in work["items"] if item["code"] == "issues")["label"] = stored_label
+    row = SurfaceConfiguration.objects.create(workspace=workspace, code="crm-navigation", definition=document)
+    response = client.get(endpoint(workspace))
+    assert response.status_code == 200, response.data
+    item = next(item for item in response.data["routes"] if item["code"] == "issues")
+    assert item["label"] == ("عنوان اختصاصی" if stored_label == "عنوان اختصاصی" else "کارها")
+    row.refresh_from_db()
+    assert row.definition == document
+
+
 def test_preferences_persist_per_user_and_workspace(navigation, create_user):
     workspace, client = navigation
     response = client.patch(

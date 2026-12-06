@@ -10,15 +10,18 @@ export type TabColumnChoice = { tabId: string; hidden: string[] };
 const storageKey = (code: string) => `crm-table-tabs:${code}`;
 
 function useStoredList<T>(key: string) {
-  const [value, setValue] = useState<T[]>(() => {
+  const read = () => {
     try {
-      return JSON.parse(localStorage.getItem(key) || "[]") as T[];
+      const value: unknown = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(value) ? (value as T[]) : [];
     } catch {
       return [];
     }
-  });
+  };
+  const [stored, setValue] = useState(() => ({ key, value: read() }));
+  const value = stored.key === key ? stored.value : read();
   const update = (next: T[]) => {
-    setValue(next);
+    setValue({ key, value: next });
     try {
       localStorage.setItem(key, JSON.stringify(next));
     } catch {
@@ -66,6 +69,7 @@ export function TableTabPicker({
   onHiddenColumnsChange,
   onDeleteTab,
   inline = false,
+  label = "تب‌های من",
 }: {
   tabs: { id: string; title: string }[];
   hidden: string[];
@@ -78,6 +82,7 @@ export function TableTabPicker({
   onDeleteTab?: (id: string) => void;
   /** Opens as a band under the toolbar that pushes content down instead of floating over it. */
   inline?: boolean;
+  label?: string;
 }) {
   const [query, setQuery] = useState("");
   const options = includeMain ? [{ id: MAIN_TABLE_TAB, title: "جدول اصلی" }, ...tabs] : tabs;
@@ -88,7 +93,7 @@ export function TableTabPicker({
     <Popover className={`table-tab-picker${inline ? " is-inline" : ""}`}>
       <PopoverButton className="surface-table-action table-tab-picker-trigger">
         <Eye size={15} aria-hidden="true" />
-        تب‌های من
+        {label}
         <span className="table-tab-picker-count">
           {visibleCount === options.length
             ? "همه"
@@ -96,6 +101,7 @@ export function TableTabPicker({
         </span>
       </PopoverButton>
       <PopoverPanel
+        portal={!inline}
         anchor={inline ? undefined : "bottom end"}
         className={`table-tab-picker-panel${inline ? " is-inline" : ""}`}
         dir="rtl"

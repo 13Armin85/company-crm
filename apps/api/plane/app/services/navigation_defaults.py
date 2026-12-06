@@ -78,7 +78,7 @@ DEFAULT_NAVIGATION = json.loads(r"""
         {
           "code": "issues",
           "path": "/issues",
-          "label": "همه کارها",
+          "label": "کارها",
           "icon": "CheckSquare2",
           "end": false
         },

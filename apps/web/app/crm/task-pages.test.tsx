@@ -127,6 +127,24 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it("restores private tab visibility before requesting the table", () => {
+    state.admin = true;
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) =>
+        key.includes("work-status:") && key.includes(":owner:all") ? JSON.stringify(["in_progress", "closed"]) : null,
+    });
+    try {
+      const html = renderPage(<IssuesPage />);
+      expect(html).toContain("نمایش تب‌ها");
+      const bar = html.split('<div class="tab-bar">')[1].split("</div>")[0];
+      expect(bar).not.toContain("در حال انجام");
+      expect(bar).not.toContain("تیکت‌های بسته‌شده");
+      expect(html).toContain("historical-completed");
+      expect(renderPage(<MyWorkPage />)).toContain("در حال انجام");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it.each(["all-work", "my-work"])(
     "opens in-progress work by default on %s and preserves explicit tab links",
     (page) => {
@@ -143,7 +161,7 @@ describe("member task pages", () => {
   );
   it("shows All Work for the separate unprojected ticket grant", () => {
     state.viewUnprojected = true;
-    expect(renderPage(<IssuesPage />)).toContain("همه کارها");
+    expect(renderPage(<IssuesPage />)).toContain("کارها");
   });
   it("keeps work tabs visible and places customization on the table", () => {
     state.admin = true;
@@ -159,7 +177,7 @@ describe("member task pages", () => {
       expect(html).toContain("تمام تیکت‌های ارجاع شده");
       expect(html).not.toContain('aria-label="تب‌های جدول"');
       expect(html).not.toContain("تب‌های من");
-      expect(html).not.toContain("table-tab-picker-trigger");
+      expect(html).toContain("table-tab-picker-trigger");
       expect(html).toContain("تنظیم جدول");
       for (const item of WORK_LIST_TABS) expect(html).toContain(item.label);
       expect(html).not.toContain('aria-label="فیلترهای آماده تیکت"');
@@ -207,12 +225,12 @@ describe("member task pages", () => {
   });
   it("shows All Tasks to a member explicitly granted Issue.ViewAll", () => {
     state.viewAll = true;
-    expect(renderPage(<IssuesPage />)).toContain("همه کارها");
+    expect(renderPage(<IssuesPage />)).toContain("کارها");
   });
   it("shows All Tasks for custom administrative permissions", () => {
     state.viewAll = true;
     state.manageRoles = true;
-    expect(renderPage(<IssuesPage />)).toContain("همه کارها");
+    expect(renderPage(<IssuesPage />)).toContain("کارها");
   });
   it("keeps task actions in one compact table column", () => {
     state.admin = true;
@@ -248,7 +266,7 @@ describe("member task pages", () => {
   it.each([false, true])("offers task creation in All Tasks for administrator=%s", (admin) => {
     state.admin = admin;
     if (admin) expect(renderPage(<IssuesPage />)).toContain("کار جدید");
-    else expect(renderPage(<IssuesPage />)).not.toContain("همه کارها");
+    else expect(renderPage(<IssuesPage />)).not.toContain("کارها");
   });
   it("omits transfer controls on My Work kanban while status dragging and creation remain disabled", () => {
     const html = renderToStaticMarkup(

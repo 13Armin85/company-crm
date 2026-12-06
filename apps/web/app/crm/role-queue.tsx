@@ -149,7 +149,7 @@ export function RoleQueue({ canViewAll, canViewProject }: { canViewAll: boolean;
               </p>
               {filtered && (
                 <button type="button" onClick={resetFilters}>
-                  نمایش همه کارها
+                  مشاهدهٔ کارها
                 </button>
               )}
             </div>
@@ -166,7 +166,7 @@ export function RoleQueue({ canViewAll, canViewProject }: { canViewAll: boolean;
                 description="عبارت جست‌وجو یا فیلتر نقش و پروژه را تغییر دهید."
                 action={
                   <Button variant="secondary" onClick={resetFilters}>
-                    نمایش همه کارها
+                    مشاهدهٔ کارها
                   </Button>
                 }
               />

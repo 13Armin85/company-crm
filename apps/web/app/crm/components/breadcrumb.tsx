@@ -147,7 +147,7 @@ export function Breadcrumb() {
   }
   const names: Record<string, string> = {
     projects: "پروژه‌ها",
-    issues: "همه کارها",
+    issues: "کارها",
     "my-work": "کارهای من",
     inbox: "صندوق ورودی",
     calendar: "تقویم",

@@ -8,6 +8,31 @@ import { primaryTablePath } from "./entity-records";
 import { columnFilterField } from "./table-column-filter";
 
 describe("one primary table", () => {
+  it("honors visibility choices for date, deadline and creator columns", () => {
+    const optional = [
+      "native:تاریخ ایجاد تیکت",
+      "native:تاریخ پایان تیکت",
+      "native:مهلت انجام",
+      "native:ایجادکنندهٔ تیکت",
+    ];
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (key === "optional-columns" ? JSON.stringify({ hidden: optional }) : null),
+    });
+    try {
+      const html = renderToStaticMarkup(
+        <MainTableGrid
+          storageKey="optional-columns"
+          columns={["native:عنوان کار", ...optional].map((field) => ({ field, title: field, width: 180 }))}
+          rows={[{ id: "record" }]}
+          renderCell={() => "داده"}
+        />
+      );
+      for (const field of optional) expect(html).not.toContain(`data-column="${field}"`);
+      expect(html).toContain('data-column="native:عنوان کار"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("renders readable group labels rather than stored relation identifiers", () => {
     const storedId = "a9803fd2-2f46-40bc-9778-46bb9aa4f642";
     vi.stubGlobal("localStorage", {
