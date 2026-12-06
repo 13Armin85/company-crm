@@ -18,10 +18,40 @@ vi.mock("../api/ticket", () => ({
   useRespondReferral: () => ({ mutate: vi.fn(), isPending: false }),
   useSetTicketTarget: () => ({ mutate: vi.fn(), isPending: false }),
 }));
-import { ReferDialog, TargetDialog } from "./ticket-panel";
+import { ReferDialog, TargetDialog, TargetCard } from "./ticket-panel";
 import { isTicketTimelineEvent, referralDurationErrors, scheduleDays, scheduleEnd } from "./model";
 
 describe("referral form and concise timeline", () => {
+  it("shows the day budget, live clock and start/end dates in the deadline card", () => {
+    const deadline = {
+      state: "running",
+      target_minutes: 4320,
+      total_minutes: 4320,
+      remaining_minutes: 1440,
+      started_at: "2026-12-06T08:30:00Z",
+      target_at: "2026-12-09T08:30:00Z",
+      pending_extension: null,
+    } as TicketCard["deadline"];
+    const html = renderToStaticMarkup(
+      <TargetCard deadline={deadline} readOnly onSetTarget={() => {}} onExtension={() => {}} onDecide={() => {}} />
+    );
+    expect(html).toContain("مهلت کل");
+    expect(html).toContain("تاریخ پایان تیکت");
+    expect(html).toContain('dateTime="2026-12-09T08:30:00Z"');
+    expect(html).toContain('class="ticket-target-overview"');
+    expect(html).toContain('role="progressbar"');
+    const waiting = renderToStaticMarkup(
+      <TargetCard
+        deadline={{ ...deadline, state: "not_started", started_at: null, target_at: null, remaining_minutes: null }}
+        readOnly
+        onSetTarget={() => {}}
+        onExtension={() => {}}
+        onDecide={() => {}}
+      />
+    );
+    expect(waiting).toContain("هنوز شروع نشده");
+    expect(waiting).not.toContain('aria-label="مهلت باقی‌مانده"');
+  });
   it("keeps day counts and end dates aligned across months, years and leap days", () => {
     expect(scheduleDays("2026-12-30", "2027-01-01")).toBe(3);
     expect(scheduleEnd("2026-12-30", "3")).toBe("2027-01-01");

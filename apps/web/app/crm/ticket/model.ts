@@ -282,6 +282,23 @@ export function historyValue(value: unknown, field = ""): string {
   return auditValue(value, field);
 }
 
+export function ticketEndAt(
+  deadline:
+    | {
+        started_at?: string | null;
+        target_at?: string | null;
+        target_minutes?: number | null;
+      }
+    | null
+    | undefined
+): string | null {
+  if (!deadline?.started_at || !Number.isFinite(Date.parse(deadline.started_at))) return null;
+  if (deadline.target_at && Number.isFinite(Date.parse(deadline.target_at))) return deadline.target_at;
+  if (!deadline.target_minutes || deadline.target_minutes < 0) return null;
+  const end = Date.parse(deadline.started_at) + deadline.target_minutes * 60000;
+  return Number.isFinite(end) ? new Date(end).toISOString() : null;
+}
+
 export function persianMoment(value: string | null | undefined): string {
   if (!value) return "—";
   const date = new Date(value);

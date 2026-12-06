@@ -5,12 +5,53 @@
   overflow: hidden;
 }
 .work-list-panel .work-list-controls > .tab-bar {
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: visible;
+  gap: 4px;
+  border-bottom: 0;
 }
 .work-list-panel .work-list-controls > .tab-bar button {
-  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+  padding-inline: 10px;
+  border-radius: 7px;
+  font-size: 12px;
   white-space: nowrap;
+}
+.work-list-panel .work-list-controls > .tab-bar button.active {
+  background: var(--accent-soft);
+}
+.work-list-panel .work-list-controls > .tab-bar button.active::after {
+  display: none;
+}
+.work-list-panel .work-list-controls > .tab-bar button > span {
+  flex: 0 0 auto;
+}
+.work-list-panel .work-list-controls > .tab-bar .work-tab-label {
+  flex: 1 1 0;
+  text-align: start;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: transparent;
+  border-radius: 0;
+  font-size: inherit;
+}
+@container work-list (max-width: 520px) {
+  .work-list-panel .work-list-controls > .tab-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .work-list-panel .work-list-controls > .tab-bar button {
+    padding-inline: 7px;
+    gap: 5px;
+    font-size: 11px;
+  }
 }
 .work-list-panel .work-list-heading {
   padding: 12px 16px;

@@ -2,8 +2,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { TicketCountdown, countdownParts } from "./countdown";
 import { DurationInput } from "./duration-input";
+import { ticketEndAt } from "./model";
 
 describe("ticket day/hour budgets and frozen clock", () => {
+  it("calculates the end from the first start plus whole days across month boundaries", () => {
+    expect(ticketEndAt({ started_at: "2028-02-28T08:30:00Z", target_minutes: 4320 })).toBe("2028-03-02T08:30:00.000Z");
+    expect(ticketEndAt({ started_at: "2026-12-30T08:30:00Z", target_minutes: 4320 })).toBe("2027-01-02T08:30:00.000Z");
+    expect(ticketEndAt({ started_at: null, target_at: "2026-12-09T08:30:00Z", target_minutes: 4320 })).toBeNull();
+    expect(ticketEndAt({ started_at: "invalid", target_minutes: 4320 })).toBeNull();
+    expect(ticketEndAt({ started_at: "2026-12-06T08:30:00Z", target_minutes: null })).toBeNull();
+    expect(
+      ticketEndAt({ started_at: "2026-12-06T08:30:00Z", target_minutes: 4320, target_at: "2026-12-10T08:30:00Z" })
+    ).toBe("2026-12-10T08:30:00Z");
+  });
   it("offers whole days and hours without minute inputs", () => {
     const html = renderToStaticMarkup(<DurationInput days="2" hours="3" onDays={() => {}} onHours={() => {}} />);
     expect(html).toContain("مدت انجام — روز");

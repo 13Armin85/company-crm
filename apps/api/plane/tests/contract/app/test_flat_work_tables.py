@@ -45,7 +45,7 @@ def test_waiting_customer_includes_project_triage_and_options_cover_all_pages(or
 
 def test_each_column_has_scoped_searchable_options_and_filters(org):
     issue = ticket(org, assignee=org["employee"], target_minutes=4320)
-    for field in ("title", "reference", "project", "status", "priority", "deadline", "assignee", "creator", "created"):
+    for field in ("title", "reference", "project", "status", "priority", "deadline", "assignee", "creator", "created", "end"):
         options = response(org, options_for=field)
         assert options.status_code == 200, (field, options.data)
         assert options.data["options"], field
@@ -118,6 +118,25 @@ def test_started_work_without_budget_still_exposes_an_elapsed_clock(org):
     ticket_core.on_saved(issue, ticket_core.TODO, False)
     badge = ticket_core.deadline_badges([issue.id], org["workspace"])[str(issue.id)]
     assert badge["started_at"] and badge["clock_target"] is None
+
+
+def test_end_date_is_first_start_plus_day_budget_and_filters_exclude_unstarted_tickets(org):
+    from zoneinfo import ZoneInfo
+    issue = ticket(org)
+    issue = ticket_core.set_target(org["workspace"], org["admin"], issue.id, {
+        "duration": {"days": 3, "hours": 0}, "reason": "Three calendar days",
+    })
+    waiting = ticket(org, target_minutes=4320)
+    assert response(org, options_for="end").data["options"][0]["id"] == "__empty__"
+    start = timezone.now()
+    issue.status = "in_progress"
+    ticket_core.on_saved(issue, ticket_core.TODO, False, now=start)
+    issue.refresh_from_db()
+    assert issue.target_at == start + timedelta(days=3)
+    end_day = issue.target_at.astimezone(ZoneInfo("Asia/Tehran")).date().isoformat()
+    assert ids(response(org, column_filters=json.dumps({"end": [end_day]}))) == {str(issue.id)}
+    assert ids(response(org, column_filters=json.dumps({"end": ["__empty__"]}))) == {str(waiting.id)}
+    assert end_day in {row["id"] for row in response(org, options_for="end").data["options"]}
 
 
 def test_published_custom_columns_filter_all_visible_records_and_enforce_field_access(engine):

@@ -208,7 +208,7 @@ export function TabBar({
     <div className="tab-bar">
       {shown.map((item) => (
         <button key={item.id} className={item.id === active ? "active" : ""} onClick={() => onChange(item.id)}>
-          {item.label}
+          <span className="work-tab-label">{item.label}</span>
           {item.count !== undefined && <span>{toFa(item.count)}</span>}
         </button>
       ))}

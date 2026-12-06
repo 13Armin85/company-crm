@@ -7,6 +7,7 @@ const MANDATORY_WORK_COLUMNS = new Set([
   "native:عملیات",
   "native:تاریخ ایجاد تیکت",
   "native:مهلت انجام",
+  "native:تاریخ پایان تیکت",
   "native:ایجادکنندهٔ تیکت",
 ]);
 import type { SchemaGridColumn } from "@plane/ui";

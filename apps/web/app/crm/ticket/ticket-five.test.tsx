@@ -186,14 +186,15 @@ describe("target card states (section 6.2)", () => {
     );
   });
 
-  it("running: neutral progress, remaining working time, calendar source with explanation", () => {
+  it("running shows the budget, progress and start/end dates", () => {
     const html = target({});
     expect(html).toContain("ساعت کاری");
     expect(html).toContain("مانده");
     expect(html).toContain('role="progressbar"');
-    expect(html).toContain("برنامهٔ فرد");
-    expect(html).toContain('title="برنامهٔ کاری شخصی مسئول"');
-    expect(html).toContain("پیش‌فرض نوع تیکت");
+    expect(html).toContain("شروع انجام");
+    expect(html).toContain("تاریخ پایان تیکت");
+    expect(html).toContain('class="ticket-target-overview"');
+    expect(html).not.toContain('class="ticket-legacy-clock"');
   });
 
   it("near due and overdue use color + icon + text", () => {
@@ -274,10 +275,15 @@ describe("target card states (section 6.2)", () => {
     expect(html).toContain("رد تمدید");
   });
 
-  it("closed shows spent against target; read-only hides write actions", () => {
-    expect(target({ state: "closed", spent_minutes: 120, total_minutes: 480 })).toContain(
-      "صرف‌شده ۲ ساعت کاری از ۸ ساعت کاری"
-    );
+  it("closed keeps the clock frozen; read-only hides write actions", () => {
+    const html = target({
+      state: "closed",
+      spent_minutes: 120,
+      total_minutes: 480,
+      stopped_at: "2026-11-14T12:00:00+03:30",
+    });
+    expect(html).toContain("زمان ثبت‌شده");
+    expect(html).toContain("متوقف شده پس از پایان کار");
     expect(target({}, true)).not.toContain("درخواست تمدید");
   });
 

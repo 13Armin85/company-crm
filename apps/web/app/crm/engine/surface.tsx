@@ -478,7 +478,12 @@ type SurfaceTableProps = {
 
 export function visibleSurfaceColumns(available: string[], provided: string[], hidden: string[], dynamic: boolean) {
   const actions = "native:عملیات";
-  const required = ["native:ایجادکنندهٔ تیکت", "native:تاریخ ایجاد تیکت", "native:مهلت انجام"];
+  const required = [
+    "native:ایجادکنندهٔ تیکت",
+    "native:تاریخ ایجاد تیکت",
+    "native:مهلت انجام",
+    "native:تاریخ پایان تیکت",
+  ];
   const columns = available.filter(
     (column) => column !== actions && !hidden.includes(column) && (!dynamic || provided.includes(column))
   );

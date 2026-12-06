@@ -3,6 +3,7 @@ import { memo, useContext } from "react";
 import type { ReactNode } from "react";
 import { TicketDeadlineBadge } from "../ticket/deadline-badge";
 import { TicketCountdown } from "../ticket/countdown";
+import { ticketEndAt } from "../ticket/model";
 import { Link } from "react-router";
 import { IdentifierBadge, SearchableSelect } from "@plane/ui";
 import { CalendarDays, Check, Circle, Folder, UserRound } from "lucide-react";
@@ -110,6 +111,7 @@ export const WorkTable = memo(function WorkTable({
           <th scope="col">وضعیت</th>
           <th scope="col">اولویت</th>
           <th scope="col">مهلت انجام</th>
+          <th scope="col">تاریخ پایان تیکت</th>
           <th scope="col">تاریخ ایجاد تیکت</th>
           <th scope="col">مسئول</th>
           <th scope="col">ایجادکنندهٔ تیکت</th>
@@ -117,103 +119,118 @@ export const WorkTable = memo(function WorkTable({
         </tr>
       </thead>
       <tbody>
-        {issues.map((issue) => (
-          <tr
-            key={issue.id}
-            className={`${personal ? "personal-work-row " : ""}work-list-row state-${issue.status.replaceAll(" ", "-").toLowerCase()}`}
-          >
-            <td className={personal ? "personal-work-name" : undefined}>
-              <div className="personal-work-title-wrap">
-                <span className="personal-work-marker" aria-hidden="true">
-                  {issue.status === "Done" ? <Check size={17} /> : <Circle size={17} />}
-                </span>
-                <div>
-                  {readOnly ? (
-                    <strong className="surface-work-title">{issue.name}</strong>
-                  ) : (
-                    <Link
-                      className="surface-work-title"
-                      to={`/edit/${issue.scope === "workspace" ? "task" : "ticket"}/${issue.id}`}
-                    >
-                      {issue.name}
-                    </Link>
-                  )}
-                  <TicketDeadlineBadge badge={issue.deadline ?? undefined} />
-                  <small className="surface-work-sender">
-                    <UserRound size={12} aria-hidden="true" />
-                    <span className="crm-truncate">فرستنده: {issue.sender?.displayName || "نامشخص"}</span>
-                  </small>
+        {issues.map((issue) => {
+          const end = ticketEndAt(issue.deadline);
+          return (
+            <tr
+              key={issue.id}
+              className={`${personal ? "personal-work-row " : ""}work-list-row state-${issue.status.replaceAll(" ", "-").toLowerCase()}`}
+            >
+              <td className={personal ? "personal-work-name" : undefined}>
+                <div className="personal-work-title-wrap">
+                  <span className="personal-work-marker" aria-hidden="true">
+                    {issue.status === "Done" ? <Check size={17} /> : <Circle size={17} />}
+                  </span>
+                  <div>
+                    {readOnly ? (
+                      <strong className="surface-work-title">{issue.name}</strong>
+                    ) : (
+                      <Link
+                        className="surface-work-title"
+                        to={`/edit/${issue.scope === "workspace" ? "task" : "ticket"}/${issue.id}`}
+                      >
+                        {issue.name}
+                      </Link>
+                    )}
+                    <TicketDeadlineBadge badge={issue.deadline ?? undefined} />
+                    <small className="surface-work-sender">
+                      <UserRound size={12} aria-hidden="true" />
+                      <span className="crm-truncate">فرستنده: {issue.sender?.displayName || "نامشخص"}</span>
+                    </small>
+                  </div>
                 </div>
-              </div>
-            </td>
-            <td>
-              <IdentifierBadge value={issueReference(issue)} label="شناسه کار" />
-            </td>
-            <td>
-              <span className="personal-work-project">
-                <Folder size={14} aria-hidden="true" />
-                <span className="crm-truncate">
-                  {issue.scope === "workspace" ? "خارج از پروژه" : issue.projectName || issue.projectIdentifier}
+              </td>
+              <td>
+                <IdentifierBadge value={issueReference(issue)} label="شناسه کار" />
+              </td>
+              <td>
+                <span className="personal-work-project">
+                  <Folder size={14} aria-hidden="true" />
+                  <span className="crm-truncate">
+                    {issue.scope === "workspace" ? "خارج از پروژه" : issue.projectName || issue.projectIdentifier}
+                  </span>
                 </span>
-              </span>
-            </td>
-            <td>
-              <WorkStatus issue={issue} readOnly={readOnly} />
-            </td>
-            <td>
-              {!issue.hiddenFields?.includes("priority") && (
-                <PriorityBadge priority={issue.priority} code={issue.priorityCode} />
-              )}
-            </td>
-            <td>
-              <span className={`personal-work-due${!issue.dueDate ? " no-date" : ""}`}>
-                <CalendarDays size={14} aria-hidden="true" />
-                {issue.deadline?.clock_target || issue.deadline?.started_at ? (
-                  <TicketCountdown
-                    target={issue.deadline.clock_target}
-                    started={issue.deadline.started_at}
-                    stopped={issue.deadline.stopped_at}
-                    active={issue.deadline.state !== "closed"}
-                  />
-                ) : issue.deadline?.target_minutes ? (
-                  `${(issue.deadline.target_minutes / 1440).toLocaleString("fa-IR", { maximumFractionDigits: 2 })} روز · پس از شروع`
-                ) : (
-                  "تعیین نشده"
+              </td>
+              <td>
+                <WorkStatus issue={issue} readOnly={readOnly} />
+              </td>
+              <td>
+                {!issue.hiddenFields?.includes("priority") && (
+                  <PriorityBadge priority={issue.priority} code={issue.priorityCode} />
                 )}
-              </span>
-            </td>
-            <td>
-              <time dateTime={issue.createdAt}>
-                {persianDate(issue.createdAt, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
-              </time>
-            </td>
-            <td>
-              <div className="surface-work-assignee">
-                <Avatar member={issue.assignee} size="sm" />
-                {issue.assignee ? (
-                  <span>{issue.assignee.displayName}</span>
+              </td>
+              <td>
+                <span className={`personal-work-due${!issue.dueDate ? " no-date" : ""}`}>
+                  <CalendarDays size={14} aria-hidden="true" />
+                  {issue.deadline?.clock_target || issue.deadline?.started_at ? (
+                    <TicketCountdown
+                      target={issue.deadline.clock_target}
+                      started={issue.deadline.started_at}
+                      stopped={issue.deadline.stopped_at}
+                      active={issue.deadline.state !== "closed"}
+                    />
+                  ) : issue.deadline?.target_minutes ? (
+                    `${(issue.deadline.target_minutes / 1440).toLocaleString("fa-IR", { maximumFractionDigits: 2 })} روز · پس از شروع`
+                  ) : (
+                    "تعیین نشده"
+                  )}
+                </span>
+              </td>
+              <td>
+                {end ? (
+                  <time
+                    dateTime={end}
+                    data-tooltip={`از ${persianDate(issue.deadline?.started_at || undefined, { year: "numeric", hour: "2-digit", minute: "2-digit" })} تا ${persianDate(end, { year: "numeric", hour: "2-digit", minute: "2-digit" })}`}
+                  >
+                    {persianDate(end, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  </time>
                 ) : (
-                  <span className="ticket-pill ticket-pill-warning">بدون مسئول</span>
+                  <span className="ticket-muted">پس از شروع و تعیین مهلت</span>
                 )}
-              </div>
-            </td>
-            <td>
-              <div className="surface-work-assignee">
-                <Avatar member={issue.sender} size="sm" />
-                <span>{issue.sender?.displayName || "نامشخص"}</span>
-              </div>
-            </td>
-            <td className="surface-work-actions">
-              <IssueActionsMenu
-                issue={issue}
-                readOnly={readOnly}
-                allowTransfer={allowTransfer}
-                project={project}
-                showStatus={false}
-              />
-            </td>
-          </tr>
-        ))}
+              </td>
+              <td>
+                <time dateTime={issue.createdAt}>
+                  {persianDate(issue.createdAt, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                </time>
+              </td>
+              <td>
+                <div className="surface-work-assignee">
+                  <Avatar member={issue.assignee} size="sm" />
+                  {issue.assignee ? (
+                    <span>{issue.assignee.displayName}</span>
+                  ) : (
+                    <span className="ticket-pill ticket-pill-warning">بدون مسئول</span>
+                  )}
+                </div>
+              </td>
+              <td>
+                <div className="surface-work-assignee">
+                  <Avatar member={issue.sender} size="sm" />
+                  <span>{issue.sender?.displayName || "نامشخص"}</span>
+                </div>
+              </td>
+              <td className="surface-work-actions">
+                <IssueActionsMenu
+                  issue={issue}
+                  readOnly={readOnly}
+                  allowTransfer={allowTransfer}
+                  project={project}
+                  showStatus={false}
+                />
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </SurfaceTable>
   );

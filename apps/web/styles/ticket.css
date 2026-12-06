@@ -493,7 +493,107 @@
 .ticket-target {
   position: relative;
   overflow: hidden;
-  border-inline-start: 4px solid var(--text-secondary);
+  container-type: inline-size;
+  border-inline-start: 3px solid var(--text-secondary);
+}
+.ticket-target .ticket-target-heading {
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ticket-target-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.ticket-target-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  padding: 15px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.ticket-target-overview > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+.ticket-target-overview > div > span,
+.ticket-target-progress > div:first-child,
+.ticket-target-dates dt {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.ticket-target-budget strong {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 25px;
+  line-height: 1.3;
+}
+.ticket-target-budget small {
+  font-size: 12px;
+  font-weight: 400;
+}
+.ticket-target-clock {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 12px;
+}
+.ticket-target-clock time {
+  align-self: flex-start;
+  font-size: clamp(14px, 5cqi, 23px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.ticket-target-clock .ticket-target-awaiting {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ticket-target-progress {
+  display: grid;
+  gap: 7px;
+}
+.ticket-target-progress > div:first-child {
+  display: flex;
+  justify-content: space-between;
+}
+.ticket-target-progress .ticket-track-bar {
+  height: 5px;
+  background: var(--surface-sunken);
+}
+.ticket-target-dates {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.ticket-target-dates > div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+}
+.ticket-target-dates dd {
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+}
+.ticket-target-dates time {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ticket-target-start-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.9;
 }
 .ticket-target.ticket-tone-info {
   border-inline-start-color: var(--accent);

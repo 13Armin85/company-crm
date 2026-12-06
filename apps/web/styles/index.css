@@ -1367,6 +1367,12 @@ h4 {
   background: var(--surface-sunken);
   font-size: var(--fs-2xs);
 }
+.tab-bar button > .work-tab-label {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+}
 .issue-list-card {
   overflow: visible;
   isolation: isolate;

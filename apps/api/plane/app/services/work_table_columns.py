@@ -12,7 +12,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from plane.db.models import EntityType, IssueAssignee, LookupValue, User
 from plane.utils.work_statuses import WORK_STATUSES
 
-FIELDS = {"title", "reference", "project", "status", "priority", "deadline", "assignee", "creator", "created"}
+FIELDS = {"title", "reference", "project", "status", "priority", "deadline", "assignee", "creator", "created", "end"}
 EMPTY = "__empty__"
 LABELS = {code: title for code, title, _ in WORK_STATUSES}
 TERMINAL_CODES = {"done", "test_passed", "duplicate", "impossible", "closed"}
@@ -73,6 +73,7 @@ def ensure_column_access(user, workspace, requested):
         "status": {"status", "state_id", "work_status"}, "priority": {"priority"},
         "deadline": {"target_minutes", "target_date"}, "assignee": {"assignee_id", "assignee_ids"},
         "creator": {"created_by_id"}, "created": {"created_at"},
+        "end": {"target_minutes", "target_date"},
     }
     guarded_sources = set().union(*(sources.get(field, set()) for field in requested))
     _, definitions = schema_fields(entity)
@@ -142,12 +143,18 @@ def apply_filters(rows, filters, exclude=None, request=None, workspace=None):
             except ValueError:
                 raise ValidationError({"column_filters": "مدت انتخاب‌شده معتبر نیست."})
             rows = rows.filter(Q(target_minutes__in=minutes) | (Q(target_minutes__isnull=True) if EMPTY in values else Q(pk__in=[])))
-        elif field == "created":
+        elif field in {"created", "end"}:
             try:
-                dates = [date.fromisoformat(value) for value in values]
+                dates = [date.fromisoformat(value) for value in named]
             except ValueError:
                 raise ValidationError({"column_filters": "تاریخ انتخاب‌شده معتبر نیست."})
-            rows = rows.annotate(_created_day=TruncDate("created_at", tzinfo=ZoneInfo("Asia/Tehran"))).filter(_created_day__in=dates)
+            if field == "end":
+                query = Q(target_started_at__isnull=False, target_at__isnull=False, _end_day__in=dates)
+                if EMPTY in values:
+                    query |= Q(target_started_at__isnull=True) | Q(target_at__isnull=True)
+                rows = rows.annotate(_end_day=TruncDate("target_at", tzinfo=ZoneInfo("Asia/Tehran"))).filter(query)
+            else:
+                rows = rows.annotate(_created_day=TruncDate("created_at", tzinfo=ZoneInfo("Asia/Tehran"))).filter(_created_day__in=dates)
     return rows.distinct()
 
 
@@ -175,6 +182,11 @@ def column_options(rows, field, request, workspace=None):
     elif field == "created":
         identifier = Cast(TruncDate("created_at", tzinfo=ZoneInfo("Asia/Tehran")), output_field=CharField())
         label = identifier
+    elif field == "end":
+        started = Q(target_started_at__isnull=False, target_at__isnull=False)
+        day = Cast(TruncDate("target_at", tzinfo=ZoneInfo("Asia/Tehran")), output_field=CharField())
+        identifier = Case(When(started, then=day), default=Value(EMPTY), output_field=CharField())
+        label = Case(When(started, then=day), default=Value("بدون تاریخ پایان"), output_field=CharField())
     if engine_field(field):
         options = engine_column(rows, field, request, workspace).values("_option_id", "_option_label").order_by().distinct()
     elif field == "assignee":

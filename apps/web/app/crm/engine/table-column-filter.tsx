@@ -14,6 +14,7 @@ export const workColumnFields: Record<string, string> = {
   "native:وضعیت": "status",
   "native:اولویت": "priority",
   "native:مهلت انجام": "deadline",
+  "native:تاریخ پایان تیکت": "end",
   "native:مسئول": "assignee",
   "native:ایجادکنندهٔ تیکت": "creator",
   "native:تاریخ ایجاد تیکت": "created",
@@ -90,7 +91,7 @@ function RemoteOptions({
   const options = (data.data?.pages.flatMap((page) => page.options) || []).map((option) => ({
     id: option.id,
     label:
-      field === "created"
+      (field === "created" || field === "end") && option.id !== "__empty__"
         ? persianDate(option.label, { year: "numeric" })
         : field === "deadline" && option.id !== "__empty__"
           ? `${(Number(option.id) / 1440).toLocaleString("fa-IR", { maximumFractionDigits: 2 })} روز`

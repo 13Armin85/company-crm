@@ -64,7 +64,7 @@ import {
   faDigits,
   historyValue,
   minutesFrom,
-  originLabel,
+  ticketEndAt,
   persianMoment,
   progressPercent,
 } from "./model";
@@ -212,39 +212,6 @@ function ActionButton({
 
 // ---------------------------------------------------------------- target card
 
-/** Start → now → approximate end on one line; the fill is the share of the working-time budget used. */
-function DeadlineTrack({ deadline, percent }: { deadline: TicketDeadline; percent: number | null }) {
-  const overdue = deadline.state === "overdue";
-  return (
-    <div className="ticket-track">
-      <div
-        className="ticket-track-bar"
-        role="progressbar"
-        aria-label="مصرف زمان هدف"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent ?? 0}
-        aria-valuetext={deadlineSummary(deadline)}
-      >
-        <span className="ticket-track-fill" style={{ inlineSize: `${percent ?? 0}%` }} />
-        {percent !== null && !overdue && (
-          <span className="ticket-track-now" style={{ insetInlineStart: `${percent}%` }} aria-hidden />
-        )}
-      </div>
-      <div className="ticket-track-ends">
-        <span>
-          <small>شروع محاسبه</small>
-          {deadline.started_text || "هنوز شروع نشده"}
-        </span>
-        <span>
-          <small>پایان تقریبی</small>
-          {deadline.target_text || "—"}
-        </span>
-      </div>
-    </div>
-  );
-}
-
 export function TargetCard({
   deadline,
   readOnly,
@@ -262,92 +229,101 @@ export function TargetCard({
   const Icon = ICONS[presentation.icon];
   const percent = progressPercent(deadline);
   const pending = deadline.pending_extension;
-  const tracking = deadline.state !== "none" && deadline.state !== "not_started";
+  const end = ticketEndAt(deadline);
+  const days = deadline.target_minutes ? deadline.target_minutes / 1440 : deadline.duration_days;
+  const running = Boolean(deadline.started_at);
   return (
     <section
       className={`ticket-card ticket-target ticket-tone-${presentation.tone}`}
       aria-labelledby="ticket-target-title"
     >
-      <header>
-        <h3 id="ticket-target-title">مهلت انجام</h3>
+      <header className="ticket-target-heading">
+        <h3 id="ticket-target-title">
+          <CalendarClock size={17} aria-hidden />
+          مهلت انجام
+        </h3>
         <span className={`ticket-pill ticket-pill-${presentation.tone}`}>
-          <Icon size={14} aria-hidden />
-          {deadline.target_minutes
-            ? `${faDigits(Math.floor(deadline.target_minutes / 1440))} روز و ${faDigits(Math.floor(deadline.target_minutes / 60) % 24)} ساعت`
-            : deadline.duration_days
-              ? `${faDigits(deadline.duration_days)} روز`
-              : deadline.due_date
-                ? "مهلت ثبت شده"
-                : "تعیین نشده"}
+          <Icon size={13} aria-hidden />
+          {presentation.label}
         </span>
       </header>
-      <dl className="ticket-target-meta">
-        <div>
-          <dt>{deadline.target_at ? "زمان باقی‌مانده" : "زمان سپری‌شده"}</dt>
-          <dd>
+      <div className="ticket-target-overview">
+        <div className="ticket-target-budget">
+          <span>مهلت کل</span>
+          <strong>
+            {days ? days.toLocaleString("fa-IR", { maximumFractionDigits: 2 }) : "—"}
+            <small>روز</small>
+          </strong>
+        </div>
+        <div className="ticket-target-clock">
+          <span>
+            {deadline.state === "closed"
+              ? "زمان ثبت‌شده"
+              : deadline.state === "overdue"
+                ? "تأخیر از مهلت"
+                : deadline.target_at
+                  ? "زمان باقی‌مانده"
+                  : "زمان سپری‌شده"}
+          </span>
+          {running ? (
             <TicketCountdown
               target={deadline.target_at}
               started={deadline.started_at}
               stopped={deadline.stopped_at}
-              active={!!deadline.started_at && deadline.state !== "closed"}
+              active={deadline.state !== "closed"}
             />
+          ) : (
+            <strong className="ticket-target-awaiting">هنوز شروع نشده</strong>
+          )}
+        </div>
+      </div>
+      {percent !== null && (
+        <div className="ticket-target-progress">
+          <div>
+            <span>مصرف مهلت</span>
+            <span>{faDigits(Math.round(percent))}٪</span>
+          </div>
+          <div
+            className="ticket-track-bar"
+            role="progressbar"
+            aria-label="مصرف مهلت"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            aria-valuetext={deadlineSummary(deadline)}
+          >
+            <span className="ticket-track-fill" style={{ inlineSize: `${percent}%` }} />
+          </div>
+        </div>
+      )}
+      <dl className="ticket-target-dates">
+        <div>
+          <dt>شروع انجام</dt>
+          <dd>
+            {deadline.started_at ? (
+              <time dateTime={deadline.started_at}>
+                {persianDate(deadline.started_at, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
+              </time>
+            ) : (
+              "پس از انتخاب «در حال انجام»"
+            )}
           </dd>
         </div>
         <div>
-          <dt>مهلت انجام</dt>
+          <dt>تاریخ پایان تیکت</dt>
           <dd>
-            {deadline.target_minutes
-              ? `${(deadline.target_minutes / 1440).toLocaleString("fa-IR", { maximumFractionDigits: 2 })} روز از شروع کار`
-              : deadline.due_date
-                ? persianDate(deadline.due_date)
-                : "تعیین نشده"}
+            {end ? (
+              <time dateTime={end}>{persianDate(end, { year: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
+            ) : (
+              "پس از شروع و تعیین مهلت"
+            )}
           </dd>
         </div>
       </dl>
-      {!deadline.due_date && (deadline.target_minutes || deadline.target_at) && (
-        <details className="ticket-legacy-clock">
-          <summary>جزئیات زمان کاری</summary>
-          <span className={`ticket-pill ticket-pill-${presentation.tone}`}>{presentation.label}</span>
-          {deadline.state === "none" ? (
-            <p className="ticket-target-empty">مدت هدف تعیین نشده</p>
-          ) : (
-            <>
-              <p className="ticket-target-figure" aria-live="polite">
-                {deadlineSummary(deadline)}
-              </p>
-              {tracking ? (
-                <DeadlineTrack deadline={deadline} percent={percent} />
-              ) : (
-                <p className="ticket-muted">زمان از نخستین «در حال انجام» شمرده می‌شود.</p>
-              )}
-              <dl className="ticket-target-meta">
-                <div>
-                  <dt>مدت هدف</dt>
-                  <dd>
-                    {formatWorkingMinutes(deadline.total_minutes ?? deadline.target_minutes)}
-                    {originLabel(deadline) && <small>{originLabel(deadline)}</small>}
-                  </dd>
-                </div>
-                {deadline.calendar.label && (
-                  <div>
-                    <dt>منبع تقویم</dt>
-                    <dd>
-                      <span
-                        className="ticket-calendar"
-                        title={deadline.calendar.help}
-                        tabIndex={0}
-                        aria-label={`${deadline.calendar.label}: ${deadline.calendar.help}`}
-                      >
-                        <CalendarClock size={13} aria-hidden />
-                        {deadline.calendar.label}
-                      </span>
-                    </dd>
-                  </div>
-                )}
-              </dl>
-            </>
-          )}
-        </details>
+      {!running && (
+        <p className="ticket-target-start-hint">
+          با شروع «در حال انجام»، تاریخ پایان بر اساس تعداد روز مهلت محاسبه می‌شود.
+        </p>
       )}
       {deadline.state === "overdue" && deadline.last_delay_report && (
         <blockquote className="ticket-quote">
