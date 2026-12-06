@@ -1,7 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { CloseOutline, SearchOutline } from "@makeplane/propel/icons";
-import { GitBranch, LayoutTemplate, ListChecks, Plus, SearchX, Table2 } from "lucide-react";
+import {
+  ArrowUpLeft,
+  ChevronLeft,
+  ChevronDown,
+  Eye,
+  GitBranch,
+  LayoutTemplate,
+  ListChecks,
+  PanelsTopLeft,
+  Plus,
+  SearchX,
+  Settings2,
+  Table2,
+} from "lucide-react";
 import { NewPageDialog } from "./sidebar-pages";
 import { normalizePersianSearch } from "@plane/ui";
 import { Button, Skeleton } from "../components";
@@ -40,6 +53,7 @@ export function DesignWorkspace() {
     setTab((params.get("tab") as DesignTab) || (params.get("mode") === "columns" ? "table" : "layout"));
   }, [params]);
   const [search, setSearch] = useState("");
+  const [pagesExpanded, setPagesExpanded] = useState(!params.get("page"));
   const [managerSearch, setManagerSearch] = useState("");
   const sidebarCodes = navigation.data?.preferences.design_sidebar ?? null;
   const [managingPages, setManagingPages] = useState(false);
@@ -76,6 +90,7 @@ export function DesignWorkspace() {
   const choose = (next: string) => {
     if (next === code) {
       setManagingPages(false);
+      setPagesExpanded(false);
       return;
     }
     if (
@@ -93,6 +108,7 @@ export function DesignWorkspace() {
     setParams(nextParams);
     setTab("layout");
     setManagingPages(false);
+    setPagesExpanded(false);
   };
   const selectTab = (next: DesignTab) => {
     if (tab === "table" && next !== "table") {
@@ -146,113 +162,154 @@ export function DesignWorkspace() {
   );
   const formTab = (["fields", "layout", "preview", "versions"] as DesignTab[]).includes(tab);
   return (
-    <div className="engine-workspace" dir="rtl">
+    <div className="engine-workspace design-studio" dir="rtl">
       <aside className="engine-workspace-sidebar" aria-label="فرم‌ها و جدول‌ها">
         <header>
-          <strong>فرم‌ها و جدول‌ها</strong>
-          <small>{selectedPages.length.toLocaleString("fa-IR")} بخش قابل تنظیم</small>
-        </header>
-        <div className="engine-entity-search">
-          <label htmlFor="engine-entity-search-input">جستجوی بخش</label>
-          <div className="engine-entity-search-control">
-            <SearchOutline aria-hidden="true" />
-            <input
-              id="engine-entity-search-input"
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="مثلاً کارها، مشتری، کاربر…"
-            />
-            {search && (
-              <button type="button" aria-label="پاک کردن جستجو" onClick={() => setSearch("")}>
-                <CloseOutline aria-hidden="true" />
-              </button>
-            )}
+          <span className="design-studio-sidebar-icon" aria-hidden="true">
+            <PanelsTopLeft size={19} />
+          </span>
+          <div>
+            <strong>صفحات سامانه</strong>
+            <small>{selectedPages.length.toLocaleString("fa-IR")} بخش قابل تنظیم</small>
           </div>
-        </div>
-        <label className="engine-entity-search">
-          دسته‌بندی طراحی
-          <select
-            aria-label="دسته‌بندی طراحی"
-            value={selectedCategory}
-            onChange={(event) => {
-              if (useUIStore.getState().dirtyForms.length && !window.confirm("تغییرات ذخیره‌نشده کنار گذاشته شود؟"))
-                return;
-              const next = new URLSearchParams(params);
-              if (event.target.value) next.set("category", event.target.value);
-              else next.delete("category");
-              next.delete("page");
-              next.delete("tab");
-              next.delete("mode");
-              setParams(next);
-            }}
+          {access?.can("EntityType.Create") && access?.can("FormDesigner.Publish") && (
+            <button
+              type="button"
+              className="design-studio-add-page"
+              aria-label="ساخت صفحهٔ جدید"
+              onClick={() => setCreatingPage(true)}
+            >
+              <Plus size={17} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            className="design-studio-page-toggle"
+            aria-label="انتخاب صفحه"
+            aria-expanded={pagesExpanded}
+            aria-controls="design-studio-page-list"
+            onClick={() => setPagesExpanded(!pagesExpanded)}
           >
-            <option value="">{navigation.data?.all_design_title}</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        <nav aria-label="انتخاب بخش">
-          {categories
-            .filter((category) => !selectedCategory || category.id === selectedCategory)
-            .map((category) => {
-              const children = list.filter((item) => item.category === category.id);
-              if (!children.length) return null;
-              return (
-                <section className="engine-design-category" key={category.id} aria-label={category.title}>
-                  <h3>{category.title}</h3>
-                  {children.map((item) => (
-                    <button
-                      type="button"
-                      key={item.code}
-                      className={code === item.code ? "active" : ""}
-                      aria-current={code === item.code ? "page" : undefined}
-                      onClick={() => choose(item.code)}
-                    >
-                      <strong>{item.title}</strong>
-                      <small>{item.kind}</small>
-                    </button>
-                  ))}
-                </section>
-              );
-            })}
-        </nav>
-        {saveSidebar.error && <p role="alert">{errorMessage(saveSidebar.error, "ذخیرهٔ انتخاب صفحه‌ها انجام نشد.")}</p>}
-        {!list.length && (
-          <div className="engine-search-empty" role="status">
-            <span className="engine-search-empty-icon" aria-hidden="true">
-              <SearchX size={22} />
-            </span>
-            <strong>{search.trim() ? `بخشی با «${search.trim()}» پیدا نشد` : "هنوز بخشی وجود ندارد"}</strong>
-            <p>املای نام را بررسی کنید یا با کد انگلیسی بخش جستجو کنید.</p>
-            <div className="engine-search-empty-actions">
+            <ChevronDown size={18} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="design-studio-sidebar-content" id="design-studio-page-list" data-expanded={pagesExpanded}>
+          <div className="engine-entity-search">
+            <label htmlFor="engine-entity-search-input">جستجوی بخش</label>
+            <div className="engine-entity-search-control">
+              <SearchOutline aria-hidden="true" />
+              <input
+                id="engine-entity-search-input"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="مثلاً کارها، مشتری، کاربر…"
+              />
               {search && (
-                <Button variant="secondary" onClick={() => setSearch("")}>
-                  پاک کردن جستجو
-                </Button>
-              )}
-              {access?.can("EntityType.Create") && access?.can("FormDesigner.Publish") && (
-                <Button onClick={() => setCreatingPage(true)}>
-                  <Plus size={15} aria-hidden="true" />
-                  {search.trim() ? `ساخت صفحهٔ «${search.trim()}»` : "ساخت صفحهٔ جدید"}
-                </Button>
+                <button type="button" aria-label="پاک کردن جستجو" onClick={() => setSearch("")}>
+                  <CloseOutline aria-hidden="true" />
+                </button>
               )}
             </div>
           </div>
-        )}
-        <Button variant="secondary" onClick={() => setManagingPages(true)}>
-          <ListChecks size={16} aria-hidden="true" />
-          مدیریت صفحات سایدبار
-        </Button>
-        {creatingPage && <NewPageDialog initialTitle={search.trim()} onClose={() => setCreatingPage(false)} />}
-        {access?.can("View.Official.Manage") && (
-          <Button variant="ghost" onClick={() => setGeneral(true)}>
-            تنظیمات عمومی جدول‌ها
+          <label className="engine-entity-search">
+            دسته‌بندی طراحی
+            <select
+              aria-label="دسته‌بندی طراحی"
+              value={selectedCategory}
+              onChange={(event) => {
+                if (useUIStore.getState().dirtyForms.length && !window.confirm("تغییرات ذخیره‌نشده کنار گذاشته شود؟"))
+                  return;
+                const next = new URLSearchParams(params);
+                if (event.target.value) next.set("category", event.target.value);
+                else next.delete("category");
+                next.delete("page");
+                next.delete("tab");
+                next.delete("mode");
+                setParams(next);
+              }}
+            >
+              <option value="">{navigation.data?.all_design_title}</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <nav aria-label="انتخاب بخش">
+            {categories
+              .filter((category) => !selectedCategory || category.id === selectedCategory)
+              .map((category) => {
+                const children = list.filter((item) => item.category === category.id);
+                if (!children.length) return null;
+                return (
+                  <section className="engine-design-category" key={category.id} aria-label={category.title}>
+                    <h3>
+                      {category.title}
+                      <span>{children.length.toLocaleString("fa-IR")}</span>
+                    </h3>
+                    {children.map((item) => (
+                      <button
+                        type="button"
+                        key={item.code}
+                        className={code === item.code ? "active" : ""}
+                        aria-current={code === item.code ? "page" : undefined}
+                        onClick={() => choose(item.code)}
+                      >
+                        <span className="design-studio-page-icon" aria-hidden="true">
+                          <LayoutTemplate size={16} />
+                        </span>
+                        <span className="design-studio-page-copy">
+                          <strong>{item.title}</strong>
+                          <small>{item.kind}</small>
+                        </span>
+                        {code === item.code && <ChevronLeft size={15} aria-hidden="true" />}
+                      </button>
+                    ))}
+                  </section>
+                );
+              })}
+          </nav>
+          {saveSidebar.error && <p role="alert">{errorMessage(saveSidebar.error, "ذخیرهٔ انتخاب صفحه‌ها انجام نشد.")}</p>}
+          {!list.length && (
+            <div className="engine-search-empty" role="status">
+              <span className="engine-search-empty-icon" aria-hidden="true">
+                <SearchX size={22} />
+              </span>
+              <strong>{search.trim() ? `بخشی با «${search.trim()}» پیدا نشد` : "هنوز بخشی وجود ندارد"}</strong>
+              <p>املای نام را بررسی کنید یا با کد انگلیسی بخش جستجو کنید.</p>
+              <div className="engine-search-empty-actions">
+                {search && (
+                  <Button variant="secondary" onClick={() => setSearch("")}>
+                    پاک کردن جستجو
+                  </Button>
+                )}
+                {access?.can("EntityType.Create") && access?.can("FormDesigner.Publish") && (
+                  <Button onClick={() => setCreatingPage(true)}>
+                    <Plus size={15} aria-hidden="true" />
+                    {search.trim() ? `ساخت صفحهٔ «${search.trim()}»` : "ساخت صفحهٔ جدید"}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setManagingPages(true);
+              setPagesExpanded(false);
+            }}
+          >
+            <ListChecks size={16} aria-hidden="true" />
+            مدیریت صفحات سایدبار
           </Button>
-        )}
+          {access?.can("View.Official.Manage") && (
+            <Button variant="ghost" onClick={() => setGeneral(true)}>
+              تنظیمات عمومی جدول‌ها
+            </Button>
+          )}
+        </div>
       </aside>
       <main className="engine-workspace-main">
         {managingPages ? (
@@ -309,16 +366,21 @@ export function DesignWorkspace() {
         ) : entity ? (
           <>
             <header className="engine-workspace-heading">
-              <div>
-                <small>فرم و جدول</small>
-                <h2>{entity.title}</h2>
-                <p>فرم ثبت و ویرایش و جدول این بخش را از مسیرهای جدا تنظیم کنید.</p>
+              <div className="design-studio-identity">
+                <span className="design-studio-heading-icon" aria-hidden="true">
+                  <PanelsTopLeft size={23} />
+                </span>
+                <div>
+                  <small>طراحی و تنظیم صفحه</small>
+                  <h2>{entity.title}</h2>
+                </div>
               </div>
               <Link
                 className="button button-secondary"
                 to={allPages.find((item) => item.code === entity.code)?.to || `/entities/${entity.code}`}
               >
                 مشاهده صفحه
+                <ArrowUpLeft size={16} aria-hidden="true" />
               </Link>
             </header>
             <nav className="engine-workspace-primary" aria-label="انتخاب فرم یا جدول">
@@ -330,7 +392,6 @@ export function DesignWorkspace() {
               >
                 <LayoutTemplate size={20} aria-hidden="true" />
                 <strong>فرم</strong>
-                <small>ورودی‌ها، ترتیب و پیش‌نمایش ثبت و ویرایش</small>
               </button>
               <button
                 type="button"
@@ -340,7 +401,6 @@ export function DesignWorkspace() {
               >
                 <Table2 size={20} aria-hidden="true" />
                 <strong>جدول</strong>
-                <small>ستون‌ها و نمایی که کاربران می‌بینند</small>
               </button>
               {entity && !["user", "unit", "project"].includes(entity.adapter) && access?.can("Workflow.View") && (
                 <button
@@ -351,53 +411,61 @@ export function DesignWorkspace() {
                 >
                   <GitBranch size={20} aria-hidden="true" />
                   <strong>گردش‌کار</strong>
-                  <small>مرحله‌ها، تأییدها و مهلت‌ها</small>
                 </button>
               )}
             </nav>
-            {formTab && (
-              <nav className="engine-workspace-subnav" aria-label="کارهای فرم">
-                <button
-                  type="button"
-                  aria-current={tab === "layout" ? "page" : undefined}
-                  onClick={() => selectTab("layout")}
-                >
-                  طراحی فرم
-                </button>
-                <button
-                  type="button"
-                  aria-current={tab === "preview" ? "page" : undefined}
-                  onClick={() => selectTab("preview")}
-                >
-                  پیش‌نمایش فرم
-                </button>
-              </nav>
-            )}
-            <details
-              className="engine-workspace-advanced"
-              open={!["layout", "preview", "table"].includes(tab) ? true : undefined}
-            >
-              <summary>تنظیمات پیشرفته</summary>
-              <nav aria-label="تنظیمات پیشرفته طراحی">
-                {tabs
-                  .filter((item) => ["fields", "versions", "rules", "relations"].includes(item.id))
-                  .map((item) => (
-                    <button
-                      type="button"
-                      key={item.id}
-                      aria-current={tab === item.id ? "page" : undefined}
-                      onClick={() => selectTab(item.id)}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-              </nav>
-            </details>
+            <div className="design-studio-tools">
+              {formTab && (
+                <nav className="engine-workspace-subnav" aria-label="کارهای فرم">
+                  <button
+                    type="button"
+                    aria-current={tab === "layout" ? "page" : undefined}
+                    onClick={() => selectTab("layout")}
+                  >
+                    <LayoutTemplate size={15} aria-hidden="true" />
+                    طراحی فرم
+                  </button>
+                  <button
+                    type="button"
+                    aria-current={tab === "preview" ? "page" : undefined}
+                    onClick={() => selectTab("preview")}
+                  >
+                    <Eye size={15} aria-hidden="true" />
+                    پیش‌نمایش فرم
+                  </button>
+                </nav>
+              )}
+              <details
+                className="engine-workspace-advanced"
+                open={!["layout", "preview", "table"].includes(tab) ? true : undefined}
+              >
+                <summary>
+                  <Settings2 size={15} aria-hidden="true" />
+                  تنظیمات پیشرفته
+                </summary>
+                <nav aria-label="تنظیمات پیشرفته طراحی">
+                  {tabs
+                    .filter((item) => ["fields", "versions", "rules", "relations"].includes(item.id))
+                    .map((item) => (
+                      <button
+                        type="button"
+                        key={item.id}
+                        aria-current={tab === item.id ? "page" : undefined}
+                        onClick={() => selectTab(item.id)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                </nav>
+              </details>
+            </div>
             <section className="engine-workspace-panel" aria-label={currentTab.label}>
-              <div className="engine-workspace-panel-heading">
-                <h3>{currentTab.label}</h3>
-                <p>{currentTab.hint}</p>
-              </div>
+              {!formTab && (
+                <div className="engine-workspace-panel-heading">
+                  <h3>{currentTab.label}</h3>
+                  <p>{currentTab.hint}</p>
+                </div>
+              )}
               <div hidden={!formTab}>
                 {fields.data && (
                   <FormDesigner
@@ -455,13 +523,18 @@ export function DesignWorkspace() {
         ) : surface ? (
           <>
             <header className="engine-workspace-heading">
-              <div>
-                <small>فرم و جدول صفحه</small>
-                <h2>{surface.title}</h2>
-                <p>تنظیمات ذخیره‌شده روی صفحهٔ اصلی برای کاربران اعمال می‌شود.</p>
+              <div className="design-studio-identity">
+                <span className="design-studio-heading-icon" aria-hidden="true">
+                  <PanelsTopLeft size={23} />
+                </span>
+                <div>
+                  <small>طراحی و تنظیم صفحه</small>
+                  <h2>{surface.title}</h2>
+                </div>
               </div>
               <Link className="button button-secondary" to={surface.path}>
                 مشاهده صفحه
+                <ArrowUpLeft size={16} aria-hidden="true" />
               </Link>
             </header>
             <section
@@ -477,11 +550,15 @@ export function DesignWorkspace() {
           </>
         ) : (
           <section className="engine-workspace-start">
+            <span className="design-studio-start-icon" aria-hidden="true">
+              <PanelsTopLeft size={34} />
+            </span>
             <h2>فرم و جدول کدام بخش را تنظیم می‌کنید؟</h2>
             <p>نام بخش را جستجو کنید و از فهرست انتخاب کنید. سپس «فرم» یا «جدول» را باز کنید.</p>
           </section>
         )}
       </main>
+      {creatingPage && <NewPageDialog initialTitle={search.trim()} onClose={() => setCreatingPage(false)} />}
       {general && (
         <div
           className="engine-field-drawer-backdrop"

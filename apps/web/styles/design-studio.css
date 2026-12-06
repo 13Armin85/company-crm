@@ -1,0 +1,621 @@
+/* Form and table studio. Keep these treatments local to the design workspace. */
+:root .design-studio {
+  --studio-tint: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.design-studio .engine-workspace-main {
+  gap: 14px;
+}
+:root .design-studio .engine-workspace-sidebar {
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 108px;
+  max-height: calc(100dvh - 124px);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: none;
+  background: var(--surface);
+}
+:root .design-studio .engine-workspace-sidebar > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 14px;
+  background: transparent;
+}
+.design-studio .engine-workspace-sidebar > header > div {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 3px;
+  min-width: 0;
+}
+.design-studio-sidebar-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.design-studio-page-toggle {
+  display: none;
+}
+:root .design-studio .engine-workspace-sidebar > header strong {
+  font-size: 13px;
+}
+.design-studio .engine-workspace-sidebar > header small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.design-studio-sidebar-icon,
+.design-studio-page-icon,
+.design-studio-heading-icon,
+.design-studio-start-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--accent);
+  background: var(--studio-tint);
+  border-radius: 10px;
+}
+.design-studio-sidebar-icon {
+  width: 34px;
+  height: 34px;
+}
+.design-studio-add-page {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  height: 28px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.design-studio-add-page:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+:root .design-studio .design-studio-sidebar-content > .engine-entity-search {
+  margin: 12px 12px 0;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 11px;
+}
+.design-studio .engine-entity-search-control {
+  min-height: 38px;
+  border-radius: 9px;
+  box-shadow: none;
+}
+.design-studio .engine-entity-search-control input {
+  height: 36px;
+  font-size: 12px;
+}
+:root .design-studio .design-studio-sidebar-content > nav {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 80px;
+  overflow: auto;
+  margin: 14px 6px;
+  padding: 0 6px;
+  scrollbar-width: thin;
+}
+.design-studio .engine-design-category + .engine-design-category {
+  margin-top: 16px;
+}
+.design-studio .engine-design-category h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 4px 8px;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+.design-studio .engine-design-category h3 > span {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  font-size: 10px;
+}
+:root .design-studio .engine-workspace-sidebar nav button {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 15px;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px;
+  margin-block: 4px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  transform: none;
+  box-shadow: none;
+}
+.design-studio-page-icon {
+  width: 28px;
+  height: 30px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  border-radius: 7px;
+}
+.design-studio-page-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+:root .design-studio .engine-workspace-sidebar nav button strong {
+  font-size: 12px;
+  line-height: 1.7;
+}
+:root .design-studio .engine-workspace-sidebar nav button small {
+  font-size: 10px;
+  line-height: 1.6;
+}
+:root .design-studio .engine-workspace-sidebar nav button:hover {
+  background: var(--surface-soft);
+}
+:root .design-studio .engine-workspace-sidebar nav button.active {
+  background: var(--studio-tint);
+  border-color: color-mix(in srgb, var(--accent) 20%, var(--border));
+  color: var(--accent);
+}
+.design-studio button.active .design-studio-page-icon {
+  color: var(--accent);
+  background: var(--surface);
+}
+:root .design-studio .design-studio-sidebar-content > .button {
+  flex-shrink: 0;
+  margin: 0 12px 10px;
+  min-height: 36px;
+  font-size: 11px;
+  white-space: normal;
+}
+:root .design-studio .engine-workspace-heading {
+  padding: 2px 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  gap: 12px;
+}
+.design-studio-identity {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+.design-studio-heading-icon {
+  width: 48px;
+  height: 48px;
+  border: 1px solid color-mix(in srgb, var(--accent) 12%, var(--border));
+  border-radius: 14px;
+}
+:root .design-studio .engine-workspace-heading small {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+:root .design-studio .engine-workspace-heading h2 {
+  margin: 1px 0 0;
+  font-size: 21px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.design-studio .engine-workspace-heading > .button {
+  min-height: 36px;
+  font-size: 11px;
+}
+:root .design-studio .engine-workspace-primary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface-soft);
+}
+:root .design-studio .engine-workspace-primary button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 110px;
+  gap: 8px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  white-space: normal;
+  box-shadow: none;
+}
+.design-studio .engine-workspace-primary button strong {
+  font-size: 12px;
+}
+:root .design-studio .engine-workspace-primary button.active {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--accent);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 3%);
+}
+.design-studio-tools {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.design-studio .engine-workspace-subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+:root .design-studio .engine-workspace-subnav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 11px;
+  background: transparent;
+  color: var(--text-muted);
+}
+:root .design-studio .engine-workspace-subnav button[aria-current="page"] {
+  background: var(--studio-tint);
+  border-color: color-mix(in srgb, var(--accent) 15%, var(--border));
+  color: var(--accent);
+}
+:root .design-studio .engine-workspace-advanced {
+  margin: 0;
+  margin-inline-start: auto;
+  padding: 0;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+}
+.design-studio .engine-workspace-advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.design-studio .engine-workspace-advanced[open] > summary {
+  color: var(--accent);
+  background: var(--studio-tint);
+}
+.design-studio .engine-workspace-advanced nav {
+  flex-wrap: wrap;
+  padding: 8px 0 0;
+}
+:root .design-studio .engine-workspace-panel {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 2%);
+}
+.design-studio .engine-workspace-panel-heading {
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+}
+.design-studio .engine-workspace-panel-heading h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.design-studio .engine-workspace-panel-heading p {
+  margin: 5px 0 0;
+  font-size: 11px;
+}
+:root .design-studio .engine-form-builder .engine-designer-toolbar {
+  padding: 0 0 16px;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  gap: 14px;
+}
+.design-studio .engine-form-builder .engine-eyebrow {
+  font-size: 10px;
+  gap: 5px;
+}
+:root .design-studio .engine-form-builder .engine-designer-title-row strong {
+  font-size: 17px;
+}
+.design-studio .engine-form-builder .engine-designer-heading > small {
+  max-width: 48ch;
+  font-size: 11px;
+  line-height: 1.8;
+}
+.design-studio .engine-form-builder .engine-actions .button {
+  min-height: 36px;
+  padding: 7px 10px;
+  font-size: 11px;
+}
+.design-studio .engine-form-builder .engine-studio-overview {
+  gap: 8px 16px;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.design-studio .engine-studio-overview b {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+:root .design-studio .engine-form-builder .engine-design-canvas {
+  padding: 18px;
+  min-height: 0;
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.design-studio .engine-form-builder .engine-canvas-heading h3 {
+  font-size: 14px;
+}
+.design-studio .engine-form-builder .engine-canvas-heading p {
+  font-size: 10px;
+}
+.design-studio .designer-canvas-toolbar {
+  padding: 10px 0;
+  gap: 8px;
+  font-size: 11px;
+}
+.design-studio .engine-form-builder .engine-studio-column-picker {
+  gap: 4px;
+}
+.design-studio .engine-form-builder .engine-studio-column-picker button {
+  min-height: 32px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 10px;
+  box-shadow: none;
+}
+.design-studio .engine-form-builder .engine-design-section {
+  box-shadow: 0 2px 6px rgb(0 0 0 / 2%);
+}
+:root .engine-form-studio.engine-form-builder .engine-designer-columns.designer-canvas-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+.designer-library-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+:root .engine-form-studio.engine-form-builder.designer-library-layer .designer-library-panel {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  top: auto;
+  width: min(620px, 100%);
+  max-height: calc(100dvh - 24px);
+  min-width: 0;
+  padding: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 12px 64px rgb(0 0 0 / 18%);
+}
+.designer-library-layer .engine-side-panel-heading {
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+}
+.designer-library-layer .engine-side-panel-heading > div {
+  min-width: 0;
+}
+.designer-library-layer .engine-side-panel-heading h3 {
+  font-size: 15px;
+}
+.designer-library-layer .engine-side-panel-heading p {
+  font-size: 11px;
+  line-height: 1.8;
+}
+.designer-library-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  height: 32px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.designer-library-content {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px;
+}
+:root .designer-library-layer .engine-library-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  max-height: none;
+  overflow: visible;
+  margin-top: 0;
+  padding: 0;
+}
+.designer-library-layer .engine-library-field > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.designer-library-layer .engine-library-field > b {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+.designer-library-empty {
+  padding: 20px 10px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.designer-library-footer {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.design-studio .engine-design-section-card {
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: none;
+}
+.design-studio .engine-design-section-card > h4 {
+  font-size: 13px;
+}
+.design-studio .engine-design-section-card > p {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.8;
+}
+.design-studio .page-studio-editor {
+  padding: 0;
+}
+.design-studio .studio-table-tabs-editor,
+.design-studio .studio-columns > section {
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: none;
+}
+.design-studio .studio-columns > section {
+  padding: 14px;
+}
+.design-studio .studio-column-choice,
+.design-studio .studio-column-order {
+  border-radius: 8px;
+}
+.design-studio .studio-save-bar {
+  border-radius: 12px;
+  box-shadow: none;
+  background: var(--surface-soft);
+}
+.design-studio .engine-workspace-start {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  min-height: 360px;
+  padding: 28px 20px;
+  border: 1px dashed var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  text-align: center;
+}
+.design-studio-start-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 22px;
+}
+.design-studio .engine-workspace-start h2 {
+  margin: 6px 0 0;
+  font-size: 18px;
+}
+.design-studio .engine-workspace-start p {
+  max-width: 48ch;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.9;
+}
+.design-studio :is(button, summary, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (max-width: 1100px) {
+  :root .design-studio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root .design-studio .engine-workspace-sidebar {
+    position: static;
+    max-height: none;
+  }
+  :root .design-studio .design-studio-sidebar-content > nav {
+    max-height: 200px;
+  }
+  .design-studio-sidebar-content[data-expanded="false"] {
+    display: none;
+  }
+  .design-studio .engine-workspace-sidebar > header {
+    border-bottom: 0;
+  }
+  .design-studio-page-toggle {
+    display: grid;
+    place-items: center;
+    flex: 0 0 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: var(--surface-soft);
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .design-studio-page-toggle[aria-expanded="true"] > svg {
+    transform: rotate(180deg);
+  }
+  .design-studio .engine-design-category {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+    gap: 0 6px;
+  }
+  .design-studio .engine-design-category h3 {
+    grid-column: 1 / -1;
+  }
+}
+@container engine-workspace-main (max-width: 520px) {
+  :root .design-studio .engine-workspace-heading {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  :root .design-studio .engine-workspace-panel {
+    padding: 12px;
+  }
+  :root .design-studio .engine-workspace-primary button {
+    flex-basis: 80px;
+    min-height: 40px;
+    padding: 7px;
+    gap: 5px;
+  }
+  .design-studio .engine-workspace-primary button strong {
+    font-size: 11px;
+  }
+  .design-studio .engine-workspace-primary button > svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+  :root .design-studio .engine-workspace-advanced {
+    margin-inline-start: 0;
+  }
+  :root .design-studio .engine-form-builder .engine-design-canvas {
+    padding: 10px;
+  }
+  .design-studio .engine-design-section-card {
+    padding: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .design-studio * {
+    scroll-behavior: auto;
+    transition: none;
+  }
+}

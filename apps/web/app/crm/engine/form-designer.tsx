@@ -175,6 +175,7 @@ export function FormDesigner({
     [query, setQuery] = useState(""),
     [preview, setPreview] = useState<FormValues>({});
   const [creatingField, setCreatingField] = useState(false),
+    [libraryOpen, setLibraryOpen] = useState(false),
     [editingField, setEditingField] = useState<FieldDefinition | null>(null),
     [note, setNote] = useState(""),
     [newTab, setNewTab] = useState(""),
@@ -189,6 +190,13 @@ export function FormDesigner({
   const canPublish = Boolean(access?.can("FormDesigner.Publish"));
   const inheritedCodes = new Set(inherited?.sections.flatMap((s) => s.bindings.map((b) => b.field)) || []);
   const attached = new Set(draft.sections.flatMap((s) => s.bindings.map((b) => b.field)));
+  const availableFields = fields.filter(
+    (field) =>
+      field.is_active &&
+      !attached.has(field.code) &&
+      !inheritedCodes.has(field.code) &&
+      normalizePersianSearch(field.title + field.code).includes(normalizePersianSearch(query))
+  );
   const dirty = revision !== null && JSON.stringify(draft) !== JSON.stringify(savedDraft);
   useEffect(() => {
     if (form.data && revision === null) {
@@ -469,7 +477,12 @@ export function FormDesigner({
               <p>برای هر ورودی می‌توانید نمایش در فرم را مستقل از نمایش داده‌هایش در جدول تنظیم کنید.</p>
             </div>
             {canPublish && access?.can("Field.Create") && (
-              <Button onClick={() => setCreatingField(true)}>
+              <Button
+                onClick={() => {
+                  setLibraryOpen(false);
+                  setCreatingField(true);
+                }}
+              >
                 <Plus size={16} aria-hidden="true" />
                 ورودی جدید
               </Button>
@@ -532,6 +545,87 @@ export function FormDesigner({
           {!fields.some((field) => field.is_active) && <p>هنوز ورودی‌ای تعریف نشده است. از «ورودی جدید» شروع کنید.</p>}
         </section>
       )}
+      {libraryOpen && (
+        <Dialog
+          open
+          onClose={() => setLibraryOpen(false)}
+          className="engine-form-studio engine-form-builder designer-library-layer"
+        >
+          <div className="designer-modal-backdrop" aria-hidden="true" />
+          <div className="designer-modal-position">
+            <DialogPanel className="engine-library designer-library-panel">
+              <div className="engine-side-panel-heading">
+                <span className="engine-step-badge">۱</span>
+                <div>
+                  <DialogTitle as="h3">افزودن ورودی به فرم</DialogTitle>
+                  <p>روی هر ورودی بزنید تا به فرم اضافه شود.</p>
+                </div>
+                <button
+                  type="button"
+                  className="designer-library-close"
+                  aria-label="بستن فهرست ورودی‌ها"
+                  onClick={() => setLibraryOpen(false)}
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="designer-library-content">
+                <label className="engine-search-field">
+                  <span>جستجوی ورودی</span>
+                  <input
+                    aria-label="جستجوی ورودی‌های آماده"
+                    placeholder="نام یا کد ورودی…"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </label>
+                {canPublish && access?.can("Field.Create") && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setLibraryOpen(false);
+                      setCreatingField(true);
+                    }}
+                  >
+                    <Plus size={15} aria-hidden="true" />
+                    ساخت ورودی جدید
+                  </Button>
+                )}
+                <div className="engine-library-list">
+                  {availableFields.map((field) => (
+                    <button
+                      className="engine-library-field"
+                      disabled={!canPublish}
+                      key={field.id}
+                      type="button"
+                      onClick={() => addField(field.code)}
+                    >
+                      <span>{field.title}</span>
+                      <small>افزودن به فرم</small>
+                      <b>＋</b>
+                    </button>
+                  ))}
+                </div>
+                {!availableFields.length && (
+                  <p className="designer-library-empty" role="status">
+                    ورودی قابل افزودنی با این جستجو وجود ندارد.
+                  </p>
+                )}
+                {inheritedCodes.size > 0 && (
+                  <p className="engine-notice">
+                    ورودی‌های مشترک از فرم {parent?.title} به ارث می‌رسند و در فرم اصلی ویرایش می‌شوند.
+                  </p>
+                )}
+              </div>
+              <footer className="designer-library-footer">
+                <Button variant="secondary" onClick={() => setLibraryOpen(false)}>
+                  بازگشت به چیدمان
+                </Button>
+              </footer>
+            </DialogPanel>
+          </div>
+        </Dialog>
+      )}
       <div
         className="engine-layout-scroll"
         role="region"
@@ -541,53 +635,7 @@ export function FormDesigner({
       >
         <fieldset disabled={!canPublish} className="engine-layout-controls">
           <DndContext sensors={sensors} onDragEnd={drop}>
-            <div className="engine-designer-columns">
-              <aside className="engine-library">
-                <div className="engine-side-panel-heading">
-                  <span className="engine-step-badge">۱</span>
-                  <div>
-                    <h3>ورودی‌های آماده</h3>
-                    <p>روی هر ورودی بزنید تا به فرم اضافه شود.</p>
-                  </div>
-                </div>
-                <label className="engine-search-field">
-                  <span>جستجوی ورودی</span>
-                  <input placeholder="نام یا کد ورودی…" value={query} onChange={(e) => setQuery(e.target.value)} />
-                </label>
-                {canPublish && access?.can("Field.Create") && (
-                  <Button variant="secondary" onClick={() => setCreatingField(true)}>
-                    <Plus size={15} aria-hidden="true" />
-                    ساخت ورودی جدید
-                  </Button>
-                )}
-                <div className="engine-library-list">
-                  {fields
-                    .filter(
-                      (f) =>
-                        f.is_active &&
-                        !attached.has(f.code) &&
-                        !inheritedCodes.has(f.code) &&
-                        normalizePersianSearch(f.title + f.code).includes(normalizePersianSearch(query))
-                    )
-                    .map((field) => (
-                      <button
-                        className="engine-library-field"
-                        key={field.id}
-                        type="button"
-                        onClick={() => addField(field.code)}
-                      >
-                        <span>{field.title}</span>
-                        <small>افزودن به فرم</small>
-                        <b>＋</b>
-                      </button>
-                    ))}
-                </div>
-                {inheritedCodes.size > 0 && (
-                  <p className="engine-notice">
-                    ورودی‌های مشترک از فرم {parent?.title} به ارث می‌رسند و در فرم اصلی ویرایش می‌شوند.
-                  </p>
-                )}
-              </aside>
+            <div className="engine-designer-columns designer-canvas-only">
               <main className="engine-design-canvas">
                 <div className="engine-canvas-heading">
                   <div className="engine-side-panel-heading">
@@ -597,10 +645,16 @@ export function FormDesigner({
                       <p>ورودی‌ها را با دکمه‌های بالا و پایین جابه‌جا کنید. کشیدن هم ممکن است.</p>
                     </div>
                   </div>
-                  <Button variant="secondary" onClick={addSection}>
-                    <Plus size={15} aria-hidden="true" />
-                    افزودن بخش
-                  </Button>
+                  <div className="engine-actions">
+                    <Button onClick={() => setLibraryOpen(true)}>
+                      <Plus size={15} aria-hidden="true" />
+                      افزودن ورودی
+                    </Button>
+                    <Button variant="secondary" onClick={addSection}>
+                      <Plus size={15} aria-hidden="true" />
+                      افزودن بخش
+                    </Button>
+                  </div>
                 </div>
                 <div className="designer-canvas-toolbar">
                   <span>چیدمان ورودی‌ها</span>

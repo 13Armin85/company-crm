@@ -62,11 +62,7 @@ export default function EngineSettingsPage() {
   const { data: access, isLoading } = useWorkspaceAccess();
   return (
     <div className="engine-settings">
-      <PageHeader
-        eyebrow="تنظیمات برنامه"
-        title="طراحی فرم‌ها و جدول‌ها"
-        description="بخش را انتخاب کنید و فرم یا جدول آن را تنظیم کنید."
-      />
+      <PageHeader title="طراحی فرم‌ها و جدول‌ها" />
       {isLoading ? (
         <Skeleton rows={6} />
       ) : !access?.is_admin && !access?.can("FormDesigner.Access") ? (
