@@ -49,9 +49,10 @@ describe("one primary table", () => {
         renderCell={() => <button aria-label="عملیات کار">⋮</button>}
       />
     );
-    expect(html).toContain("تنظیمات و شخصی‌سازی جدول");
-    expect(html).toContain("مرتب‌سازی این صفحه");
-    expect(html).toContain("گروه‌بندی این صفحه");
+    expect(html).toContain("تنظیم جدول");
+    expect(html).toContain("تغییر ارتفاع جدول");
+    expect(html).toContain("فیلتر ستون عنوان");
+    expect(html).not.toContain("بدون سنجاق");
     expect(html).toContain("ذخیرهٔ چیدمان");
     expect(html).toContain("نمایش عنوان");
     expect(html).toContain('class=" main-native-table"');

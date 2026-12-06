@@ -94,6 +94,8 @@ export function useTasksTable({
   preset,
   includeCounts = true,
   countsOnly = false,
+  unifiedTabs = false,
+  columnFilters,
   ...paging
 }: Paging & {
   view: "all" | "mine";
@@ -104,6 +106,8 @@ export function useTasksTable({
   preset?: string;
   includeCounts?: boolean;
   countsOnly?: boolean;
+  unifiedTabs?: boolean;
+  columnFilters?: Record<string, string[]>;
 }) {
   return usePagedTable<
     { kind: "issue" | "task"; item: Raw; deadline?: Issue["deadline"]; category?: Issue["category"] },
@@ -123,6 +127,8 @@ export function useTasksTable({
       tab,
       include_counts: includeCounts,
       counts_only: countsOnly,
+      tabs: unifiedTabs ? "unified" : undefined,
+      column_filters: columnFilters ? JSON.stringify(columnFilters) : undefined,
       q,
       today,
       statuses: filters?.statuses,

@@ -472,27 +472,28 @@ const surfaceRowId = (row: ReactElement) =>
 type SurfaceTableProps = {
   code: string;
   dynamicColumns?: boolean;
+  toolbar?: ReactNode;
   children: ReactNode;
 } & React.TableHTMLAttributes<HTMLTableElement>;
 
 export function visibleSurfaceColumns(available: string[], provided: string[], hidden: string[], dynamic: boolean) {
   const actions = "native:عملیات";
-  const creator = "native:ایجادکنندهٔ تیکت";
+  const required = ["native:ایجادکنندهٔ تیکت", "native:تاریخ ایجاد تیکت", "native:مهلت انجام"];
   const columns = available.filter(
     (column) => column !== actions && !hidden.includes(column) && (!dynamic || provided.includes(column))
   );
-  if (provided.includes(creator) && !hidden.includes(creator) && !columns.includes(creator)) columns.push(creator);
+  for (const column of required) if (provided.includes(column) && !columns.includes(column)) columns.push(column);
   return provided.includes(actions) ? [...columns, actions] : columns;
 }
 
 export function SurfaceTable(props: SurfaceTableProps) {
   const client = useContext(QueryClientContext);
   if (client) return <ConnectedTable {...props} />;
-  const { code: _code, dynamicColumns: _dynamicColumns, ...tableProps } = props;
+  const { code: _code, dynamicColumns: _dynamicColumns, toolbar: _toolbar, ...tableProps } = props;
   return <ScrollableTable {...tableProps} />;
 }
 
-function ConnectedTable({ code, dynamicColumns = false, children, ...props }: SurfaceTableProps) {
+function ConnectedTable({ code, dynamicColumns = false, toolbar, children, ...props }: SurfaceTableProps) {
   const workTable = code === "ticket" || code === "task";
   const slug = useEngineSlug();
   const { data: currentUser } = useCurrentUser();
@@ -518,10 +519,15 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
     code,
     tabs.map((tab) => tab.id)
   );
-  const visibleTabs = tabs.filter((tab) => workTable || tabView.isVisible(tab.id));
+  const visibleTabs = workTable ? [] : tabs.filter((tab) => tabView.isVisible(tab.id));
   const mainVisible = workTable || tabView.isVisible(MAIN_TABLE_TAB);
-  const currentTab =
-    activeTab && (workTable || tabView.isVisible(activeTab)) ? activeTab : mainVisible ? "" : visibleTabs[0]?.id || "";
+  const currentTab = workTable
+    ? ""
+    : activeTab && tabView.isVisible(activeTab)
+      ? activeTab
+      : mainVisible
+        ? ""
+        : visibleTabs[0]?.id || "";
   const selectedTab = tabs.find((tab) => tab.id === currentTab);
   const providedColumns = headings.map((h) => canonicalSurfaceColumn(code, `native:${textOf(h) || "عملیات"}`));
   const configuredTitle = config.data?.schema.fields.find((field) => field.code === "title")?.title;
@@ -582,65 +588,67 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
           errorMessage(config.error || values.error, "دریافت تنظیمات یا اطلاعات ستون‌ها انجام نشد.")
         }
       />
-      <div className="surface-table-toolbar">
-        <div className="surface-table-tabs" role="tablist" aria-label="تب‌های جدول">
-          {mainVisible && (
-            <button type="button" role="tab" aria-selected={!selectedTab} onClick={() => setActiveTab("")}>
-              جدول اصلی
-            </button>
-          )}
-          {visibleTabs.map((tab) => (
-            <button
-              type="button"
-              key={tab.id}
-              role="tab"
-              aria-selected={selectedTab?.id === tab.id}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              {tab.title}
-            </button>
-          ))}
+      {!workTable && (
+        <div className="surface-table-toolbar">
+          <div className="surface-table-tabs" role="tablist" aria-label="تب‌های جدول">
+            {mainVisible && (
+              <button type="button" role="tab" aria-selected={!selectedTab} onClick={() => setActiveTab("")}>
+                جدول اصلی
+              </button>
+            )}
+            {visibleTabs.map((tab) => (
+              <button
+                type="button"
+                key={tab.id}
+                role="tab"
+                aria-selected={selectedTab?.id === tab.id}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {tab.title}
+              </button>
+            ))}
+          </div>
+          <div className="surface-table-actions">
+            {!workTable && (
+              <TableTabPicker
+                inline
+                tabs={tabs}
+                hidden={tabView.hidden}
+                onChange={tabView.setHidden}
+                activeTabTitle={selectedTab?.title || "جدول اصلی"}
+                activeColumns={availableColumns
+                  .filter((id) => id !== "native:عملیات")
+                  .map((id) => ({
+                    id,
+                    title: columnChoices.find((choice) => choice.id === id)?.title || id,
+                  }))}
+                hiddenColumns={hiddenColumns}
+                onHiddenColumnsChange={(hidden) =>
+                  setColumnChoicesByTab([
+                    ...columnChoicesByTab.filter((item) => item.tabId !== activeColumnKey),
+                    { tabId: activeColumnKey, hidden },
+                  ])
+                }
+                onDeleteTab={(id) => {
+                  setOwnTabs(ownTabs.filter((tab) => tab.id !== id));
+                  setColumnChoicesByTab(columnChoicesByTab.filter((item) => item.tabId !== id));
+                  tabView.setHidden(tabView.hidden.filter((item) => item !== id));
+                }}
+              />
+            )}
+            {access?.can("FormDesigner.Publish") && (
+              <Link
+                className="surface-table-action is-icon"
+                to={`/settings/engine?page=${code}&mode=columns`}
+                title="تنظیم ستون‌ها و تب‌های این جدول برای همه"
+                aria-label="تنظیم ستون‌ها و تب‌های این جدول برای همه"
+              >
+                <Settings2 size={15} aria-hidden="true" />
+              </Link>
+            )}
+          </div>
         </div>
-        <div className="surface-table-actions">
-          {!workTable && (
-            <TableTabPicker
-              inline
-              tabs={tabs}
-              hidden={tabView.hidden}
-              onChange={tabView.setHidden}
-              activeTabTitle={selectedTab?.title || "جدول اصلی"}
-              activeColumns={availableColumns
-                .filter((id) => id !== "native:عملیات")
-                .map((id) => ({
-                  id,
-                  title: columnChoices.find((choice) => choice.id === id)?.title || id,
-                }))}
-              hiddenColumns={hiddenColumns}
-              onHiddenColumnsChange={(hidden) =>
-                setColumnChoicesByTab([
-                  ...columnChoicesByTab.filter((item) => item.tabId !== activeColumnKey),
-                  { tabId: activeColumnKey, hidden },
-                ])
-              }
-              onDeleteTab={(id) => {
-                setOwnTabs(ownTabs.filter((tab) => tab.id !== id));
-                setColumnChoicesByTab(columnChoicesByTab.filter((item) => item.tabId !== id));
-                tabView.setHidden(tabView.hidden.filter((item) => item !== id));
-              }}
-            />
-          )}
-          {access?.can("FormDesigner.Publish") && (
-            <Link
-              className="surface-table-action is-icon"
-              to={`/settings/engine?page=${code}&mode=columns`}
-              title="تنظیم ستون‌ها و تب‌های این جدول برای همه"
-              aria-label="تنظیم ستون‌ها و تب‌های این جدول برای همه"
-            >
-              <Settings2 size={15} aria-hidden="true" />
-            </Link>
-          )}
-        </div>
-      </div>
+      )}
       {!columns.length && (
         <p className="surface-table-empty-columns">
           ستونی برای نمایش انتخاب نشده است؛ از «تب‌های من» ستون‌ها را دوباره فعال کنید.
@@ -648,6 +656,7 @@ function ConnectedTable({ code, dynamicColumns = false, children, ...props }: Su
       )}
       <div style={props.style} aria-label={props["aria-label"]}>
         <MainTableGrid
+          toolbar={toolbar}
           key={`${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
           storageKey={`crm-main-grid:${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
           tableClassName={props.className}

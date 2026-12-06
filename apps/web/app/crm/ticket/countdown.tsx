@@ -24,6 +24,19 @@ const snapshot = () => tick;
 const serverSnapshot = () => 0;
 const idleSubscribe = () => () => {};
 
+const fa = (value: number) => value.toLocaleString("fa-IR", { useGrouping: false });
+export function countdownParts(seconds: number) {
+  const absolute = Math.abs(seconds);
+  const days = Math.floor(absolute / 86400);
+  const hours = Math.floor(absolute / 3600) % 24;
+  const minutes = Math.floor(absolute / 60) % 60;
+  const rest = absolute % 60;
+  return {
+    text: `${seconds < 0 ? "−" : ""}${days}:${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`,
+    description: `${fa(days)} روز و ${fa(hours)} ساعت و ${fa(minutes)} دقیقه و ${fa(rest)} ثانیه${seconds < 0 ? " تأخیر" : ""}`,
+  };
+}
+
 export function TicketCountdown({
   target,
   started,
@@ -43,15 +56,15 @@ export function TicketCountdown({
   if ((!target && !started) || (!active && !stopped)) return null;
   const end = stopped ? Date.parse(stopped) : now;
   const seconds = Math.floor((target ? Date.parse(target) - end : end - Date.parse(started!)) / 1000);
-  const absolute = Math.abs(seconds);
-  const hours = Math.floor(absolute / 3600);
-  const text = `${seconds < 0 ? "−" : ""}${String(hours).padStart(2, "0")}:${String(Math.floor(absolute / 60) % 60).padStart(2, "0")}:${String(absolute % 60).padStart(2, "0")}`;
+  const { text, description } = countdownParts(Number.isFinite(seconds) ? seconds : 0);
   return (
     <time
       dir="ltr"
       className={seconds < 0 ? "ticket-error-text" : ""}
       aria-label={target ? "مهلت باقی‌مانده" : "زمان سپری‌شده"}
-      title={stopped ? "متوقف شده پس از پایان کار" : target ? "مهلت باقی‌مانده" : "زمان سپری‌شده"}
+      tabIndex={0}
+      data-tooltip={`${description}${stopped ? " · متوقف شده پس از پایان کار" : ""}`}
+      title={description}
     >
       {text}
     </time>

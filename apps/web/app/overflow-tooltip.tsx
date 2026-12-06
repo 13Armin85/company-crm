@@ -49,9 +49,9 @@ export function OverflowTooltip() {
       while (element && element !== document.body) {
         if (element instanceof HTMLElement && !element.closest("[data-overflow-ignore]")) {
           const style = getComputedStyle(element);
-          if (isOverflowingText(element, style)) {
+          if (element.dataset.tooltip || isOverflowingText(element, style)) {
             if (active.current === element) return;
-            const text = element.dataset.overflowText || element.textContent?.trim();
+            const text = element.dataset.tooltip || element.dataset.overflowText || element.textContent?.trim();
             if (!text) return;
             hide();
             active.current = element;

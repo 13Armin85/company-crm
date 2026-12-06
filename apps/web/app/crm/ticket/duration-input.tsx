@@ -4,12 +4,14 @@ export function DurationInput({
   onDays,
   onHours,
   hideDays = false,
+  daysOnly = false,
 }: {
   days: string;
   hours: string;
   onDays: (value: string) => void;
   onHours: (value: string) => void;
   hideDays?: boolean;
+  daysOnly?: boolean;
 }) {
   return (
     <fieldset className="ticket-duration">
@@ -28,18 +30,23 @@ export function DurationInput({
           />
         </label>
       )}
-      <label>
-        ساعت
-        <input
-          aria-label="مدت انجام — ساعت"
-          type="number"
-          min="0"
-          max="23"
-          step="1"
-          value={hours}
-          onChange={(event) => onHours(event.target.value)}
-        />
-      </label>
+      {!daysOnly && (
+        <label>
+          ساعت
+          <input
+            aria-label="مدت انجام — ساعت"
+            type="number"
+            min="0"
+            max="23"
+            step="1"
+            value={hours}
+            onChange={(event) => onHours(event.target.value)}
+          />
+        </label>
+      )}
+      {daysOnly && (
+        <p className="ticket-hint">هر روز ۲۴ ساعت است؛ مهلت از نخستین تغییر وضعیت به «در حال انجام» شروع می‌شود.</p>
+      )}
     </fieldset>
   );
 }

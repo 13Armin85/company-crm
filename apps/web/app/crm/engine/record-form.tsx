@@ -1,12 +1,11 @@
 import { visibleFormLayout } from "./form-layout";
 import { DurationInput } from "../ticket/duration-input";
-import { scheduleDays } from "../ticket/model";
 import { reconcileReadonlyFields } from "./record-sync";
 import { ErrorNotice, ErrorState } from "../error-state";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Check } from "lucide-react";
-import { SchemaDrivenForm, fieldVisible, zonedDateTime } from "@plane/ui";
+import { SchemaDrivenForm, fieldVisible } from "@plane/ui";
 import type { FormValues, OptionsLoader, SchemaField, SchemaOption } from "@plane/ui";
 import type { TFileHandler } from "@plane/editor";
 import { api, errorMessage } from "../api";
@@ -268,6 +267,8 @@ export function EngineRecordForm({
               .filter(
                 (f) =>
                   f.is_active &&
+                  (!["ticket", "task"].includes(code) ||
+                    !["start_date", "target_date"].includes(f.binding.source || "")) &&
                   fieldVisible(f, values, schema) &&
                   f.kind !== "computed" &&
                   !f.config.readonly &&
@@ -323,27 +324,32 @@ export function EngineRecordForm({
             visibleFields
               ? {
                   ...schema,
-                  layout: visibleFormLayout(schema.layout, visibleFields),
+                  layout: visibleFormLayout(
+                    schema.layout,
+                    visibleFields.filter(
+                      (field) =>
+                        !["ticket", "task"].includes(code) ||
+                        !schema.fields.some(
+                          (item) =>
+                            item.code === field && ["start_date", "target_date"].includes(item.binding.source || "")
+                        )
+                    )
+                  ),
                 }
-              : ["ticket", "task"].includes(code) && id
+              : ["ticket", "task"].includes(code)
                 ? {
                     ...schema,
                     layout: visibleFormLayout(
                       schema.layout,
-                      schema.fields.filter((field) => field.binding.source !== "target_date").map((field) => field.code)
+                      schema.fields
+                        .filter((field) => !["start_date", "target_date"].includes(field.binding.source || ""))
+                        .map((field) => field.code)
                     ),
                   }
                 : schema
           )}
           values={values}
           onChange={(next) => {
-            if (code === "ticket" && !id) {
-              const due = schema.fields.find((field) => field.binding.source === "target_date")?.code;
-              if (due && next[due] !== values[due]) {
-                const count = scheduleDays(zonedDateTime(new Date(), "Asia/Tehran")!.date, String(next[due] || ""));
-                if (count !== null) setDurationDays(String(count));
-              }
-            }
             setValues(next);
           }}
           errors={errors}
@@ -365,6 +371,7 @@ export function EngineRecordForm({
         />
         {code === "ticket" && !id && (
           <DurationInput
+            daysOnly
             days={durationDays}
             hours={durationHours}
             onDays={setDurationDays}

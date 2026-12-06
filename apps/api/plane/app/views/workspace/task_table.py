@@ -89,6 +89,11 @@ class TaskTableEndpoint(BaseAPIView):
         counts_only = request.query_params.get("counts_only") == "true"
         include_counts = counts_only or request.query_params.get("include_counts", "true") not in {"false", "0"}
         user = request.user
+        from plane.app.services.work_table_columns import apply_filters, parse_filters, column_options, closed_work_q, ensure_column_access
+        flat_tabs = request.query_params.get("tabs") == "unified"
+        column_filters = parse_filters(request)
+        options_for = request.query_params.get("options_for")
+        ensure_column_access(user, slug, set(column_filters) | ({options_for} if options_for else set()))
         project_ids = _identifier_values(request, "project_ids", WORKSPACE_TASKS)
         assignee_ids = _identifier_values(request, "assignee_ids", UNASSIGNED)
         search = request.query_params.get("q", "").strip()
@@ -116,13 +121,32 @@ class TaskTableEndpoint(BaseAPIView):
         rows = visible_issues(
             Issue.objects.filter(workspace__slug=slug, is_draft=False, project__deleted_at__isnull=True),
             user, slug, request=request,
-        ).exclude(state__group="triage")
+        )
+        if not flat_tabs:
+            rows = rows.exclude(state__group="triage")
         can_view_all = any(has_permission(user, slug, code, request=request) for code in ("Issue.ViewAll", "Issue.ViewUnprojected"))
         view = request.query_params.get("view", "all") if can_view_all else "mine"
         today = parse_day(request.query_params.get("today")) or timezone.localdate()
         received = assigned & ~Q(created_by=user) & ~DONE & ~ARCHIVED
         in_progress = Q(project__isnull=True, status="in_progress") | Q(project__isnull=False, state__name="در حال انجام")
-        if view == "mine":
+        if flat_tabs:
+            rows = rows.exclude(ARCHIVED)
+            if view == "mine":
+                rows = rows.filter(personal_issue_q(user, slug))
+            closed = closed_work_q()
+            tab_filters = {
+                "all": Q(),
+                "in_progress": in_progress,
+                "referred": Q(pk__in=all_referred_ids),
+                "active": ~closed,
+                "overdue": ~closed & (Q(target_anchor_at__isnull=False, target_at__lt=timezone.now()) | Q(target_minutes__isnull=True, target_date__lt=today)),
+                "closed": closed,
+                "portal": Q(portal_account__isnull=False),
+                "waiting_customer": Q(portal_stage="awaiting_customer") | Q(state__name="منتظر مشتری") | Q(state__group="triage"),
+                "unassigned": Q(assignee__isnull=True) & ~Q(Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk")))),
+            }
+            counts, extra = {}, {}
+        elif view == "mine":
             from plane.app.services.ticket_core import overdue_q
             # A sent task remains in the sender's own work alongside the recipient's.
             personal = personal_issue_q(user, slug)
@@ -161,7 +185,9 @@ class TaskTableEndpoint(BaseAPIView):
             counts = count_by_filters(rows, tab_filters) if include_counts else {}
         extra["tab_counts"] = counts
         tab = request.query_params.get("tab", "")
-        rows = rows.filter(tab_filters.get(tab, tab_filters["all"]))
+        selected_tab = tab_filters.get(tab, tab_filters["all"])
+        if not flat_tabs:
+            rows = rows.filter(selected_tab)
 
         statuses = list_values(request, "statuses")
         if statuses:
@@ -183,11 +209,18 @@ class TaskTableEndpoint(BaseAPIView):
         rows = rows.filter(deadline_q(request, "target_date", completed=DONE))
         if search:
             rows = rows.filter(pk__in=rows.filter(_search(search)).values("pk"))
+        rows = apply_filters(rows, column_filters, exclude=options_for)
+        if flat_tabs:
+            if include_counts and not options_for:
+                extra["tab_counts"] = count_by_filters(rows, tab_filters)
+            rows = rows.filter(selected_tab)
+        if options_for:
+            return Response(column_options(rows, options_for, request), headers={"Cache-Control": "private, no-store"})
         # Ticket 5 ready filters (من / بدون مسئول / عقب‌افتاده / بسته‌شده) on top of the same visibility,
         # tab and filters; counts are computed on the server before the preset narrows the rows.
         from plane.app.services.ticket_core import category_expression, deadline_badges, preset_counts, preset_filter
 
-        if include_counts:
+        if include_counts and not flat_tabs:
             extra["preset_counts"] = preset_counts(rows, user)
         if counts_only:
             return Response({"results": [], "count": 0, "page": 1, "pages": 1, "page_size": 10, **extra, "is_admin": admin}, headers={"Cache-Control": "private, no-store"})

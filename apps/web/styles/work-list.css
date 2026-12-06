@@ -4,6 +4,51 @@
   padding: 0;
   overflow: hidden;
 }
+.work-list-panel .work-list-controls > .tab-bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.work-list-panel .work-list-controls > .tab-bar button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.work-list-panel .work-list-heading {
+  padding: 12px 16px;
+  gap: 8px;
+}
+.work-list-panel .work-list-heading p {
+  display: none;
+}
+.work-list-panel .work-list-controls {
+  padding: 0 12px;
+}
+.work-list-panel .work-list-controls > .tab-bar {
+  margin-bottom: 0;
+}
+.work-table-query-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px 0;
+}
+.work-table-query-row > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.work-table-query-row .search-box {
+  flex: 1;
+  min-width: min(190px, 100%);
+  max-width: 460px;
+  margin-inline-start: auto;
+}
+.work-list-panel .issue-list-card {
+  margin-top: 0;
+}
+.work-list-panel .main-table-grid {
+  padding-top: 0;
+}
 .work-list-heading {
   display: flex;
   align-items: center;
@@ -411,4 +456,26 @@
   position: relative;
   inset-inline-end: auto;
   box-shadow: none;
+}
+
+.horizontal-table-scroll > table.main-native-table thead th[data-column="native:عملیات"],
+.work-list-panel
+  .horizontal-table-scroll
+  > table.main-native-table.surface-work-table
+  thead
+  th[data-column="native:عملیات"] {
+  position: sticky !important;
+  left: 0;
+  z-index: 6 !important;
+  background: var(--surface) !important;
+}
+.main-table-clear-filters {
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  margin: 4px 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+  cursor: pointer;
 }

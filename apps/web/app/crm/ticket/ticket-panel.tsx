@@ -5,7 +5,7 @@ import { DurationInput } from "./duration-input";
 import { TicketCountdown } from "./countdown";
 import type { FormEvent, ReactNode } from "react";
 import { DialogTitle } from "@headlessui/react";
-import { ModalCore, PersianDatePicker, PersianDateTimePicker, SearchableSelect } from "@plane/ui";
+import { ModalCore, PersianDateTimePicker, SearchableSelect } from "@plane/ui";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -67,8 +67,6 @@ import {
   originLabel,
   persianMoment,
   progressPercent,
-  scheduleDays,
-  scheduleEnd,
 } from "./model";
 
 const ZONE = "Asia/Tehran";
@@ -296,14 +294,10 @@ export function TargetCard({
           </dd>
         </div>
         <div>
-          <dt>از تاریخ</dt>
-          <dd>{deadline.due_date ? persianDate(deadline.start_date) : "—"}</dd>
-        </div>
-        <div>
           <dt>مهلت انجام</dt>
           <dd>
             {deadline.target_minutes
-              ? deadline.target_text || "پس از شروع کار محاسبه می‌شود"
+              ? `${(deadline.target_minutes / 1440).toLocaleString("fa-IR", { maximumFractionDigits: 2 })} روز از شروع کار`
               : deadline.due_date
                 ? persianDate(deadline.due_date)
                 : "تعیین نشده"}
@@ -423,64 +417,6 @@ export function OverdueBanner({ deadline, onReport }: { deadline: TicketDeadline
 
 // ---------------------------------------------------------------- dialogs
 
-function ScheduleFields({
-  start,
-  end,
-  days,
-  onStart,
-  onEnd,
-  onDays,
-}: {
-  start: string;
-  end: string;
-  days: string;
-  onStart: (value: string) => void;
-  onEnd: (value: string) => void;
-  onDays: (value: string) => void;
-}) {
-  return (
-    <div className="ticket-schedule-fields">
-      <PersianDatePicker
-        label="از تاریخ"
-        value={start}
-        onChange={(value) => {
-          onStart(value);
-          onDays(String(scheduleDays(value, end) || ""));
-        }}
-        timeZone={ZONE}
-      />
-      <PersianDatePicker
-        label="تا تاریخ — مهلت انجام"
-        value={end}
-        onChange={(value) => {
-          onEnd(value);
-          onDays(String(scheduleDays(start, value) || ""));
-        }}
-        timeZone={ZONE}
-      />
-      <label>
-        <span>تعداد روز</span>
-        <input
-          aria-label="تعداد روز"
-          type="number"
-          min={0}
-          max={365}
-          step={1}
-          value={days}
-          onChange={(event) => {
-            onDays(event.target.value);
-            const next = scheduleEnd(start, event.target.value);
-            if (next) onEnd(next);
-          }}
-        />
-      </label>
-      <p className="ticket-hint">
-        روزهای تقویمی با احتساب روز شروع و پایان؛ تاریخ پایان همان مهلت ثبت و ویرایش تیکت است.
-      </p>
-    </div>
-  );
-}
-
 export function TargetDialog({
   id,
   deadline,
@@ -492,30 +428,21 @@ export function TargetDialog({
   onClose: () => void;
   bare?: boolean;
 }) {
-  const [start, setStart] = useState(deadline.start_date || "");
-  const [budgetHours, setBudgetHours] = useState(String(Math.floor((deadline.target_minutes || 0) / 60) % 24));
-  const [end, setEnd] = useState(deadline.due_date || "");
-  const [days, setDays] = useState(
-    String(
-      deadline.target_minutes
-        ? Math.floor(deadline.target_minutes / 1440)
-        : scheduleDays(deadline.start_date || "", deadline.due_date || "") || 0
-    )
-  );
+  const [days, setDays] = useState(String(Math.ceil((deadline.target_minutes || 0) / 1440)));
   const [reason, setReason] = useState("");
   const [clearing, setClearing] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const mutation = useSetTicketTarget(id);
   const errors = [
-    ...(!clearing && end && (!start || scheduleDays(start, end) === null)
-      ? ["بازهٔ تاریخ و تعداد روز را به‌درستی وارد کنید."]
+    ...(!clearing && (!Number.isInteger(Number(days)) || Number(days) < 1 || Number(days) > 365)
+      ? ["تعداد روز باید عددی صحیح بین ۱ تا ۳۶۵ باشد."]
       : []),
     ...(!reason.trim() ? ["دلیل تغییر را بنویسید."] : []),
   ];
   return (
     <Dialog
       bare={bare}
-      title="مهلت و مدت انجام تیکت"
+      title="مهلت انجام"
       kicker="زمان‌بندی تیکت"
       pending={mutation.isPending}
       submitLabel="ذخیره"
@@ -526,33 +453,20 @@ export function TargetDialog({
         if (errors.length) return;
         mutation.mutate(
           {
-            ...(clearing ? { start_date: null, due_date: null } : end ? { start_date: start, due_date: end } : {}),
-            duration: { days: clearing ? 0 : Number(days), hours: clearing ? 0 : Number(budgetHours) },
+            start_date: null,
+            due_date: null,
+            duration: { days: clearing ? 0 : Number(days), hours: 0 },
             reason,
           },
           { onSuccess: onClose }
         );
       }}
     >
-      {!clearing && (
-        <DurationInput hideDays days={days} hours={budgetHours} onDays={setDays} onHours={setBudgetHours} />
-      )}
-      {!clearing && (
-        <ScheduleFields
-          start={start}
-          end={end}
-          days={days}
-          onStart={setStart}
-          onEnd={setEnd}
-          onDays={(value) => {
-            setDays(value);
-          }}
-        />
-      )}
-      {deadline.due_date && (
+      {!clearing && <DurationInput daysOnly days={days} hours="0" onDays={setDays} onHours={() => {}} />}
+      {(deadline.due_date || deadline.target_minutes) && (
         <label className="ticket-check">
           <input type="checkbox" checked={clearing} onChange={(event) => setClearing(event.target.checked)} /> حذف مهلت
-          و بازهٔ برنامه‌ریزی‌شده
+          انجام
         </label>
       )}
       <label>

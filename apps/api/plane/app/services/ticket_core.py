@@ -1595,20 +1595,22 @@ def deadline_badges(issue_ids, workspace, now=None):
     now = now or timezone.now()
     rows = list(
         Issue.objects.filter(id__in=[i for i in issue_ids if i], workspace=workspace).select_related(
-            "state", "workspace"
+            "state", "workspace", "type"
         )
     )
     states = deadline_states(rows, workspace, now)
     return {
         str(issue.id): {
-            "state": states[issue.id],
+            "state": states.get(issue.id, "closed" if category_of(issue) == DONE else "running"),
             "target_at": iso(planned_end(issue), workspace),
             "target_text": fa_moment(planned_end(issue), workspace),
+            "target_minutes": issue.target_minutes or (issue.type.target_minutes if issue.type_id else None),
+            "started_at": iso(issue.target_started_at, workspace),
             "clock_target": iso(issue.target_at, workspace) if issue.target_anchor_at else None,
-            "stopped_at": (issue.target_calendar or {}).get("stopped_at") if states[issue.id] == "closed" else None,
+            "stopped_at": (issue.target_calendar or {}).get("stopped_at"),
         }
         for issue in rows
-        if issue.id in states
+        if issue.id in states or issue.target_started_at
     }
 
 

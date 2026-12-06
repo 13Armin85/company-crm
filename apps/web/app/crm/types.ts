@@ -47,6 +47,8 @@ export interface Issue {
     state: string;
     target_at: string | null;
     target_text: string;
+    target_minutes?: number | null;
+    started_at?: string | null;
     clock_target?: string | null;
     stopped_at?: string | null;
   } | null;

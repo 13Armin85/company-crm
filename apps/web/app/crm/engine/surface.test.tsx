@@ -64,6 +64,7 @@ describe("persistent table operations", () => {
     ]);
     expect(visibleSurfaceColumns(["native:عنوان کار"], provided, [creator], false)).toEqual([
       "native:عنوان کار",
+      creator,
       "native:عملیات",
     ]);
   });
@@ -296,7 +297,7 @@ describe("native form customization", () => {
     const personalEntry = renderTable();
     expect(personalEntry).not.toContain('href="/entities/role?layout=table"');
     expect(personalEntry).toContain('data-column="native:نام نقش"');
-    expect(personalEntry).toContain("تنظیمات و شخصی‌سازی جدول");
+    expect(personalEntry).toContain("تنظیم جدول");
     expect(personalEntry).not.toContain("engine-view-controls");
     client.setQueryData(["entity-engine", slug, "surface", "surfaces/ticket/"], {
       ...data,

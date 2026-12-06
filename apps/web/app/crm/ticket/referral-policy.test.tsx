@@ -31,14 +31,15 @@ describe("referral form and concise timeline", () => {
     expect(scheduleDays("2026-03-21", "2026-03-20")).toBeNull();
     expect(scheduleEnd("2026-03-20", "0")).toBe("");
   });
-  it("offers Persian date-range controls and day count instead of minute inputs", () => {
-    const deadline = { start_date: "2026-12-10", due_date: "2026-12-12", duration_days: 3 } as TicketCard["deadline"];
+  it("offers only a day budget anchored to the start of work", () => {
+    const deadline = { target_minutes: 4320 } as TicketCard["deadline"];
     const html = renderToStaticMarkup(<TargetDialog id="ticket" deadline={deadline} onClose={() => {}} bare />);
-    expect(html).toContain("از تاریخ");
-    expect(html).toContain("تا تاریخ — مهلت انجام");
+    expect(html).not.toContain("از تاریخ");
+    expect(html).not.toContain("تا تاریخ — مهلت انجام");
     expect(html).toContain("تعداد روز");
     expect(html).toContain('value="3"');
-    expect(html).not.toContain('aria-label="مدت انجام — روز"');
+    expect(html).toContain('aria-label="مدت انجام — روز"');
+    expect(html).not.toContain('aria-label="مدت انجام — ساعت"');
     expect(html).not.toContain("دقیقه");
     expect(html).not.toContain("ساعت کاری");
   });

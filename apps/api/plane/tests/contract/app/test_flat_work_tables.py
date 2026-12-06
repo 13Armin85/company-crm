@@ -1,0 +1,124 @@
+import json
+from datetime import timedelta
+import pytest
+from django.utils import timezone
+from plane.db.models import Issue, IssueAssignee, Project, ProjectMember, State
+from plane.app.services import ticket_core
+from .test_ticket_five import org, ticket, grant, client_for
+from .test_entity_engine import engine, endpoint
+
+pytestmark = [pytest.mark.django_db, pytest.mark.contract]
+
+
+def response(org, *, user="admin", **params):
+    return client_for(org[user]).get(f'/api/workspaces/{org["workspace"].slug}/tasks/table/', {"tabs": "unified", "view": "all", "tab": "all", "include_counts": "false", **params})
+
+
+def ids(result):
+    assert result.status_code == 200, result.data
+    return {str(row["item"]["id"]) for row in result.data["results"]}
+
+
+def test_flat_tabs_use_the_exact_five_terminal_statuses(org):
+    terminal = [ticket(org, status=status) for status in ("done", "closed", "test_passed", "duplicate", "impossible")]
+    active = [ticket(org, status=status) for status in ("todo", "in_progress", "testing", "not_bug", "review")]
+    assert ids(response(org, tab="closed")) == {str(row.id) for row in terminal}
+    assert ids(response(org, tab="active")) == {str(row.id) for row in active}
+    assert ids(response(org)) == {str(row.id) for row in terminal + active}
+    counts = response(org, counts_only="true").data["tab_counts"]
+    assert list(counts) == ["all", "in_progress", "referred", "active", "overdue", "closed", "portal", "waiting_customer", "unassigned"]
+    assert counts["all"] == 10 and counts["closed"] == 5
+
+
+def test_waiting_customer_includes_project_triage_and_options_cover_all_pages(org):
+    workspace = org["workspace"]
+    projects = [Project.objects.create(workspace=workspace, name=f"Scope {i}", identifier=f"SC{i}") for i in range(2)]
+    waiting = State.objects.create(workspace=workspace, project=projects[0], name="منتظر مشتری", group="triage")
+    item = ticket(org, project=projects[0], state=waiting)
+    other = ticket(org, project=projects[1])
+    assert str(item.id) in ids(response(org, tab="waiting_customer"))
+    options = response(org, options_for="project", page_size=1)
+    assert options.status_code == 200, options.data
+    assert {row["id"] for row in options.data["options"]} == {str(project.id) for project in projects}
+    assert ids(response(org, column_filters=json.dumps({"project": [str(projects[1].id)]}))) == {str(other.id)}
+
+
+def test_each_column_has_scoped_searchable_options_and_filters(org):
+    issue = ticket(org, assignee=org["employee"], target_minutes=4320)
+    for field in ("title", "reference", "project", "status", "priority", "deadline", "assignee", "creator", "created"):
+        options = response(org, options_for=field)
+        assert options.status_code == 200, (field, options.data)
+        assert options.data["options"], field
+        selected = options.data["options"][0]["id"]
+        assert str(issue.id) in ids(response(org, column_filters=json.dumps({field: [selected]})))
+    options = response(org, options_for="assignee", options_q="employee")
+    assert options.status_code == 200, options.data
+    assert options.data["options"][0]["id"] == str(org["employee"].id)
+
+
+def test_personal_tabs_and_options_never_expand_user_visibility(org):
+    mine = ticket(org, assignee=org["employee"], name="Visible own")
+    secret = ticket(org, assignee=org["outsider"], name="Secret unrelated")
+    assert ids(response(org, user="employee")) == {str(mine.id)}
+    options = response(org, user="employee", options_for="title")
+    assert secret.name not in str(options.data)
+    assert str(secret.id) not in str(options.data)
+    assert ids(response(org, user="employee", tab="closed")) == set()
+
+
+def test_column_options_and_filters_honor_field_read_permissions(org):
+    from copy import deepcopy
+    from plane.db.models import EntityType, FormLayout, FormVersion, OrganizationRole
+    ticket(org, assignee=org["employee"])
+    entity = EntityType.objects.get(workspace=org["workspace"], code="ticket", parent__isnull=True)
+    form = FormLayout.objects.get(entity=entity)
+    layout = deepcopy(form.published.schema)
+    secret = OrganizationRole.objects.create(workspace=org["workspace"], name="Restricted title")
+    title = next(binding for section in layout["sections"] for binding in section["bindings"] if binding.get("source") == "name")
+    title["view_roles"] = [str(secret.id)]
+    form.published = FormVersion.objects.create(layout=form, number=form.published.number + 1, schema=layout)
+    form.save()
+    assert response(org, user="employee", options_for="title").status_code == 403
+    assert response(org, user="employee", column_filters=json.dumps({"title": [str(ticket(org).id)]})).status_code == 403
+
+
+def test_referred_unassigned_and_overdue_tabs(org):
+    issue = ticket(org, assignee=org["employee"])
+    ticket_core.refer(org["workspace"], org["employee"], issue.id, {"user_id": str(org["colleague"].id), "reason": "پیگیری"})
+    assert str(issue.id) in ids(response(org, tab="referred"))
+    unassigned = ticket(org)
+    assert str(unassigned.id) in ids(response(org, tab="unassigned"))
+    overdue = ticket(org, assignee=org["employee"], status="in_progress", target_minutes=1440)
+    Issue.objects.filter(pk=overdue.pk).update(target_anchor_at=timezone.now()-timedelta(days=2), target_at=timezone.now()-timedelta(days=1))
+    assert str(overdue.id) in ids(response(org, tab="overdue"))
+
+
+def test_three_day_budget_is_72_hours_from_first_start_and_badges_include_days(engine):
+    workspace, actor, client = engine
+    result = client.post(endpoint(workspace, "entities/ticket/records/"), {
+        "subtype": "ticket-other", "values": {"title": "Three day clock"},
+        "target_duration": {"days": 3, "hours": 0},
+    }, format="json")
+    assert result.status_code == 201, result.data
+    issue = Issue.objects.get(id=result.data["id"])
+    assert issue.target_date is None and issue.target_started_at is None
+    start = timezone.now()
+    issue.status = "in_progress"
+    ticket_core.on_saved(issue, ticket_core.TODO, False, now=start)
+    issue.refresh_from_db()
+    assert issue.target_at == start + timedelta(days=3)
+    badge = ticket_core.deadline_badges([issue.id], workspace, now=start)[str(issue.id)]
+    assert badge["target_minutes"] == 4320 and badge["started_at"]
+
+
+def test_started_work_without_budget_still_exposes_an_elapsed_clock(org):
+    issue = ticket(org, assignee=org["employee"])
+    issue.status = "in_progress"
+    ticket_core.on_saved(issue, ticket_core.TODO, False)
+    badge = ticket_core.deadline_badges([issue.id], org["workspace"])[str(issue.id)]
+    assert badge["started_at"] and badge["clock_target"] is None
+
+
+@pytest.mark.parametrize("filters", [{"unknown": ["x"]}, {"project": ["bad-id"]}, {"deadline": ["-1"]}, {"created": ["bad-date"]}, {"status": ["bad"]}, {"title": "bad"}])
+def test_invalid_column_filters_fail_closed(org, filters):
+    assert response(org, column_filters=json.dumps(filters)).status_code == 400

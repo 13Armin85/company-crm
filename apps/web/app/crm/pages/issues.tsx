@@ -1,11 +1,14 @@
-import { useState } from "react";
-import { TicketPresetBar } from "../ticket/preset-bar";
-import type { PresetId } from "../ticket/model";
+import type { ContextType } from "react";
+import { useMemo, useState } from "react";
 import { LayoutDashboard, List, Plus } from "lucide-react";
-import { Navigate } from "react-router";
+import { Navigate, useSearchParams } from "react-router";
+import { WORK_LIST_TABS } from "../work-list-tabs";
+import { TableColumnFilterContext } from "../engine/table-column-filter";
+import type { ColumnSelections } from "../engine/table-column-filter";
 import { canBrowseAllWork } from "../access/permission-map";
 import { zonedDateTime } from "@plane/ui";
 import {
+  api,
   useCurrentUser,
   useMembers,
   useProjects,
@@ -26,16 +29,32 @@ import { TablePagination } from "../table-pagination";
 import { ErrorState } from "../error-state";
 
 export default function IssuesPage() {
+  return <WorkListPage />;
+}
+
+export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const [view, setView] = useState<"list" | "board">("list");
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState(emptyIssueFilters);
   const [draft, setDraft] = useState(filters);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [tab, setTab] = useState("in_progress");
-  const [preset, setPreset] = useState<PresetId>("all");
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => {
+    const requested = searchParams.get("tab") || "all";
+    const aliases: Record<string, string> = {
+      done: "closed",
+      history: "all",
+      mine: "active",
+      sent: "referred",
+      received: "active",
+    };
+    const value = aliases[requested] || requested;
+    return WORK_LIST_TABS.some((item) => item.id === value) ? value : "all";
+  });
+  const [columnFilters, setColumnFilters] = useState<ColumnSelections>({});
   const { data: access, isLoading: accessLoading } = useWorkspaceAccess();
   const canViewAll = Boolean(access && canBrowseAllWork(access.can));
-  const isAdmin = access?.is_admin === true || access?.can("Role.Permission.Assign") === true;
+  const scope = personal ? ("mine" as const) : ("all" as const);
   const { data: projects = [] } = useProjects(undefined, filterOpen || view === "board");
   const { data: members = [], isLoading: membersLoading } = useMembers(
     undefined,
@@ -51,25 +70,27 @@ export default function IssuesPage() {
   const today = zonedDateTime(new Date(), currentUser?.timeZone)!.date;
   const search = useDebouncedValue(query);
   const activeTab = tab;
-  const paging = useTablePaging("issues", [search, activeTab, filters, preset]);
+  const paging = useTablePaging("issues", [search, activeTab, filters, columnFilters]);
   const table = useTasksTable({
-    view: "all",
+    view: scope,
+    unifiedTabs: true,
+    columnFilters,
     tab: activeTab,
     q: search,
     filters,
     today,
-    preset,
     ...paging,
-    enabled: canViewAll,
+    enabled: personal ? Boolean(access) : canViewAll,
     includeCounts: false,
   });
   const counters = useTasksTable({
-    view: "all",
+    view: scope,
+    unifiedTabs: true,
+    columnFilters,
     tab: "all",
     q: search,
     filters,
     today,
-    preset,
     page: 1,
     pageSize: 10,
     countsOnly: true,
@@ -77,14 +98,16 @@ export default function IssuesPage() {
   });
   // The filter dialog previews how many tasks its draft would match.
   const preview = useTasksTable({
-    view: "all",
+    view: scope,
+    unifiedTabs: true,
+    columnFilters,
     tab: activeTab,
     q: search,
     filters: draft,
     today,
     page: 1,
     pageSize: 10,
-    enabled: canViewAll && filterOpen && !deadlineFilterError(draft),
+    enabled: (personal ? Boolean(access) : canViewAll) && filterOpen && !deadlineFilterError(draft),
   });
   const filtered = table.data?.rows ?? [];
   const counts = counters.data?.tab_counts ?? {};
@@ -101,13 +124,60 @@ export default function IssuesPage() {
       label="کار"
     />
   );
+  const columnFilterContext = useMemo<NonNullable<ContextType<typeof TableColumnFilterContext>>>(
+    () => ({
+      cacheKey: JSON.stringify([slug, currentUser?.id, scope, activeTab, search, filters, columnFilters]),
+      selected: columnFilters,
+      onChange: (field, values) => setColumnFilters((previous) => ({ ...previous, [field]: values })),
+      load: async (field, optionSearch, page, signal) =>
+        (
+          await api.get(`/api/workspaces/${slug}/tasks/table/`, {
+            signal,
+            params: {
+              view: scope,
+              tab: activeTab,
+              tabs: "unified",
+              q: search,
+              today,
+              column_filters: JSON.stringify(columnFilters),
+              include_counts: false,
+              options_for: field,
+              options_q: optionSearch,
+              options_page: page,
+              statuses: filters.statuses,
+              priorities: filters.priorities,
+              project_ids: filters.projectIds,
+              assignee_ids: filters.assigneeIds,
+              deadline: filters.deadline,
+              due_from: filters.dueFrom,
+              due_to: filters.dueTo,
+            },
+          })
+        ).data,
+    }),
+    [slug, currentUser?.id, scope, activeTab, search, filters, columnFilters, today]
+  );
+  const searchToolbar = (
+    <div className="work-table-query-row">
+      <span role="status">{toFa(table.data?.count ?? 0)} کار</span>
+      <SearchBox value={query} onChange={setQuery} placeholder="جستجوی عنوان، شناسه یا فرستنده…" />
+      <DataFilterButton
+        count={issueFilterCount(filters) + Object.values(columnFilters).filter((values) => values.length).length}
+        open={filterOpen}
+        onClick={() => {
+          setDraft(filters);
+          setFilterOpen(true);
+        }}
+      />
+    </div>
+  );
   if (accessLoading) return <Skeleton rows={7} />;
-  if (!canViewAll) return <Navigate to="/my-work" replace />;
+  if (!personal && !canViewAll) return <Navigate to="/my-work" replace />;
   return (
-    <div className="issues-page">
+    <div className={personal ? "my-work-page" : "issues-page"}>
       <PageHeader
         eyebrow="مرکز کارها"
-        title="همه کارها"
+        title={personal ? "کارهای من" : "همه کارها"}
         description="کارهای خود و کارهایی که به دیگران فرستاده‌اید را مدیریت کنید"
         actions={
           canCreate ? (
@@ -143,49 +213,13 @@ export default function IssuesPage() {
           </div>
         </div>
         <div className="work-list-controls">
-          {isAdmin ? (
-            <TabBar
-              active={tab}
-              onChange={setTab}
-              items={[
-                { id: "in_progress", label: "در حال انجام", count: counts.in_progress },
-                { id: "all", label: "همه کارها", count: counts.all },
-                { id: "referred", label: "تمام تیکت‌های ارجاع شده", count: counts.referred },
-              ]}
-            />
-          ) : (
-            <TabBar
-              active={tab}
-              onChange={setTab}
-              items={[
-                { id: "in_progress", label: "در حال انجام", count: counts.in_progress },
-                { id: "all", label: "همه کارهای قابل مشاهده", count: counts.all },
-                { id: "received", label: "دریافتی‌های فعلی", count: counts.received },
-                { id: "history", label: "تاریخچهٔ من (همهٔ زمان‌ها)", count: counts.history },
-                { id: "sent", label: "ارسالی‌های من", count: counts.sent },
-              ]}
-            />
-          )}
-          <div className="content-toolbar issues-toolbar">
-            <TicketPresetBar value={preset} counts={counters.data?.preset_counts} onChange={setPreset} />
-            <div className="toolbar-actions">
-              <SearchBox value={query} onChange={setQuery} placeholder="جستجوی عنوان، شناسه یا فرستنده…" />
-              <DataFilterButton
-                count={issueFilterCount(filters)}
-                open={filterOpen}
-                onClick={() => {
-                  setDraft(filters);
-                  setFilterOpen(true);
-                }}
-              />
-            </div>
-          </div>
+          <TabBar
+            active={tab}
+            onChange={setTab}
+            items={WORK_LIST_TABS.map((item) => ({ id: item.id, label: item.label, count: counts[item.id] }))}
+          />
         </div>
-        {!loading && (
-          <p className="filter-results" role="status">
-            {toFa(table.data?.count ?? 0)} از {toFa(counts[activeTab] ?? 0)} کار
-          </p>
-        )}
+        {view === "board" && searchToolbar}
         {filterOpen && (
           <IssueFilterDialog
             filters={filters}
@@ -209,7 +243,7 @@ export default function IssuesPage() {
           <Skeleton rows={7} />
         ) : table.error ? (
           <ErrorState message="دریافت کارها انجام نشد." onRetry={() => void table.refetch()} />
-        ) : !filtered.length ? (
+        ) : !filtered.length && view !== "list" ? (
           <EmptyState
             title="کاری پیدا نشد"
             description="جستجو یا انتخاب‌های دکمهٔ فیلتر را تغییر دهید، یا یک کار تازه بسازید."
@@ -223,7 +257,14 @@ export default function IssuesPage() {
           />
         ) : view === "list" ? (
           <div className="table-card issue-list-card">
-            <WorkTable issues={filtered} readOnly={!isAdmin && tab === "history"} />
+            <TableColumnFilterContext.Provider value={columnFilterContext}>
+              <WorkTable
+                toolbar={searchToolbar}
+                issues={filtered}
+                code={personal ? "task" : "ticket"}
+                personal={personal}
+              />
+            </TableColumnFilterContext.Provider>
             {pager}
           </div>
         ) : (
@@ -234,7 +275,7 @@ export default function IssuesPage() {
             <IssueKanbanBoard
               issues={filtered}
               onStatusChange={(issue, nextStatus) => updateStatus.mutate({ issue, status: nextStatus })}
-              readOnly={!isAdmin && tab === "history"}
+              readOnly={false}
               onCreate={canCreate ? () => setCreate(true, "issue") : undefined}
               transferMembers={members}
               transferDisabled={reassign.isPending}

@@ -1,5 +1,6 @@
 import { WORK_STATUS_UI } from "../work-statuses";
 import { memo, useContext } from "react";
+import type { ReactNode } from "react";
 import { TicketDeadlineBadge } from "../ticket/deadline-badge";
 import { TicketCountdown } from "../ticket/countdown";
 import { Link } from "react-router";
@@ -84,6 +85,7 @@ export const WorkTable = memo(function WorkTable({
   allowTransfer = false,
   project,
   personal = false,
+  toolbar,
 }: {
   issues: Issue[];
   code?: "ticket" | "task";
@@ -91,10 +93,12 @@ export const WorkTable = memo(function WorkTable({
   allowTransfer?: boolean;
   project?: Project;
   personal?: boolean;
+  toolbar?: ReactNode;
 }) {
   return (
     <SurfaceTable
       code={code}
+      toolbar={toolbar}
       className={`surface-work-table${personal ? " personal-work-table" : ""}`}
       aria-label="فهرست کارها"
     >
@@ -106,6 +110,7 @@ export const WorkTable = memo(function WorkTable({
           <th scope="col">وضعیت</th>
           <th scope="col">اولویت</th>
           <th scope="col">مهلت انجام</th>
+          <th scope="col">تاریخ ایجاد تیکت</th>
           <th scope="col">مسئول</th>
           <th scope="col">ایجادکنندهٔ تیکت</th>
           <th scope="col">عملیات</th>
@@ -163,16 +168,24 @@ export const WorkTable = memo(function WorkTable({
             <td>
               <span className={`personal-work-due${!issue.dueDate ? " no-date" : ""}`}>
                 <CalendarDays size={14} aria-hidden="true" />
-                {issue.deadline?.clock_target ? (
+                {issue.deadline?.clock_target || issue.deadline?.started_at ? (
                   <TicketCountdown
                     target={issue.deadline.clock_target}
+                    started={issue.deadline.started_at}
                     stopped={issue.deadline.stopped_at}
                     active={issue.deadline.state !== "closed"}
                   />
+                ) : issue.deadline?.target_minutes ? (
+                  `${(issue.deadline.target_minutes / 1440).toLocaleString("fa-IR", { maximumFractionDigits: 2 })} روز · پس از شروع`
                 ) : (
-                  persianDate(issue.dueDate)
+                  "تعیین نشده"
                 )}
               </span>
+            </td>
+            <td>
+              <time dateTime={issue.createdAt}>
+                {persianDate(issue.createdAt, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
+              </time>
             </td>
             <td>
               <div className="surface-work-assignee">

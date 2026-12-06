@@ -4,6 +4,7 @@ import { MemoryRouter, createMemoryRouter, RouterProvider } from "react-router";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Issue, Member } from "./types";
+import { WORK_LIST_TABS } from "./work-list-tabs";
 
 const state = vi.hoisted(() => ({
   issues: [] as Issue[],
@@ -56,7 +57,7 @@ vi.mock("./table-hooks", async () => {
         view === "mine"
           ? {
               in_progress: mine.filter((issue) => issue.status === "In Progress"),
-              all: mine.filter((issue) => issue.status !== "Done"),
+              all: state.issues.filter((issue) => isPersonalHistoryIssue(issue, user.id) || issue.senderId === user.id),
               today: [],
               upcoming: [],
               done: mine.filter((issue) => issue.status === "Done"),
@@ -142,10 +143,14 @@ describe("member task pages", () => {
       const html = renderPage(<IssuesPage />);
       expect(html).toContain("در حال انجام");
       expect(html).toContain("تمام تیکت‌های ارجاع شده");
-      expect(html).toContain('role="tab" aria-selected="true">جدول اصلی');
+      expect(html).not.toContain('aria-label="تب‌های جدول"');
       expect(html).not.toContain("تب‌های من");
       expect(html).not.toContain("table-tab-picker-trigger");
-      expect(html).toContain("تنظیمات و شخصی‌سازی جدول");
+      expect(html).toContain("تنظیم جدول");
+      for (const item of WORK_LIST_TABS) expect(html).toContain(item.label);
+      expect(html).not.toContain('aria-label="فیلترهای آماده تیکت"');
+      expect(html).toContain("تاریخ ایجاد تیکت");
+      expect(html).toContain("مهلت انجام");
       expect(html).toContain("فیلتر");
     } finally {
       vi.unstubAllGlobals();
@@ -155,17 +160,17 @@ describe("member task pages", () => {
     const html = renderPage(<MyWorkPage />);
     expect(html).toContain("received-from-manager");
     expect(html).toContain("legacy-self-created");
-    expect(html).not.toContain("historical-completed");
-    expect(html).not.toContain("historical-transferred");
+    expect(html).toContain("historical-completed");
+    expect(html).toContain("historical-transferred");
     expect(html).not.toContain('aria-label="انتقال به عضو دیگر"');
     expect(html).toContain('aria-label="تغییر وضعیت');
     expect(html).toContain('aria-label="عملیات کار"');
     expect(html).not.toContain("افزودن کار");
-    expect(html).toContain("تسک / کار جدید");
+    expect(html).toContain("کار جدید");
     expect(html).not.toContain("انتقال به شخص دیگر");
     expect(html).not.toContain("has-inline-transfer");
     expect(html).toContain("personal-work-table");
-    expect(html).toContain('aria-label="خلاصه کارهای من"');
+    expect(html).not.toContain('aria-label="خلاصه کارهای من"');
     expect(html).toContain("جستجوی عنوان، شناسه یا فرستنده");
   });
   it("hides My Work creation when the user lacks Issue.Create", () => {
@@ -178,7 +183,7 @@ describe("member task pages", () => {
     const html = renderPage(<MyWorkPage />);
     expect(html).not.toContain("another-persons-task");
     expect(html).not.toContain("personal-work-row");
-    expect(html).toContain("در این بخش کاری ندارید");
+    expect(html).toContain("با این فیلترها کاری پیدا نشد");
   });
   it("keeps All Tasks closed to ordinary users and offers complete history in My Work", () => {
     expect(renderPage(<IssuesPage />)).not.toContain('class="issues-page"');
@@ -224,7 +229,7 @@ describe("member task pages", () => {
     expect(html).not.toContain("has-inline-transfer");
     expect(html).not.toContain("انتقال به شخص دیگر");
     expect(html).not.toContain("افزودن کار");
-    expect(html).toContain("تسک / کار جدید");
+    expect(html).toContain("کار جدید");
   });
   it.each([false, true])("offers task creation in All Tasks for administrator=%s", (admin) => {
     state.admin = admin;

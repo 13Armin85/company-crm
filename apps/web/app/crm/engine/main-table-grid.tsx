@@ -1,10 +1,24 @@
-import { Fragment, useCallback, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useContext, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import { TableScroll } from "@plane/ui";
+import { GripHorizontal, GripVertical, SlidersHorizontal } from "lucide-react";
+import { TableColumnFilter, TableColumnFilterContext, workColumnFields } from "./table-column-filter";
+const MANDATORY_WORK_COLUMNS = new Set([
+  "native:عملیات",
+  "native:تاریخ ایجاد تیکت",
+  "native:مهلت انجام",
+  "native:ایجادکنندهٔ تیکت",
+]);
 import type { SchemaGridColumn } from "@plane/ui";
 
 type Preferences = { columns: SchemaGridColumn[]; height: number; rowHeight: number };
-type Layout = Preferences & { hidden: string[]; sort: string; direction: "asc" | "desc"; group: string };
+type Layout = Preferences & {
+  manualHeight?: boolean;
+  hidden: string[];
+  sort: string;
+  direction: "asc" | "desc";
+  group: string;
+};
 type SavedLayout = { name: string; layout: Layout };
 export function readGridPreferences(value: unknown): Preferences {
   const data = value && typeof value === "object" ? (value as Partial<Preferences>) : {};
@@ -27,6 +41,7 @@ function readLayout(value: unknown): Layout {
   const data = value && typeof value === "object" ? (value as Partial<Layout>) : {};
   return {
     ...readGridPreferences(value),
+    manualHeight: data.manualHeight === true,
     hidden: Array.isArray(data.hidden) ? data.hidden.filter((id) => typeof id === "string") : [],
     sort: typeof data.sort === "string" ? data.sort : "",
     direction: data.direction === "desc" ? "desc" : "asc",
@@ -59,6 +74,7 @@ export function MainTableGrid<T extends { id: string }>({
   cellClassName,
   cellText,
   allowExport = false,
+  toolbar,
 }: {
   storageKey: string;
   columns: SchemaGridColumn[];
@@ -70,6 +86,7 @@ export function MainTableGrid<T extends { id: string }>({
   cellClassName?: (row: T, field: string) => string | undefined;
   cellText?: (row: T, field: string) => string;
   allowExport?: boolean;
+  toolbar?: ReactNode;
 }) {
   const [preferences, setPreferences] = useState<Layout>(() => readLayout(stored(storageKey, null)));
   const [saved, setSaved] = useState<SavedLayout[]>(() => {
@@ -81,7 +98,9 @@ export function MainTableGrid<T extends { id: string }>({
       : [];
   });
   const [layoutName, setLayoutName] = useState("");
-  const [search, setSearch] = useState("");
+  const search = "";
+  const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
+  const filterContext = useContext(TableColumnFilterContext);
   const [dragging, setDragging] = useState("");
   const table = useRef<HTMLTableElement>(null);
   const update = (patch: Partial<Layout>) => {
@@ -89,18 +108,22 @@ export function MainTableGrid<T extends { id: string }>({
     setPreferences(next);
     persist(storageKey, next);
   };
-  const arranged = useMemo(() => {
+  const arranged = useMemo<SchemaGridColumn[]>(() => {
     const byId = new Map(columns.map((column) => [column.field, column]));
     const result = preferences.columns.flatMap((savedColumn) => {
       const current = byId.get(savedColumn.field);
       if (!current) return [];
       byId.delete(savedColumn.field);
-      return [{ ...current, width: savedColumn.width, pin: savedColumn.pin }];
+      return [{ ...current, width: savedColumn.width, pin: "" as const }];
     });
-    return [...result, ...byId.values()];
+    return [...result, ...byId.values()].map((column) =>
+      Object.assign({}, column, {
+        pin: column.field === "native:عملیات" ? ("left" as const) : ("" as const),
+      })
+    );
   }, [columns, preferences.columns]);
   const visible = arranged.filter(
-    (column) => !preferences.hidden.includes(column.field) || column.field === "native:عملیات"
+    (column) => !preferences.hidden.includes(column.field) || MANDATORY_WORK_COLUMNS.has(column.field)
   );
   const ordered = [
     ...visible.filter((column) => column.pin === "right"),
@@ -111,7 +134,9 @@ export function MainTableGrid<T extends { id: string }>({
   const filtered = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     const result = rows.filter(
-      (row) => !query || columns.some((column) => getText(row, column.field).toLocaleLowerCase().includes(query))
+      (row) =>
+        (!query || columns.some((column) => getText(row, column.field).toLocaleLowerCase().includes(query))) &&
+        Object.entries(columnFilters).every(([field, values]) => !values.length || values.includes(getText(row, field)))
     );
     if (preferences.sort || preferences.group) {
       // oxlint-disable-next-line unicorn/no-array-sort -- A private page projection; support ES2022 browsers.
@@ -129,16 +154,12 @@ export function MainTableGrid<T extends { id: string }>({
       });
     }
     return result;
-  }, [rows, columns, search, preferences.sort, preferences.group, preferences.direction, getText]);
-  const moveColumn = (from: string, to: string) => {
+  }, [rows, columns, search, preferences.sort, preferences.group, preferences.direction, getText, columnFilters]);
+  const moveColumn = (from: string, to: string, after = false) => {
     const item = arranged.find((column) => column.field === from);
-    if (!item || from === to) return;
+    if (!item || from === to || from === "native:عملیات") return;
     const next = arranged.filter((column) => column.field !== from);
-    next.splice(
-      next.findIndex((column) => column.field === to),
-      0,
-      item
-    );
+    next.splice(next.findIndex((column) => column.field === to) + (after && to !== "native:عملیات" ? 1 : 0), 0, item);
     update({ columns: next });
   };
   const resize = (event: PointerEvent<HTMLButtonElement>, column: SchemaGridColumn) => {
@@ -147,10 +168,13 @@ export function MainTableGrid<T extends { id: string }>({
     const start = event.clientX;
     let width = column.width;
     const elements = table.current?.querySelectorAll<HTMLElement>("[data-column]");
-    const apply = () =>
+    const apply = () => {
       elements?.forEach((element) => {
         if (element.dataset.column === column.field) element.style.width = `${width}px`;
       });
+      if (table.current)
+        table.current.style.width = `${ordered.reduce((total, item) => total + item.width, 0) + width - column.width}px`;
+    };
     const move = (next: globalThis.PointerEvent) => {
       width = Math.min(800, Math.max(80, column.width + start - next.clientX));
       apply();
@@ -179,239 +203,152 @@ export function MainTableGrid<T extends { id: string }>({
   };
   return (
     <div className="main-table-grid">
-      <details className="main-table-preferences">
-        <summary>تنظیمات و شخصی‌سازی جدول</summary>
-        <div className="main-table-preference-controls">
-          <label>
-            ارتفاع جدول
-            <input
-              aria-label="ارتفاع جدول"
-              type="range"
-              min="240"
-              max="1000"
-              step="40"
-              value={preferences.height}
-              onChange={(event) => update({ height: Number(event.target.value) })}
-            />
-          </label>
-          <label>
-            فاصلهٔ ردیف‌ها
-            <select
-              aria-label="فاصلهٔ ردیف‌ها"
-              value={preferences.rowHeight}
-              onChange={(event) => update({ rowHeight: Number(event.target.value) })}
-            >
-              <option value="48">فشرده</option>
-              <option value="64">معمولی</option>
-              <option value="88">باز</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            onClick={() => update({ columns: [], height: 640, rowHeight: 64, hidden: [], sort: "", group: "" })}
-          >
-            بازنشانی چیدمان
-          </button>
-        </div>
-        <div className="main-table-preference-controls">
-          <label>
-            جستجو در این صفحه
-            <input aria-label="جستجو در این صفحه" value={search} onChange={(event) => setSearch(event.target.value)} />
-          </label>
-          {allowExport && (
-            <button
-              type="button"
-              onClick={() => {
-                const exportColumns = ordered.filter((column) => column.field !== "native:عملیات");
-                const data = [
-                  exportColumns.map((column) => csv(column.title)).join(","),
-                  ...filtered.map((row) => exportColumns.map((column) => csv(getText(row, column.field))).join(",")),
-                ].join("\r\n");
-                const url = URL.createObjectURL(new Blob(["\ufeff", data], { type: "text/csv;charset=utf-8" }));
-                const link = document.createElement("a");
-                link.href = url;
-                link.download = "table.csv";
-                link.click();
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-              }}
-            >
-              خروجی CSV این صفحه
-            </button>
-          )}
-          <label>
-            مرتب‌سازی این صفحه
-            <select
-              aria-label="مرتب‌سازی این صفحه"
-              value={preferences.sort}
-              onChange={(event) => update({ sort: event.target.value })}
-            >
-              <option value="">ترتیب پیش‌فرض</option>
-              {columns
-                .filter((column) => column.field !== "native:عملیات")
-                .map((column) => (
-                  <option key={column.field} value={column.field}>
-                    {column.title}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <select
-            aria-label="جهت مرتب‌سازی"
-            value={preferences.direction}
-            onChange={(event) => update({ direction: event.target.value as Layout["direction"] })}
-          >
-            <option value="asc">صعودی</option>
-            <option value="desc">نزولی</option>
-          </select>
-          <label>
-            گروه‌بندی این صفحه
-            <select
-              aria-label="گروه‌بندی این صفحه"
-              value={preferences.group}
-              onChange={(event) => update({ group: event.target.value })}
-            >
-              <option value="">بدون گروه‌بندی</option>
-              {columns
-                .filter((column) => column.field !== "native:عملیات")
-                .map((column) => (
-                  <option key={column.field} value={column.field}>
-                    {column.title}
-                  </option>
-                ))}
-            </select>
-          </label>
-        </div>
-        <div className="main-table-preference-controls">
-          <label>
-            نام چیدمان
-            <input
-              aria-label="نام چیدمان"
-              maxLength={80}
-              value={layoutName}
-              onChange={(event) => setLayoutName(event.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            disabled={!layoutName.trim()}
-            onClick={() => {
-              const next = [
-                ...saved.filter((item) => item.name !== layoutName.trim()),
-                { name: layoutName.trim(), layout: preferences },
-              ].slice(-20);
-              setSaved(next);
-              persist(storageKey + ":layouts", next);
-              setLayoutName("");
-            }}
-          >
-            ذخیرهٔ چیدمان
-          </button>
-          {saved.map((item) => (
-            <span className="main-table-saved-layout" key={item.name}>
-              <button type="button" onClick={() => update(item.layout)}>
-                {item.name}
-              </button>
-              <button
-                type="button"
-                aria-label={`حذف چیدمان ${item.name}`}
-                onClick={() => {
-                  const next = saved.filter((layout) => layout.name !== item.name);
-                  setSaved(next);
-                  persist(storageKey + ":layouts", next);
-                }}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-        <p>
-          نمایش، عرض، ترتیب و سنجاق ستون‌ها را تنظیم کنید. جستجو، مرتب‌سازی و گروه‌بندی این بخش روی ردیف‌های همین صفحه اعمال
-          می‌شود.
-        </p>
-        <div className="main-table-column-settings">
-          {arranged.map((column, index) => (
-            <div className="main-table-column-setting" key={column.field}>
+      {Object.values(filterContext?.selected || columnFilters).some((values) => values.length > 0) && (
+        <button
+          type="button"
+          className="main-table-clear-filters"
+          onClick={() => {
+            if (filterContext)
+              for (const field of Object.keys(filterContext.selected)) filterContext.onChange(field, []);
+            else setColumnFilters({});
+          }}
+        >
+          پاک کردن فیلتر ستون‌ها
+        </button>
+      )}
+      <div className="main-table-topbar">
+        {toolbar}
+        <details className="main-table-preferences main-table-preferences-simple">
+          <summary>
+            <SlidersHorizontal size={15} />
+            تنظیم جدول
+          </summary>
+          <div className="main-table-simple-panel">
+            <div className="main-table-preference-controls">
               <label>
-                <input
-                  aria-label={`نمایش ${column.title}`}
-                  type="checkbox"
-                  checked={!preferences.hidden.includes(column.field)}
-                  disabled={
-                    column.field === "native:عملیات" ||
-                    (visible.length === 1 && !preferences.hidden.includes(column.field))
-                  }
-                  onChange={(event) =>
-                    update({
-                      hidden: event.target.checked
-                        ? preferences.hidden.filter((field) => field !== column.field)
-                        : [...preferences.hidden, column.field],
-                    })
-                  }
-                />
-                {column.title}
+                فاصلهٔ ردیف‌ها
+                <select
+                  aria-label="فاصلهٔ ردیف‌ها"
+                  value={preferences.rowHeight}
+                  onChange={(event) => update({ rowHeight: Number(event.target.value) })}
+                >
+                  <option value="48">فشرده</option>
+                  <option value="64">معمولی</option>
+                  <option value="88">باز</option>
+                </select>
               </label>
-              <input
-                aria-label={`عرض ${column.title}`}
-                type="number"
-                min="80"
-                max="800"
-                step="20"
-                value={column.width}
-                onChange={(event) =>
+              <button
+                type="button"
+                onClick={() =>
                   update({
-                    columns: arranged.map((item) =>
-                      item.field === column.field ? { ...item, width: Number(event.target.value) } : item
-                    ),
-                  })
-                }
-              />
-              <select
-                aria-label={`سنجاق ${column.title}`}
-                value={column.pin || ""}
-                onChange={(event) =>
-                  update({
-                    columns: arranged.map((item) =>
-                      item.field === column.field
-                        ? { ...item, pin: event.target.value as SchemaGridColumn["pin"] }
-                        : item
-                    ),
+                    columns: [],
+                    hidden: [],
+                    height: 640,
+                    rowHeight: 64,
+                    manualHeight: false,
+                    sort: "",
+                    group: "",
                   })
                 }
               >
-                <option value="">بدون سنجاق</option>
-                <option value="right">راست</option>
-                <option value="left">چپ</option>
-              </select>
-              <button
-                type="button"
-                aria-label={`انتقال ${column.title} به بالا`}
-                disabled={index === 0}
-                onClick={() => moveColumn(column.field, arranged[index - 1].field)}
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                aria-label={`انتقال ${column.title} به پایین`}
-                disabled={index === arranged.length - 1}
-                onClick={() => {
-                  const next = [...arranged];
-                  [next[index], next[index + 1]] = [next[index + 1], next[index]];
-                  update({ columns: next });
-                }}
-              >
-                ↓
+                بازنشانی
               </button>
             </div>
-          ))}
-        </div>
-      </details>
+            <div className="main-table-visible-columns">
+              {arranged.map((column) => (
+                <label key={column.field}>
+                  <input
+                    type="checkbox"
+                    aria-label={`نمایش ${column.title}`}
+                    checked={!preferences.hidden.includes(column.field) || MANDATORY_WORK_COLUMNS.has(column.field)}
+                    disabled={MANDATORY_WORK_COLUMNS.has(column.field)}
+                    onChange={(event) =>
+                      update({
+                        hidden: event.target.checked
+                          ? preferences.hidden.filter((field) => field !== column.field)
+                          : [...preferences.hidden, column.field],
+                      })
+                    }
+                  />
+                  {column.title}
+                </label>
+              ))}
+            </div>
+            <details className="main-table-layouts">
+              <summary>چیدمان‌های ذخیره‌شده</summary>
+              <div className="main-table-preference-controls">
+                <input
+                  aria-label="نام چیدمان"
+                  placeholder="نام چیدمان"
+                  maxLength={80}
+                  value={layoutName}
+                  onChange={(event) => setLayoutName(event.target.value)}
+                />
+                <button
+                  type="button"
+                  disabled={!layoutName.trim()}
+                  onClick={() => {
+                    const next = [
+                      ...saved.filter((item) => item.name !== layoutName.trim()),
+                      { name: layoutName.trim(), layout: preferences },
+                    ].slice(-20);
+                    setSaved(next);
+                    persist(storageKey + ":layouts", next);
+                    setLayoutName("");
+                  }}
+                >
+                  ذخیرهٔ چیدمان
+                </button>
+                {saved.map((item) => (
+                  <span className="main-table-saved-layout" key={item.name}>
+                    <button type="button" onClick={() => update(item.layout)}>
+                      {item.name}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`حذف چیدمان ${item.name}`}
+                      onClick={() => {
+                        const next = saved.filter((layout) => layout.name !== item.name);
+                        setSaved(next);
+                        persist(storageKey + ":layouts", next);
+                      }}
+                    >
+                      ?
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </details>
+            {allowExport && (
+              <button
+                type="button"
+                onClick={() => {
+                  const exportColumns = ordered.filter((column) => column.field !== "native:عملیات");
+                  const data = [
+                    exportColumns.map((column) => csv(column.title)).join(","),
+                    ...filtered.map((row) => exportColumns.map((column) => csv(getText(row, column.field))).join(",")),
+                  ].join("\r\n");
+                  const url = URL.createObjectURL(new Blob(["\ufeff", data], { type: "text/csv;charset=utf-8" }));
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = "table.csv";
+                  link.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }}
+              >
+                خروجی CSV این صفحه
+              </button>
+            )}
+            <p>ستون‌ها را از دستگیرهٔ کنار عنوان بکشید؛ عرض را از لبهٔ ستون و ارتفاع را از پایین جدول تغییر دهید.</p>
+          </div>
+        </details>
+      </div>
       <TableScroll
         className="main-table-scroll"
         style={
           {
-            maxHeight: `min(${preferences.height}px, 75dvh)`,
+            maxHeight: preferences.manualHeight ? `${preferences.height}px` : `min(${preferences.height}px, 75dvh)`,
+            height: preferences.manualHeight ? `${preferences.height}px` : undefined,
             "--main-row-height": `${preferences.rowHeight}px`,
           } as CSSProperties
         }
@@ -437,21 +374,70 @@ export function MainTableGrid<T extends { id: string }>({
                   key={column.field}
                   scope="col"
                   data-column={column.field}
+                  onDragOver={(event) => {
+                    if (dragging) {
+                      event.preventDefault();
+                      event.currentTarget.dataset.dragOver = "true";
+                    }
+                  }}
+                  onDragLeave={(event) => {
+                    delete event.currentTarget.dataset.dragOver;
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    delete event.currentTarget.dataset.dragOver;
+                    moveColumn(
+                      dragging || event.dataTransfer.getData("text/plain"),
+                      column.field,
+                      event.clientX <=
+                        event.currentTarget.getBoundingClientRect().left +
+                          event.currentTarget.getBoundingClientRect().width / 2
+                    );
+                    setDragging("");
+                  }}
+                  onDragEnd={() => setDragging("")}
                   style={{ width: column.width, ...pin(column) }}
                 >
-                  <span
-                    draggable
-                    onDragStart={() => setDragging(column.field)}
-                    onDragOver={(event) => event.preventDefault()}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      moveColumn(dragging, column.field);
-                      setDragging("");
-                    }}
-                    className="main-table-heading"
-                  >
-                    {column.title}
-                  </span>
+                  <div className="main-table-heading-row">
+                    {column.field !== "native:عملیات" && (
+                      <button
+                        type="button"
+                        className="main-table-drag-handle"
+                        draggable
+                        aria-label={`جابجایی ستون ${column.title}`}
+                        onDragStart={(event) => {
+                          setDragging(column.field);
+                          event.dataTransfer.setData("text/plain", column.field);
+                          event.dataTransfer.effectAllowed = "move";
+                        }}
+                      >
+                        <GripVertical size={13} />
+                      </button>
+                    )}
+                    {column.field === "native:عملیات" ? (
+                      column.title
+                    ) : (
+                      <TableColumnFilter
+                        field={column.field}
+                        title={column.title}
+                        options={[...new Set(rows.map((row) => getText(row, column.field)))].map((value) => ({
+                          id: value,
+                          label: value || "بدون مقدار",
+                        }))}
+                        selected={
+                          filterContext && workColumnFields[column.field]
+                            ? filterContext.selected[workColumnFields[column.field]] || []
+                            : columnFilters[column.field] || []
+                        }
+                        onApply={(values) => {
+                          if (filterContext && workColumnFields[column.field])
+                            filterContext.onChange(workColumnFields[column.field], values);
+                          else setColumnFilters({ ...columnFilters, [column.field]: values });
+                        }}
+                        onSort={(direction) => update({ sort: column.field, direction })}
+                      />
+                    )}
+                  </div>
                   <button
                     type="button"
                     className="main-table-resizer"
@@ -530,7 +516,47 @@ export function MainTableGrid<T extends { id: string }>({
           </tbody>
         </table>
       </TableScroll>
-      {!filtered.length && search && <p className="main-table-empty">در این صفحه نتیجه‌ای پیدا نشد.</p>}
+      <button
+        type="button"
+        className="main-table-height-resizer"
+        aria-label="تغییر ارتفاع جدول"
+        onPointerDown={(event) => {
+          event.preventDefault();
+          const start = event.clientY;
+          const scroll = table.current?.closest<HTMLElement>(".main-table-scroll");
+          if (!scroll) return;
+          const initial = scroll.getBoundingClientRect().height;
+          let height = initial;
+          const move = (next: globalThis.PointerEvent) => {
+            height = Math.min(1000, Math.max(240, initial + next.clientY - start));
+            scroll.style.height = `${height}px`;
+            scroll.style.maxHeight = `${height}px`;
+          };
+          const done = () => {
+            document.removeEventListener("pointermove", move);
+            document.removeEventListener("pointerup", done);
+            document.removeEventListener("pointercancel", done);
+            update({ height, manualHeight: true });
+          };
+          document.addEventListener("pointermove", move);
+          document.addEventListener("pointerup", done, { once: true });
+          document.addEventListener("pointercancel", done, { once: true });
+        }}
+        onKeyDown={(event) => {
+          if (["ArrowUp", "ArrowDown"].includes(event.key)) {
+            event.preventDefault();
+            update({
+              height: Math.min(1000, Math.max(240, preferences.height + (event.key === "ArrowDown" ? 40 : -40))),
+              manualHeight: true,
+            });
+          }
+        }}
+      >
+        <GripHorizontal size={18} />
+      </button>
+      {!filtered.length && (
+        <p className="main-table-empty">با این فیلترها کاری پیدا نشد؛ فیلتر ستون را تغییر دهید یا پاک کنید.</p>
+      )}
     </div>
   );
 }
