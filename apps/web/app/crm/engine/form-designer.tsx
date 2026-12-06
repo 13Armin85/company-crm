@@ -421,15 +421,6 @@ export function FormDesigner({
           </Button>
         </div>
       </div>
-      <div className="engine-studio-overview">
-        <span>
-          <b>{attached.size.toLocaleString("fa-IR")}</b> ورودی در فرم
-        </span>
-        <span>
-          <b>{draft.sections.length.toLocaleString("fa-IR")}</b> بخش
-        </span>
-        <span>{columnCount ? `${columnCount.toLocaleString("fa-IR")} ستون در هر ردیف` : "چیدمان اختصاصی بخش‌ها"}</span>
-      </div>
       {(creatingField || editingField) && (
         <div
           className="engine-field-drawer-backdrop"
