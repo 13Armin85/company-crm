@@ -42,4 +42,19 @@ describe("ticket day/hour budgets and frozen clock", () => {
   it("does not run before work has started", () => {
     expect(renderToStaticMarkup(<TicketCountdown target="2026-12-05T10:00:00Z" active={false} />)).toBe("");
   });
+  it("uses a full-width day field with a separate hint, and retains numeric constraints", () => {
+    const html = renderToStaticMarkup(
+      <DurationInput daysOnly days="3" hours="0" onDays={() => {}} onHours={() => {}} />
+    );
+    expect(html).toContain('class="ticket-duration ticket-duration-single"');
+    expect(html).toContain("<span>تعداد روز</span>");
+    expect(html).toContain('inputMode="numeric" dir="ltr"');
+    expect(html).toContain('min="0" max="365" step="1"');
+    expect(html).toMatch(/<\/label><p class="ticket-hint">/);
+    const hoursOnly = renderToStaticMarkup(
+      <DurationInput hideDays days="0" hours="2" onDays={() => {}} onHours={() => {}} />
+    );
+    expect(hoursOnly).toContain('class="ticket-duration ticket-duration-single"');
+    expect(hoursOnly).toContain('max="23"');
+  });
 });

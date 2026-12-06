@@ -161,7 +161,7 @@ export function FormDesigner({
   viewMode?: "fields" | "layout" | "preview" | "versions";
 }) {
   const form = useEngineForm(entity.code),
-    activeSchema = useEngineSchema(entity.code),
+    activeSchema = useEngineSchema(viewMode === "preview" ? entity.code : ""),
     parent = entities.find((e) => e.id === entity.parent),
     parentForm = useEngineForm(parent?.code || "", Boolean(parent));
   const { data: roles = [] } = useOrganizationRoles(),
@@ -421,7 +421,6 @@ export function FormDesigner({
           <b>{draft.sections.length.toLocaleString("fa-IR")}</b> بخش
         </span>
         <span>{columnCount ? `${columnCount.toLocaleString("fa-IR")} ستون در هر ردیف` : "چیدمان اختصاصی بخش‌ها"}</span>
-        <a href={`#form-preview-${entity.code}`}>مشاهدهٔ پیش‌نمایش زنده ↓</a>
       </div>
       {(creatingField || editingField) && (
         <div
@@ -1089,28 +1088,26 @@ export function FormDesigner({
           </DndContext>
         </fieldset>
       </div>
-      <section
-        id={`form-preview-${entity.code}`}
-        className="engine-live-preview"
-        hidden={viewMode !== "preview" && viewMode !== "layout"}
-      >
-        <header className="engine-studio-preview-heading">
-          <div>
-            <span className="engine-eyebrow">همان چیدمان فرم اصلی</span>
-            <h3>پیش‌نمایش زندهٔ فرم</h3>
-          </div>
-          <p>تغییر ستون‌ها و ورودی‌ها همین‌جا نمایش داده می‌شود. برای نمایش به کاربران، «اعمال روی فرم» را بزنید.</p>
-        </header>
-        {activeSchema.isLoading ? <p role="status">در حال دریافت فرم…</p> : null}
-        {activeSchema.error ? <p role="alert">دریافت فرم انجام نشد.</p> : null}
-        {previewSchema && (
-          <div className="engine-form-preview-frame">
-            <div className="engine-record-form">
-              <SchemaDrivenForm schema={previewSchema} values={preview} onChange={setPreview} {...transport} />
+      {viewMode === "preview" && (
+        <section id={`form-preview-${entity.code}`} className="engine-live-preview">
+          <header className="engine-studio-preview-heading">
+            <div>
+              <span className="engine-eyebrow">همان چیدمان فرم اصلی</span>
+              <h3>پیش‌نمایش زندهٔ فرم</h3>
             </div>
-          </div>
-        )}
-      </section>
+            <p>تغییر ستون‌ها و ورودی‌ها همین‌جا نمایش داده می‌شود. برای نمایش به کاربران، «اعمال روی فرم» را بزنید.</p>
+          </header>
+          {activeSchema.isLoading ? <p role="status">در حال دریافت فرم…</p> : null}
+          {activeSchema.error ? <p role="alert">دریافت فرم انجام نشد.</p> : null}
+          {previewSchema && (
+            <div className="engine-form-preview-frame">
+              <div className="engine-record-form">
+                <SchemaDrivenForm schema={previewSchema} values={preview} onChange={setPreview} {...transport} />
+              </div>
+            </div>
+          )}
+        </section>
+      )}
       <section className="engine-version-history" hidden={viewMode !== "versions"}>
         <h3>نسخه‌های قبلی فرم</h3>
         <label>

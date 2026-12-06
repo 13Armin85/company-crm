@@ -4053,7 +4053,14 @@ h4 {
   padding: 6px 8px;
 }
 .team-action-menu {
-  inset-block-start: 36px;
+  inset-block-start: auto;
+  inset-inline-end: auto;
+  z-index: 160;
+  width: min(230px, calc(100vw - 24px));
+  min-width: 0;
+  max-height: min(360px, var(--anchor-max-height, calc(100dvh - 24px)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .notification-list article,
 .inbox-list article {

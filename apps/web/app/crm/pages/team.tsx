@@ -159,7 +159,13 @@ export default function TeamPage() {
                         <MenuButton className="plain-icon" aria-label={`عملیات ${member.displayName}`}>
                           <MoreHorizontal size={18} />
                         </MenuButton>
-                        <MenuItems className="action-menu team-action-menu">
+                        <MenuItems
+                          className="action-menu team-action-menu"
+                          anchor={{ to: "bottom end", gap: 6, padding: 12 }}
+                          portal
+                          modal={false}
+                          dir="rtl"
+                        >
                           <UserActionItems
                             member={member}
                             can={access.can}

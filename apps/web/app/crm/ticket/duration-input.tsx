@@ -14,14 +14,16 @@ export function DurationInput({
   daysOnly?: boolean;
 }) {
   return (
-    <fieldset className="ticket-duration">
+    <fieldset className={`ticket-duration${daysOnly || hideDays ? " ticket-duration-single" : ""}`}>
       <legend>مدت انجام از شروع کار</legend>
       {!hideDays && (
         <label>
-          تعداد روز
+          <span>تعداد روز</span>
           <input
             aria-label="مدت انجام — روز"
             type="number"
+            inputMode="numeric"
+            dir="ltr"
             min="0"
             max="365"
             step="1"
@@ -32,10 +34,12 @@ export function DurationInput({
       )}
       {!daysOnly && (
         <label>
-          ساعت
+          <span>ساعت</span>
           <input
             aria-label="مدت انجام — ساعت"
             type="number"
+            inputMode="numeric"
+            dir="ltr"
             min="0"
             max="23"
             step="1"
