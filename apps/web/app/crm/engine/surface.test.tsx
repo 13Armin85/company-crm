@@ -260,7 +260,8 @@ describe("native form customization", () => {
       );
     const html = renderTable();
     expect(html).toMatch(/<td data-column="field:score"[^>]*>.*?<span class="crm-auto-scroll">7<\/span>/);
-    expect(html.indexOf("امتیاز")).toBeLessThan(html.indexOf("نام نقش"));
+    const header = html.split("<thead>")[1].split("</thead>")[0];
+    expect(header.indexOf('data-column="field:score"')).toBeLessThan(header.indexOf('data-column="native:نام نقش"'));
     expect(html).not.toContain("متن مخفی جدول");
     client.setQueryData(["entity-engine", slug, "surface", "surfaces/roles/"], {
       ...data,

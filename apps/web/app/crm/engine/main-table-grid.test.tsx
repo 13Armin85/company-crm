@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { MainTableGrid, readGridPreferences } from "./main-table-grid";
+import { MainTableGrid, readGridPreferences, readLayout } from "./main-table-grid";
 import { canonicalSurfaceColumns } from "./column-aliases";
 import { dataViewDefinition } from "./view-types";
 import type { ViewDefinition } from "./view-types";
@@ -8,6 +8,28 @@ import { primaryTablePath } from "./entity-records";
 import { columnFilterField } from "./table-column-filter";
 
 describe("one primary table", () => {
+  it("restores new appearance preferences while accepting older saved layouts", () => {
+    expect(readLayout({ columns: [], rowHeight: 48, height: 320 })).toMatchObject({
+      fontSize: 13,
+      alignment: "start",
+      striped: false,
+      gridLines: false,
+      rowHeight: 48,
+      height: 320,
+    });
+    expect(readLayout({ fontSize: 15, alignment: "center", striped: true, gridLines: true })).toMatchObject({
+      fontSize: 15,
+      alignment: "center",
+      striped: true,
+      gridLines: true,
+    });
+    expect(readLayout({ fontSize: 900, alignment: "unsafe", striped: "true", gridLines: 1 })).toMatchObject({
+      fontSize: 13,
+      alignment: "start",
+      striped: false,
+      gridLines: false,
+    });
+  });
   it("uses server filtering for published form columns and their native aliases", () => {
     expect(columnFilterField("engine:title")).toBe("title");
     expect(columnFilterField("engine:assignee")).toBe("assignee");
@@ -61,8 +83,9 @@ describe("one primary table", () => {
     expect(html).toContain("تغییر ارتفاع جدول");
     expect(html).toContain("فیلتر ستون عنوان");
     expect(html).not.toContain("بدون سنجاق");
-    expect(html).toContain("ذخیرهٔ چیدمان");
-    expect(html).toContain("نمایش عنوان");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("aria-controls=");
+    expect(html).not.toContain('aria-label="تنظیمات جدول"');
     expect(html).toContain('class=" main-native-table"');
     expect(html).not.toContain('class="schema-data-grid"');
     expect(html).not.toContain("خروجی CSV این صفحه");

@@ -1,7 +1,7 @@
-import { Fragment, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useContext, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import { TableScroll } from "@plane/ui";
-import { GripHorizontal, GripVertical, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ChevronLeft, GripHorizontal, GripVertical, SlidersHorizontal, X } from "lucide-react";
 import { TableColumnFilter, TableColumnFilterContext, columnFilterField } from "./table-column-filter";
 const MANDATORY_WORK_COLUMNS = new Set([
   "native:عملیات",
@@ -19,6 +19,10 @@ type Layout = Preferences & {
   sort: string;
   direction: "asc" | "desc";
   group: string;
+  fontSize: number;
+  striped: boolean;
+  gridLines: boolean;
+  alignment: "start" | "center";
 };
 type SavedLayout = { name: string; layout: Layout };
 export function readGridPreferences(value: unknown): Preferences {
@@ -38,7 +42,7 @@ export function readGridPreferences(value: unknown): Preferences {
     rowHeight: [48, 64, 88].includes(Number(data.rowHeight)) ? Number(data.rowHeight) : 64,
   };
 }
-function readLayout(value: unknown): Layout {
+export function readLayout(value: unknown): Layout {
   const data = value && typeof value === "object" ? (value as Partial<Layout>) : {};
   return {
     ...readGridPreferences(value),
@@ -47,6 +51,10 @@ function readLayout(value: unknown): Layout {
     sort: typeof data.sort === "string" ? data.sort : "",
     direction: data.direction === "desc" ? "desc" : "asc",
     group: typeof data.group === "string" ? data.group : "",
+    fontSize: [11, 13, 15].includes(Number(data.fontSize)) ? Number(data.fontSize) : 13,
+    striped: data.striped === true,
+    gridLines: data.gridLines === true,
+    alignment: data.alignment === "center" ? "center" : "start",
   };
 }
 function stored<T>(key: string, fallback: T): T {
@@ -99,6 +107,10 @@ export function MainTableGrid<T extends { id: string }>({
       : [];
   });
   const [layoutName, setLayoutName] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsId = useId();
+  const [columnSearch, setColumnSearch] = useState("");
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const search = "";
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
   const filterContext = useContext(TableColumnFilterContext);
@@ -156,6 +168,15 @@ export function MainTableGrid<T extends { id: string }>({
     }
     return result;
   }, [rows, columns, search, preferences.sort, preferences.group, preferences.direction, getText, columnFilters]);
+  const groupCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (preferences.group)
+      for (const row of filtered) {
+        const key = getText(row, preferences.group) || "بدون مقدار";
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+    return counts;
+  }, [filtered, preferences.group, getText]);
   const moveColumn = (from: string, to: string, after = false) => {
     const item = arranged.find((column) => column.field === from);
     if (!item || from === to || from === "native:عملیات") return;
@@ -219,62 +240,218 @@ export function MainTableGrid<T extends { id: string }>({
       )}
       <div className="main-table-topbar">
         {toolbar}
-        <details className="main-table-preferences main-table-preferences-simple">
-          <summary>
-            <SlidersHorizontal size={15} />
-            تنظیم جدول
-          </summary>
-          <div className="main-table-simple-panel">
-            <div className="main-table-preference-controls">
-              <label>
-                فاصلهٔ ردیف‌ها
-                <select
-                  aria-label="فاصلهٔ ردیف‌ها"
-                  value={preferences.rowHeight}
-                  onChange={(event) => update({ rowHeight: Number(event.target.value) })}
-                >
-                  <option value="48">فشرده</option>
-                  <option value="64">معمولی</option>
-                  <option value="88">باز</option>
-                </select>
-              </label>
-              <button
-                type="button"
-                onClick={() =>
-                  update({
-                    columns: [],
-                    hidden: [],
-                    height: 640,
-                    rowHeight: 64,
-                    manualHeight: false,
-                    sort: "",
-                    group: "",
-                  })
-                }
-              >
-                بازنشانی
-              </button>
-            </div>
-            <div className="main-table-visible-columns">
-              {arranged.map((column) => (
-                <label key={column.field}>
+        <button
+          type="button"
+          className="main-table-settings-button"
+          aria-expanded={settingsOpen}
+          aria-controls={settingsId}
+          onClick={() => setSettingsOpen((previous) => !previous)}
+        >
+          <SlidersHorizontal size={15} />
+          تنظیم جدول
+        </button>
+        {settingsOpen && (
+          <div
+            id={settingsId}
+            className="main-table-preferences main-table-simple-panel"
+            role="region"
+            aria-label="تنظیمات جدول"
+          >
+            <fieldset className="main-table-settings-section">
+              <legend>نمایش جدول</legend>
+              <div className="main-table-settings-fields">
+                <label>
+                  فاصلهٔ ردیف‌ها
+                  <select
+                    aria-label="فاصلهٔ ردیف‌ها"
+                    value={preferences.rowHeight}
+                    onChange={(event) => update({ rowHeight: Number(event.target.value) })}
+                  >
+                    <option value="48">فشرده</option>
+                    <option value="64">معمولی</option>
+                    <option value="88">باز</option>
+                  </select>
+                </label>
+                <label>
+                  اندازهٔ متن
+                  <select
+                    aria-label="اندازهٔ متن جدول"
+                    value={preferences.fontSize}
+                    onChange={(event) => update({ fontSize: Number(event.target.value) })}
+                  >
+                    <option value="11">کوچک</option>
+                    <option value="13">معمولی</option>
+                    <option value="15">بزرگ</option>
+                  </select>
+                </label>
+                <label>
+                  تراز محتوا
+                  <select
+                    aria-label="تراز محتوای جدول"
+                    value={preferences.alignment}
+                    onChange={(event) => update({ alignment: event.target.value === "center" ? "center" : "start" })}
+                  >
+                    <option value="start">راست‌چین</option>
+                    <option value="center">وسط‌چین</option>
+                  </select>
+                </label>
+              </div>
+              <div className="main-table-settings-toggles">
+                <label>
                   <input
                     type="checkbox"
-                    aria-label={`نمایش ${column.title}`}
-                    checked={!preferences.hidden.includes(column.field) || MANDATORY_WORK_COLUMNS.has(column.field)}
-                    disabled={MANDATORY_WORK_COLUMNS.has(column.field)}
-                    onChange={(event) =>
-                      update({
-                        hidden: event.target.checked
-                          ? preferences.hidden.filter((field) => field !== column.field)
-                          : [...preferences.hidden, column.field],
-                      })
-                    }
+                    checked={preferences.striped}
+                    onChange={(event) => update({ striped: event.target.checked })}
                   />
-                  {column.title}
+                  رنگ‌بندی یک‌درمیان ردیف‌ها
                 </label>
-              ))}
-            </div>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={preferences.gridLines}
+                    onChange={(event) => update({ gridLines: event.target.checked })}
+                  />
+                  خطوط بین ستون‌ها
+                </label>
+              </div>
+            </fieldset>
+            <fieldset className="main-table-settings-section">
+              <legend>اندازه و چیدمان</legend>
+              <div className="main-table-preference-controls">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const available = table.current?.closest<HTMLElement>(".main-table-scroll")?.clientWidth;
+                    if (!available || !ordered.length) return;
+                    const actionsWidth = ordered.find((column) => column.field === "native:عملیات")?.width || 0;
+                    const width = Math.min(
+                      800,
+                      Math.max(
+                        100,
+                        Math.floor((available - actionsWidth) / Math.max(1, ordered.length - (actionsWidth ? 1 : 0)))
+                      )
+                    );
+                    update({
+                      columns: arranged.map((column) =>
+                        ordered.includes(column) && column.field !== "native:عملیات" ? { ...column, width } : column
+                      ),
+                    });
+                  }}
+                >
+                  متناسب با عرض صفحه
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    update({
+                      columns: arranged.map((column) => ({
+                        ...column,
+                        width: columns.find((original) => original.field === column.field)?.width || 180,
+                      })),
+                      height: 640,
+                      manualHeight: false,
+                    })
+                  }
+                >
+                  بازنشانی اندازه‌ها
+                </button>
+                <button type="button" onClick={() => update({ height: 640, manualHeight: false })}>
+                  ارتفاع خودکار
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    update({
+                      columns: [],
+                      hidden: [],
+                      height: 640,
+                      rowHeight: 64,
+                      manualHeight: false,
+                      sort: "",
+                      group: "",
+                      fontSize: 13,
+                      striped: false,
+                      gridLines: false,
+                      alignment: "start",
+                    })
+                  }
+                >
+                  بازنشانی همهٔ تنظیمات
+                </button>
+              </div>
+              <p>ستون‌ها را از دستگیرهٔ کنار عنوان بکشید؛ عرض را از لبهٔ ستون و ارتفاع را از پایین جدول تغییر دهید.</p>
+            </fieldset>
+            <fieldset className="main-table-settings-section">
+              <legend>ستون‌های قابل نمایش</legend>
+              <div className="main-table-preference-controls">
+                <input
+                  aria-label="جستجو در ستون‌های جدول"
+                  placeholder="جستجوی ستون…"
+                  value={columnSearch}
+                  onChange={(event) => setColumnSearch(event.target.value)}
+                />
+                <button type="button" onClick={() => update({ hidden: [] })}>
+                  نمایش همهٔ ستون‌ها
+                </button>
+              </div>
+              <div className="main-table-visible-columns">
+                {arranged
+                  .filter((column) =>
+                    column.title.toLocaleLowerCase().includes(columnSearch.trim().toLocaleLowerCase())
+                  )
+                  .map((column) => (
+                    <label key={column.field}>
+                      <input
+                        type="checkbox"
+                        aria-label={`نمایش ${column.title}`}
+                        checked={!preferences.hidden.includes(column.field) || MANDATORY_WORK_COLUMNS.has(column.field)}
+                        disabled={MANDATORY_WORK_COLUMNS.has(column.field)}
+                        onChange={(event) =>
+                          update({
+                            hidden: event.target.checked
+                              ? preferences.hidden.filter((field) => field !== column.field)
+                              : [...preferences.hidden, column.field],
+                          })
+                        }
+                      />
+                      {column.title}
+                    </label>
+                  ))}
+              </div>
+            </fieldset>
+            <details className="main-table-settings-section main-table-group-settings">
+              <summary>گروه‌بندی ردیف‌های این صفحه</summary>
+              <label>
+                گروه‌بندی بر اساس
+                <select
+                  aria-label="گروه‌بندی ردیف‌های این صفحه"
+                  value={preferences.group}
+                  onChange={(event) => {
+                    setCollapsedGroups(new Set());
+                    update({ group: event.target.value });
+                  }}
+                >
+                  <option value="">بدون گروه‌بندی</option>
+                  {arranged
+                    .filter((column) => column.field !== "native:عملیات")
+                    .map((column) => (
+                      <option key={column.field} value={column.field}>
+                        {column.title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              {preferences.group && (
+                <div className="main-table-preference-controls">
+                  <button type="button" onClick={() => setCollapsedGroups(new Set())}>
+                    بازکردن گروه‌ها
+                  </button>
+                  <button type="button" onClick={() => setCollapsedGroups(new Set(groupCounts.keys()))}>
+                    بستن گروه‌ها
+                  </button>
+                </div>
+              )}
+            </details>
             <details className="main-table-layouts">
               <summary>چیدمان‌های ذخیره‌شده</summary>
               <div className="main-table-preference-controls">
@@ -314,7 +491,7 @@ export function MainTableGrid<T extends { id: string }>({
                         persist(storageKey + ":layouts", next);
                       }}
                     >
-                      ?
+                      <X size={14} aria-hidden />
                     </button>
                   </span>
                 ))}
@@ -340,9 +517,9 @@ export function MainTableGrid<T extends { id: string }>({
                 خروجی CSV این صفحه
               </button>
             )}
-            <p>ستون‌ها را از دستگیرهٔ کنار عنوان بکشید؛ عرض را از لبهٔ ستون و ارتفاع را از پایین جدول تغییر دهید.</p>
+            <p className="main-table-settings-note">تنظیمات برای حساب شما در این مرورگر ذخیره می‌شود.</p>
           </div>
-        </details>
+        )}
       </div>
       <TableScroll
         className="main-table-scroll"
@@ -356,12 +533,16 @@ export function MainTableGrid<T extends { id: string }>({
       >
         <table
           ref={table}
-          className={`${tableClassName || ""} main-native-table`}
-          style={{
-            width: ordered.reduce((total, column) => total + column.width, 0),
-            minWidth: "100%",
-            tableLayout: "fixed",
-          }}
+          className={`${tableClassName || ""} main-native-table${preferences.striped ? " main-table-striped" : ""}${preferences.gridLines ? " main-table-grid-lines" : ""}`}
+          data-alignment={preferences.alignment}
+          style={
+            {
+              width: ordered.reduce((total, column) => total + column.width, 0),
+              minWidth: "100%",
+              tableLayout: "fixed",
+              "--main-table-font-size": `${preferences.fontSize}px`,
+            } as CSSProperties
+          }
         >
           <colgroup>
             {ordered.map((column) => (
@@ -478,10 +659,29 @@ export function MainTableGrid<T extends { id: string }>({
                 <Fragment key={row.id}>
                   {showGroup && (
                     <tr className="main-table-group">
-                      <td colSpan={ordered.length}>{group}</td>
+                      <td colSpan={ordered.length}>
+                        <button
+                          type="button"
+                          className="main-table-group-toggle"
+                          aria-expanded={!collapsedGroups.has(group)}
+                          onClick={() =>
+                            setCollapsedGroups((previous) => {
+                              const next = new Set(previous);
+                              if (next.has(group)) next.delete(group);
+                              else next.add(group);
+                              return next;
+                            })
+                          }
+                        >
+                          {collapsedGroups.has(group) ? <ChevronLeft size={15} /> : <ChevronDown size={15} />}
+                          <span>{group}</span>
+                          <small>{(groupCounts.get(group) || 0).toLocaleString("fa-IR")} مورد</small>
+                        </button>
+                      </td>
                     </tr>
                   )}
                   <tr
+                    hidden={Boolean(group && collapsedGroups.has(group))}
                     className={rowClassName?.(row)}
                     data-entry-key={row.id}
                     tabIndex={onRowClick ? 0 : undefined}

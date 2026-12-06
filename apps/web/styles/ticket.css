@@ -1,6 +1,7 @@
 /* Ticket 5: target-time card, overdue banner, referral card, history timeline, dialogs and routing rules. */
 .ticket-core {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   margin-block: 12px;
   min-width: 0;
@@ -8,6 +9,8 @@
 }
 .ticket-core-grid {
   display: grid;
+  min-width: 0;
+  width: 100%;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
   gap: 12px;
   align-items: start;
@@ -996,6 +999,8 @@
 /* ۶.۲ header: number + title, status, actions; then the facts line. */
 .ticket-header {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 10px;
   padding: 14px 16px;
   border: 1px solid var(--border);

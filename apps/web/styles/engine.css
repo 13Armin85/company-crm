@@ -6442,6 +6442,110 @@ body:has(.engine-workspace) .selector-single-option[data-selected] {
   border-radius: 10px;
   background: var(--surface);
 }
+.main-table-settings-section {
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.main-table-settings-section legend,
+.main-table-settings-section > summary {
+  padding-inline: 5px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.main-table-settings-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 12px;
+}
+.main-table-settings-fields label,
+.main-table-group-settings > label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font-size: 12px;
+}
+.main-table-settings-fields select,
+.main-table-group-settings select,
+.main-table-settings-section input:not([type="checkbox"]) {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+}
+.main-table-settings-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin-top: 12px;
+}
+.main-table-settings-toggles label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+.main-table-settings-toggles input {
+  width: 15px;
+  min-height: 15px;
+}
+.main-table-group-settings > label {
+  margin-top: 12px;
+}
+.main-table-settings-note,
+.main-table-settings-section p {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.8;
+}
+.main-native-table tbody tr[data-entry-key] > td {
+  font-size: var(--main-table-font-size, 13px);
+}
+.main-native-table.main-table-striped tbody tr[data-entry-key]:nth-child(even) > td {
+  background: var(--surface-soft) !important;
+}
+.main-native-table.main-table-grid-lines tbody td[data-column] {
+  border-inline-end: 1px solid var(--border);
+}
+.main-native-table[data-alignment="center"] tbody td[data-column] {
+  text-align: center;
+}
+.main-native-table[data-alignment="center"] .main-table-cell-content > div {
+  justify-content: center;
+}
+.main-table-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.main-table-group-toggle > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.main-table-group-toggle small {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.main-native-table tr[hidden] {
+  display: none;
+}
 .main-table-visible-columns {
   display: flex;
   flex-wrap: wrap;
@@ -6637,22 +6741,31 @@ body:has(.engine-workspace) .selector-single-option[data-selected] {
   gap: 4px;
   padding: 4px 8px;
 }
-.main-table-topbar > .main-table-preferences-simple {
+.main-table-topbar > .main-table-settings-button {
   grid-column: 2;
   grid-row: 1;
   margin: 0;
-  padding: 4px;
+  padding: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
-.main-table-topbar > details[open] {
-  display: contents;
+.main-table-settings-button[aria-expanded="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
-.main-table-topbar > details[open] > summary {
-  grid-column: 2;
-  grid-row: 1;
-}
-.main-table-topbar > details[open] > .main-table-simple-panel {
+.main-table-topbar > .main-table-simple-panel {
   grid-column: 1 / -1;
   grid-row: 2;
+  min-width: 0;
 }
 .main-table-topbar .work-table-query-row {
   padding: 0;
@@ -6662,12 +6775,11 @@ body:has(.engine-workspace) .selector-single-option[data-selected] {
   .main-table-topbar {
     grid-template-columns: minmax(0, 1fr);
   }
-  .main-table-topbar > .main-table-preferences-simple,
-  .main-table-topbar > details[open] > summary {
+  .main-table-topbar > .main-table-settings-button {
     grid-column: 1;
     grid-row: 2;
   }
-  .main-table-topbar > details[open] > .main-table-simple-panel {
+  .main-table-topbar > .main-table-simple-panel {
     grid-row: 3;
   }
 }
