@@ -1,7 +1,7 @@
 import { ScrollableTable } from "@plane/ui";
 import { ErrorNotice } from "../error-state";
 import { Children, cloneElement, isValidElement, useContext, useEffect, useState } from "react";
-import type { FormEvent, FormHTMLAttributes, ReactElement, ReactNode } from "react";
+import type { CSSProperties, FormEvent, FormHTMLAttributes, ReactElement, ReactNode } from "react";
 import { QueryClientContext, useIsFetching, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { Settings2 } from "lucide-react";
@@ -45,6 +45,7 @@ export interface NativeField {
   aliases: string[];
 }
 export interface SurfaceDefinition {
+  form_columns?: 1 | 2 | 3;
   native: Record<
     string,
     { required?: boolean; hidden?: boolean; title?: string; placeholder?: string; help_text?: string }
@@ -54,6 +55,7 @@ export interface SurfaceDefinition {
   table_tabs?: { id: string; title: string; columns: string[] }[];
 }
 export interface SurfaceSchema {
+  form_columns?: 1 | 2 | 3 | null;
   code: string;
   title: string;
   path: string;
@@ -118,8 +120,29 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
-/** Apply native field settings without replacing the page's business controls. */
-export function configureNativeFields(children: ReactNode, fields: NativeField[]): ReactNode {
+function nativeField(node: ReactNode, fields: NativeField[]) {
+  if (!isValidElement<Record<string, unknown>>(node)) return undefined;
+  const props = node.props;
+  const label =
+    typeof props.label === "string"
+      ? props.label
+      : node.type === "label"
+        ? textOf(
+            Children.toArray(props.children as ReactNode).find(
+              (child) => typeof child === "string" || (isValidElement(child) && child.type === "span")
+            )
+          ).trim()
+        : "";
+  return fields.find(
+    (field) => props["data-surface-field"] === field.code || field.title === label || field.aliases.includes(label)
+  );
+}
+
+export const surfaceFormColumns = (surface?: SurfaceSchema) =>
+  surface?.form_columns ?? surface?.definition.form_columns ?? surface?.form?.layout.columns;
+
+/** Apply settings and group adjacent fields while retaining their business controls and surrounding content. */
+export function configureNativeFields(children: ReactNode, fields: NativeField[], columns?: 1 | 2 | 3): ReactNode {
   const controls = (node: ReactNode, field: NativeField): ReactNode =>
     Children.map(node, (child) => {
       if (!isValidElement<Record<string, unknown>>(child)) return child;
@@ -131,7 +154,7 @@ export function configureNativeFields(children: ReactNode, fields: NativeField[]
         });
       return props.children ? cloneElement(child, { children: controls(props.children as ReactNode, field) }) : child;
     });
-  return Children.map(children, (child) => {
+  const configured = Children.map(children, (child) => {
     if (!isValidElement<Record<string, unknown>>(child)) return child;
     const props = child.props;
     const label =
@@ -144,9 +167,7 @@ export function configureNativeFields(children: ReactNode, fields: NativeField[]
               )
             ).trim()
           : "";
-    const field = fields.find(
-      (f) => props["data-surface-field"] === f.code || f.title === label || f.aliases.includes(label)
-    );
+    const field = nativeField(child, fields);
     if (field) {
       if (field.hidden) return null;
       if (typeof child.type === "string" && ["input", "textarea", "select"].includes(child.type))
@@ -160,10 +181,10 @@ export function configureNativeFields(children: ReactNode, fields: NativeField[]
             {field.help_text && <small className="surface-field-help">{field.help_text}</small>}
           </label>
         );
-      const configured = props["data-surface-field"]
+      const fieldChildren = props["data-surface-field"]
         ? configureNativeFields(props.children as ReactNode, fields)
         : (props.children as ReactNode);
-      const content = Children.map(controls(configured, field), (item) => {
+      const content = Children.map(controls(fieldChildren, field), (item) => {
         if (typeof item === "string" && item.trim() === label) return field.title;
         if (
           child.type === "label" &&
@@ -190,9 +211,44 @@ export function configureNativeFields(children: ReactNode, fields: NativeField[]
       });
     }
     return props.children
-      ? cloneElement(child, { children: configureNativeFields(props.children as ReactNode, fields) })
+      ? cloneElement(child, { children: configureNativeFields(props.children as ReactNode, fields, columns) })
       : child;
   });
+  if (!columns) return configured;
+  const result: ReactNode[] = [];
+  let group: { node: ReactElement; field: NativeField }[] = [];
+  const flush = () => {
+    if (!group.length) return;
+    result.push(
+      <div className="surface-form-layout" key={`fields-${group[0].node.key}`}>
+        <div
+          className="surface-layout-grid"
+          data-columns={columns}
+          style={{ "--surface-columns": columns } as CSSProperties}
+        >
+          {group.map(({ node, field }) => (
+            <div
+              className={`surface-layout-item${["long_text", "rich_text", "file"].includes(field.kind) ? " is-wide" : ""}`}
+              key={node.key}
+            >
+              {node}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+    group = [];
+  };
+  for (const node of Children.toArray(configured)) {
+    const field = nativeField(node, fields);
+    if (field && isValidElement(node)) group.push({ node, field });
+    else {
+      flush();
+      result.push(node);
+    }
+  }
+  flush();
+  return result;
 }
 
 export function ConfiguredFields({ code, children }: { code: string; children: ReactNode }) {
@@ -202,7 +258,7 @@ export function ConfiguredFields({ code, children }: { code: string; children: R
 
 function ConnectedFields({ code, children }: { code: string; children: ReactNode }) {
   const config = useSurface(code);
-  return <>{configureNativeFields(children, config.data?.native_fields || [])}</>;
+  return <>{configureNativeFields(children, config.data?.native_fields || [], surfaceFormColumns(config.data))}</>;
 }
 
 export function useSurfaceTransport(code: string, record = "", engine = false) {
@@ -295,7 +351,8 @@ export function SurfaceForm({
     >
       {configureNativeFields(
         content.filter((node) => !isAction(node)),
-        config.data?.native_fields || []
+        config.data?.native_fields || [],
+        surfaceFormColumns(config.data)
       )}
       <ErrorNotice message={failure && errorMessage(failure, "تنظیمات فرم دریافت نشد. دوباره تلاش کنید.")} />
       {!!config.data?.schema.fields.length && (
@@ -352,7 +409,7 @@ export function SurfaceFields({
   }, [dirty, formKey, setDirty]);
   return (
     <>
-      {configureNativeFields(children, config.data?.native_fields || [])}
+      {configureNativeFields(children, config.data?.native_fields || [], surfaceFormColumns(config.data))}
       <ErrorNotice message={(config.error || stored.error) && "دریافت اطلاعات تکمیلی انجام نشد."} />
       {!!config.data?.schema.fields.length && (
         <div className="surface-extra-fields">

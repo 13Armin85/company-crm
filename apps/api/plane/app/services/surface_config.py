@@ -404,6 +404,7 @@ def surface_schema(workspace, code, user, request=None):
     }
     engine_fields = []
     form_definition = None
+    form_columns = definition.get("form_columns")
     if spec.get("engine"):
         entity = EntityType.objects.filter(workspace=workspace, code=spec["engine"], parent__isnull=True).first()
         if entity:
@@ -423,7 +424,13 @@ def surface_schema(workspace, code, user, request=None):
             from .entity_lookups import lookup_allowed
 
             engine_roles = role_ids(user, workspace)
-            _, definitions = schema_fields(entity)
+            engine_layout, definitions = schema_fields(entity)
+            if engine_layout.get("columns") in (1, 2, 3):
+                form_columns = engine_layout["columns"]
+            elif engine_layout.get("sections"):
+                counts = {section.get("columns", 1) for section in engine_layout["sections"]}
+                if len(counts) == 1:
+                    form_columns = counts.pop()
             table_fields.extend(
                 {**field, "options_surface": entity.code}
                 for field in definitions.values()
@@ -452,6 +459,7 @@ def surface_schema(workspace, code, user, request=None):
         "engine": spec.get("engine"),
         "presentation_only": spec.get("presentation_only", False),
         "form": form_definition,
+        "form_columns": form_columns,
         "revision": row.revision if row else 0,
         "definition": definition,
         "native_fields": [
@@ -476,11 +484,12 @@ def surface_schema(workspace, code, user, request=None):
             "defaults": defaults,
             "layout": {
                 "tabs": [],
+                **({"columns": form_columns} if form_columns else {}),
                 "sections": [
                     {
                         "id": "extra",
                         "title": "اطلاعات تکمیلی",
-                        "columns": 2,
+                        "columns": form_columns or 2,
                         "bindings": [{"field": key} for key in fields],
                     }
                 ],
@@ -495,8 +504,14 @@ def validate_definition(workspace, code, definition):
         "fields",
         "columns",
         "table_tabs",
+        "form_columns",
     }:
         raise ValidationError("ساختار تنظیمات صفحه معتبر نیست.")
+    if "form_columns" in definition and (
+        type(definition["form_columns"]) is not int
+        or definition["form_columns"] not in (1, 2, 3)
+    ):
+        raise ValidationError("تعداد ستون‌های فرم باید ۱، ۲ یا ۳ باشد.")
     if not isinstance(definition.get("native", {}), dict) or not isinstance(definition.get("fields", []), list):
         raise ValidationError("فهرست فیلدهای فرم معتبر نیست.")
     definition = canonical_work_columns(code, definition)

@@ -16,8 +16,9 @@ import {
   Info,
   RotateCcw,
   ChevronLeft,
+  Eye,
 } from "lucide-react";
-import { SearchableSelect, normalizePersianSearch } from "@plane/ui";
+import { SchemaDrivenForm, SearchableSelect, normalizePersianSearch } from "@plane/ui";
 import type { FieldBinding, FieldKind, FormLayoutSchema } from "@plane/ui";
 import { Button, Skeleton } from "../components";
 import { useUIStore } from "../store";
@@ -27,6 +28,9 @@ import { useSurface } from "./surface";
 import type { SurfaceDefinition, SurfaceSchema, SurfaceDesigner } from "./surface";
 import { StudioError, studioInputError } from "./studio-feedback";
 import { toFa } from "../utils";
+import { FormColumnPicker } from "./form-column-picker";
+import { formColumnCount, formWithColumns } from "./form-layout";
+import { surfacePreviewSchema } from "./surface-form-layout";
 
 export function reorderColumn(columns: string[], index: number, direction: -1 | 1) {
   const next = [...columns],
@@ -284,6 +288,7 @@ export function PageEditor({
   const query = useSurface(code),
     mutation = useEngineMutation();
   const [createdFields, setCreatedFields] = useState<FieldDefinition[]>([]);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
   const [params] = useSearchParams();
   const [mode, setMode] = useState(params.get("mode") === "columns" ? "columns" : "form");
@@ -510,6 +515,21 @@ export function PageEditor({
         <fieldset className="studio-editor-controls" disabled={!designer.can_publish || mutation.isPending}>
           {currentMode === "form" && (
             <>
+              <div className="studio-form-layout-toolbar">
+                <div>
+                  <strong>چیدمان فرم</strong>
+                  <small>تعداد ورودی‌ها در هر ردیف؛ پس از ذخیره در فرم اصلی هم اعمال می‌شود.</small>
+                </div>
+                <FormColumnPicker
+                  columns={form ? formColumnCount(form) : draft.form_columns || 2}
+                  onChange={(count) =>
+                    form ? setForm(formWithColumns(form, count)) : setDraft({ ...draft, form_columns: count })
+                  }
+                />
+                <Button variant="secondary" icon={Eye} onClick={() => setPreviewOpen(true)}>
+                  پیش‌نمایش فرم
+                </Button>
+              </div>
               <div className="studio-field-heading">
                 <div>
                   <h3>
@@ -915,6 +935,33 @@ export function PageEditor({
           </Button>
         </div>
       </footer>
+      {previewOpen && (
+        <Dialog open onClose={() => setPreviewOpen(false)} className="designer-inspector-layer">
+          <div className="designer-modal-backdrop" aria-hidden="true" />
+          <div className="designer-modal-position">
+            <DialogPanel className="native-form-preview">
+              <header>
+                <DialogTitle>پیش‌نمایش فرم {surface.title}</DialogTitle>
+                <button
+                  type="button"
+                  className="plain-icon"
+                  aria-label="بستن پیش‌نمایش فرم"
+                  onClick={() => setPreviewOpen(false)}
+                >
+                  <X size={18} />
+                </button>
+              </header>
+              <div className="native-form-preview-content">
+                <SchemaDrivenForm
+                  schema={surfacePreviewSchema(surface, draft, form, createdFields)}
+                  values={{}}
+                  onChange={() => {}}
+                />
+              </div>
+            </DialogPanel>
+          </div>
+        </Dialog>
+      )}
       {confirmReload && (
         <Dialog open onClose={() => !query.isFetching && setConfirmReload(false)} className="engine-drawer-backdrop">
           <DialogPanel className="studio-confirm-dialog">

@@ -239,7 +239,8 @@ def validate_layout(entity, layout):
             raise ValidationError("شناسه بخش خالی یا تکراری است.")
         section_ids.add(section["id"])
         if (
-            section.get("columns", 1) not in {1, 2, 3}
+            type(section.get("columns", 1)) is not int
+            or section.get("columns", 1) not in {1, 2, 3}
             or section.get("tab")
             and section["tab"] not in tab_ids
         ):

@@ -18,7 +18,7 @@ try {
     await page.setViewportSize({ width, height: 900 });
     for (const columns of [1, 2, 3]) {
       await page.setContent(
-        `<style>*{box-sizing:border-box}body{margin:0;direction:rtl;font-family:Tahoma}main{padding:16px}input{max-width:100%}</style><main><div class="schema-form"><section class="schema-section"><h3>اطلاعات اصلی</h3><div class="schema-grid" style="--schema-columns:${columns}">${Array.from({ length: 6 }, (_, index) => `<div class="schema-field"><label>عنوان ورودی ${index + 1} و مشخصات تکمیلی</label><input value="متن فارسی" /></div>`).join("")}</div></section></div></main>`
+        `<style>*{box-sizing:border-box}body{margin:0;direction:rtl;font-family:Tahoma}main{padding:16px}input{max-width:100%}</style><main><div class="schema-form"><section class="schema-section"><h3>اطلاعات اصلی</h3><div class="schema-grid" data-columns="${columns}" style="--schema-columns:${columns}">${Array.from({ length: 6 }, (_, index) => `<div class="schema-field"><label>عنوان ورودی ${index + 1} و مشخصات تکمیلی</label><input value="متن فارسی" /></div>`).join("")}</div></section></div></main>`
       );
       await page.addStyleTag({ content: css });
       const result = await page.evaluate(() => {
@@ -32,7 +32,11 @@ try {
           }),
         };
       });
-      assert.equal(result.columns, width - 32 <= 620 ? 1 : columns, `${width}px, ${columns} configured columns`);
+      assert.equal(
+        result.columns,
+        width - 32 <= 420 ? 1 : width - 32 <= 620 ? Math.min(columns, 2) : columns,
+        `${width}px, ${columns} configured columns`
+      );
       assert(!result.overflow);
       assert(result.controls);
     }

@@ -110,7 +110,7 @@ class SurfaceEndpoint(EngineAPIView):
             entity = get_object_or_404(
                 EntityType.objects.select_for_update(),
                 workspace=workspace,
-                code=code,
+                code=SURFACES[code]["engine"],
                 parent__isnull=True,
             )
             form = FormLayout.objects.select_for_update().filter(entity=entity).first()

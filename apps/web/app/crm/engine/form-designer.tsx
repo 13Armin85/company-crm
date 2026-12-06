@@ -1,4 +1,5 @@
-import { draftFormSchema, formWithColumns } from "./form-layout";
+import { draftFormSchema, formWithColumns, formColumnCount } from "./form-layout";
+import { FormColumnPicker } from "./form-column-picker";
 import { useEffect, useState } from "react";
 import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import type { CSSProperties, ReactNode } from "react";
@@ -236,11 +237,7 @@ export function FormDesigner({
   const previewSchema = activeSchema.data
     ? formPreviewSchema(draftFormSchema(activeSchema.data, draft, fields, inherited), "create")
     : undefined;
-  const columnCount =
-    draft.columns ||
-    (draft.sections.every((section) => section.columns === draft.sections[0]?.columns)
-      ? draft.sections[0]?.columns
-      : undefined);
+  const columnCount = formColumnCount(draft);
   const addSection = () =>
     setDraft((old) => ({
       ...old,
@@ -650,23 +647,10 @@ export function FormDesigner({
                 <div className="designer-canvas-toolbar">
                   <span>چیدمان ورودی‌ها</span>
                   {canPublish && (
-                    <div className="engine-studio-column-picker" role="group" aria-label="تعداد ستون‌های فرم">
-                      {([1, 2, 3] as const).map((count) => (
-                        <button
-                          key={count}
-                          type="button"
-                          aria-pressed={columnCount === count}
-                          onClick={() => setDraft(formWithColumns(draft, count))}
-                        >
-                          <span className="engine-studio-column-icon" aria-hidden="true">
-                            {Array.from({ length: count }, (_, index) => (
-                              <i key={index} />
-                            ))}
-                          </span>
-                          <span>{count.toLocaleString("fa-IR")} ستونه</span>
-                        </button>
-                      ))}
-                    </div>
+                    <FormColumnPicker
+                      columns={columnCount}
+                      onChange={(count) => setDraft(formWithColumns(draft, count))}
+                    />
                   )}
                 </div>
                 <details className="engine-advanced-setting">
@@ -844,6 +828,7 @@ export function FormDesigner({
                       </details>
                       <div
                         className="engine-studio-field-grid"
+                        data-columns={draft.columns ?? section.columns}
                         style={{ "--studio-columns": section.columns } as CSSProperties}
                       >
                         {section.bindings.map((binding, index) => (

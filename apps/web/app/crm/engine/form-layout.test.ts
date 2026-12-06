@@ -82,4 +82,12 @@ describe("published form column layout", () => {
     const schema: EntityFormSchema = { entity: "ticket", title: "Ticket", schema_version: 1, layout, fields: [] };
     expect(draftFormSchema(schema, draft, [], layout).layout.sections[0].columns).toBe(3);
   });
+  it("resolves inherited global columns without overriding a subtype's own section layout", () => {
+    const parent: FormLayoutSchema = { ...layout, columns: 3 };
+    const draft: FormLayoutSchema = { tabs: [], sections: [{ id: "subtype", columns: 2, bindings: [] }] };
+    const schema: EntityFormSchema = { entity: "ticket", title: "Ticket", schema_version: 1, layout, fields: [] };
+    expect(draftFormSchema(schema, draft, [], parent).layout.sections.map((section) => section.columns)).toEqual([
+      3, 2,
+    ]);
+  });
 });

@@ -310,10 +310,15 @@
   }
 }
 @container schema-form (max-width: 620px) {
-  .schema-grid {
-    grid-template-columns: minmax(0, 1fr);
+  .schema-grid[data-columns="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .schema-date-range {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container schema-form (max-width: 420px) {
+  .schema-grid[data-columns] {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -90,9 +90,6 @@
   }
 }
 @container form-builder (max-width: 600px) {
-  :root .engine-form-builder .engine-studio-field-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   :root .engine-form-builder :is(.engine-designer-toolbar, .engine-live-preview) {
     padding: 14px;
   }

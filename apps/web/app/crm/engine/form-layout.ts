@@ -18,14 +18,28 @@ export function formWithColumns(layout: FormLayoutSchema, columns: 1 | 2 | 3): F
   return { ...layout, columns, sections: layout.sections.map((section) => ({ ...section, columns })) };
 }
 
+export function formColumnCount(layout: FormLayoutSchema) {
+  return (
+    layout.columns ||
+    (layout.sections.every((section) => section.columns === layout.sections[0]?.columns)
+      ? layout.sections[0]?.columns
+      : undefined)
+  );
+}
+
 export function draftFormSchema(
   schema: EntityFormSchema,
   draft: FormLayoutSchema,
-  library: FieldDefinition[],
+  library: (FieldDefinition | SchemaField)[],
   inherited?: FormLayoutSchema | null
 ): EntityFormSchema {
+  // eslint-disable-next-line oxc/no-map-spread -- Parent form state must remain immutable.
+  const inheritedSections = (inherited?.sections || []).map((section) => ({
+    ...section,
+    columns: inherited?.columns || section.columns,
+  }));
   // eslint-disable-next-line oxc/no-map-spread -- Draft state and inherited form sections must stay immutable.
-  const sections = [...(inherited?.sections || []), ...draft.sections].map((section) => ({
+  const sections = [...inheritedSections, ...draft.sections].map((section) => ({
     ...section,
     columns: draft.columns || section.columns,
   }));

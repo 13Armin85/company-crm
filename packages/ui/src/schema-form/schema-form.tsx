@@ -721,7 +721,11 @@ export function SchemaDrivenForm(props: SchemaFormProps) {
         .map((section) => (
           <section key={section.id} className="schema-section">
             {section.title && <h3>{section.title}</h3>}
-            <div className="schema-grid" style={{ "--schema-columns": section.columns } as CSSProperties}>
+            <div
+              className="schema-grid"
+              data-columns={section.columns ?? schema.layout.columns ?? 1}
+              style={{ "--schema-columns": section.columns ?? schema.layout.columns ?? 1 } as CSSProperties}
+            >
               {section.bindings.map((binding) => {
                 const original = fields.get(binding.field);
                 if (!original) return null;
