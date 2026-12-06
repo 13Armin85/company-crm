@@ -692,6 +692,34 @@ function ConnectedTable({ code, dynamicColumns = false, toolbar, children, ...pr
               return child.props.issue?.statusLabel || child.props.issue?.status || "";
             return "";
           }}
+          renderGroupLabel={(row, column) => {
+            const name = column.slice(column.indexOf(":") + 1);
+            const field = fields.find((item) => item.code === name);
+            if (
+              !column.startsWith("native:") &&
+              field &&
+              (field.lookup || ["select", "multi_select", "user", "unit", "role", "relation"].includes(field.kind))
+            )
+              return (
+                <SurfaceFieldValue
+                  code={code}
+                  recordId={row.id}
+                  field={field}
+                  value={values.data?.[row.id]?.[name]}
+                  recordValues={values.data?.[row.id]}
+                />
+              );
+            if (!column.startsWith("native:")) return plainText(values.data?.[row.id]?.[name]) || "بدون مقدار";
+            const cell = Children.toArray(row.element.props.children)[providedColumns.indexOf(column)];
+            const content = textOf(cell);
+            if (content) return content;
+            const child = isValidElement<{ children?: ReactNode }>(cell)
+              ? Children.toArray(cell.props.children).find(isValidElement)
+              : null;
+            return isValidElement<{ issue?: { statusLabel?: string; status?: string } }>(child)
+              ? child.props.issue?.statusLabel || child.props.issue?.status || "بدون مقدار"
+              : "بدون مقدار";
+          }}
           onRowClick={engineCode ? (row) => setSummaryId(row.id) : undefined}
           renderCell={(row, column) => {
             if (column.field.startsWith("native:")) {

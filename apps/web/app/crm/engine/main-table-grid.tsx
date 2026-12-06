@@ -84,6 +84,7 @@ export function MainTableGrid<T extends { id: string }>({
   cellText,
   allowExport = false,
   toolbar,
+  renderGroupLabel,
 }: {
   storageKey: string;
   columns: SchemaGridColumn[];
@@ -96,6 +97,7 @@ export function MainTableGrid<T extends { id: string }>({
   cellText?: (row: T, field: string) => string;
   allowExport?: boolean;
   toolbar?: ReactNode;
+  renderGroupLabel?: (row: T, field: string) => ReactNode;
 }) {
   const [preferences, setPreferences] = useState<Layout>(() => readLayout(stored(storageKey, null)));
   const [saved, setSaved] = useState<SavedLayout[]>(() => {
@@ -674,7 +676,7 @@ export function MainTableGrid<T extends { id: string }>({
                           }
                         >
                           {collapsedGroups.has(group) ? <ChevronLeft size={15} /> : <ChevronDown size={15} />}
-                          <span>{group}</span>
+                          <span>{renderGroupLabel ? renderGroupLabel(row, preferences.group) : group}</span>
                           <small>{(groupCounts.get(group) || 0).toLocaleString("fa-IR")} مورد</small>
                         </button>
                       </td>

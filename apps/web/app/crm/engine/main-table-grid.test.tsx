@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MainTableGrid, readGridPreferences, readLayout } from "./main-table-grid";
 import { canonicalSurfaceColumns } from "./column-aliases";
 import { dataViewDefinition } from "./view-types";
@@ -8,6 +8,29 @@ import { primaryTablePath } from "./entity-records";
 import { columnFilterField } from "./table-column-filter";
 
 describe("one primary table", () => {
+  it("renders readable group labels rather than stored relation identifiers", () => {
+    const storedId = "a9803fd2-2f46-40bc-9778-46bb9aa4f642";
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (key === "group-test" ? JSON.stringify({ group: "recipient" }) : null),
+    });
+    try {
+      const html = renderToStaticMarkup(
+        <MainTableGrid
+          storageKey="group-test"
+          columns={[{ field: "recipient", title: "گیرنده", width: 180 }]}
+          rows={[{ id: "record" }]}
+          cellText={() => storedId}
+          renderCell={() => "داده"}
+          renderGroupLabel={() => "کاربر نمونه"}
+        />
+      );
+      expect(html).toContain("کاربر نمونه");
+      expect(html).not.toContain(storedId);
+      expect(html).toContain('aria-expanded="true"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("restores new appearance preferences while accepting older saved layouts", () => {
     expect(readLayout({ columns: [], rowHeight: 48, height: 320 })).toMatchObject({
       fontSize: 13,
