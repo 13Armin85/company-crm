@@ -2,7 +2,7 @@ import { Fragment, useCallback, useContext, useMemo, useRef, useState } from "re
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import { TableScroll } from "@plane/ui";
 import { GripHorizontal, GripVertical, SlidersHorizontal } from "lucide-react";
-import { TableColumnFilter, TableColumnFilterContext, workColumnFields } from "./table-column-filter";
+import { TableColumnFilter, TableColumnFilterContext, columnFilterField } from "./table-column-filter";
 const MANDATORY_WORK_COLUMNS = new Set([
   "native:عملیات",
   "native:تاریخ ایجاد تیکت",
@@ -425,13 +425,13 @@ export function MainTableGrid<T extends { id: string }>({
                           label: value || "بدون مقدار",
                         }))}
                         selected={
-                          filterContext && workColumnFields[column.field]
-                            ? filterContext.selected[workColumnFields[column.field]] || []
+                          filterContext && columnFilterField(column.field)!
+                            ? filterContext.selected[columnFilterField(column.field)!] || []
                             : columnFilters[column.field] || []
                         }
                         onApply={(values) => {
-                          if (filterContext && workColumnFields[column.field])
-                            filterContext.onChange(workColumnFields[column.field], values);
+                          if (filterContext && columnFilterField(column.field)!)
+                            filterContext.onChange(columnFilterField(column.field)!, values);
                           else setColumnFilters({ ...columnFilters, [column.field]: values });
                         }}
                         onSort={(direction) => update({ sort: column.field, direction })}

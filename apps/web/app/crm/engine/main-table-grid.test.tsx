@@ -5,8 +5,16 @@ import { canonicalSurfaceColumns } from "./column-aliases";
 import { dataViewDefinition } from "./view-types";
 import type { ViewDefinition } from "./view-types";
 import { primaryTablePath } from "./entity-records";
+import { columnFilterField } from "./table-column-filter";
 
 describe("one primary table", () => {
+  it("uses server filtering for published form columns and their native aliases", () => {
+    expect(columnFilterField("engine:title")).toBe("title");
+    expect(columnFilterField("engine:assignee")).toBe("assignee");
+    expect(columnFilterField("engine:ticket_state")).toBe("status");
+    expect(columnFilterField("engine:project")).toBe("project");
+    expect(columnFilterField("engine:ticketid")).toBe("engine:ticketid");
+  });
   it("restores historical deadline aliases without losing or duplicating the live column", () => {
     expect(
       canonicalSurfaceColumns("ticket", ["native:عنوان کار", "native:موعد", "field:due_date", "native:عملیات"])

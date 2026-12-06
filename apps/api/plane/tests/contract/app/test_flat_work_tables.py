@@ -79,6 +79,7 @@ def test_column_options_and_filters_honor_field_read_permissions(org):
     form.published = FormVersion.objects.create(layout=form, number=form.published.number + 1, schema=layout)
     form.save()
     assert response(org, user="employee", options_for="title").status_code == 403
+    assert response(org, user="employee", options_for="engine:title").status_code == 403
     assert response(org, user="employee", column_filters=json.dumps({"title": [str(ticket(org).id)]})).status_code == 403
 
 
@@ -117,6 +118,53 @@ def test_started_work_without_budget_still_exposes_an_elapsed_clock(org):
     ticket_core.on_saved(issue, ticket_core.TODO, False)
     badge = ticket_core.deadline_badges([issue.id], org["workspace"])[str(issue.id)]
     assert badge["started_at"] and badge["clock_target"] is None
+
+
+def test_published_custom_columns_filter_all_visible_records_and_enforce_field_access(engine):
+    from copy import deepcopy
+    from plane.db.models import EntityType, FormLayout, FormVersion, FieldDefinition
+    workspace, actor, client = engine
+    entity = EntityType.objects.get(workspace=workspace, code="ticket", parent__isnull=True)
+    field = FieldDefinition.objects.create(workspace=workspace, code="table_note", title="Table note", kind="short_text", filterable=True)
+    form = FormLayout.objects.get(entity=entity)
+    layout = deepcopy(form.published.schema)
+    layout["sections"][0]["bindings"].append({"field": field.code})
+    form.published = FormVersion.objects.create(layout=form, number=form.published.number + 1, schema=layout)
+    form.save()
+    identifiers = []
+    for note in ("Alpha", "Beta"):
+        result = client.post(endpoint(workspace, "entities/ticket/records/"), {
+            "subtype": "ticket-other", "values": {"title": note, "table_note": note},
+        }, format="json")
+        assert result.status_code == 201, result.data
+        identifiers.append(result.data["id"])
+    url = f"/api/workspaces/{workspace.slug}/tasks/table/"
+    params = {"tabs": "unified", "view": "all", "tab": "all", "include_counts": "false"}
+    result = client.get(url, {**params, "options_for": "engine:table_note", "page_size": 1})
+    assert result.status_code == 200, result.data
+    assert {row["label"] for row in result.data["options"]} == {"Alpha", "Beta"}
+    alpha = next(row["id"] for row in result.data["options"] if row["label"] == "Alpha")
+    filtered = client.get(url, {**params, "column_filters": json.dumps({"engine:table_note": [alpha]})})
+    assert ids(filtered) == {str(identifiers[0])}
+    assert client.get(url, {**params, "options_for": "engine:unknown"}).status_code == 400
+    assert client.get(url, {**params, "column_filters": json.dumps({"engine:table_note": ["bad"]})}).status_code == 400
+
+
+def test_published_relation_column_uses_readable_labels_and_safe_server_filter(engine):
+    workspace, actor, client = engine
+    project = client.post(endpoint(workspace, "entities/project/records/"), {"values": {"title": "Related project"}}, format="json")
+    assert project.status_code == 201, project.data
+    ticket_result = client.post(endpoint(workspace, "entities/ticket/records/"), {
+        "subtype": "ticket-other", "values": {"title": "Linked ticket", "project": project.data["id"]},
+    }, format="json")
+    assert ticket_result.status_code == 201, ticket_result.data
+    url = f"/api/workspaces/{workspace.slug}/tasks/table/"
+    params = {"tabs": "unified", "view": "all", "tab": "all", "include_counts": "false"}
+    result = client.get(url, {**params, "options_for": "engine:project"})
+    assert result.status_code == 200, result.data
+    assert result.data["options"][0]["label"] == "Related project"
+    selected = result.data["options"][0]["id"]
+    assert ids(client.get(url, {**params, "column_filters": json.dumps({"engine:project": [selected]})})) == {str(ticket_result.data["id"])}
 
 
 @pytest.mark.parametrize("filters", [{"unknown": ["x"]}, {"project": ["bad-id"]}, {"deadline": ["-1"]}, {"created": ["bad-date"]}, {"status": ["bad"]}, {"title": "bad"}])

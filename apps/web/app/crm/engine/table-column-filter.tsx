@@ -17,7 +17,15 @@ export const workColumnFields: Record<string, string> = {
   "native:مسئول": "assignee",
   "native:ایجادکنندهٔ تیکت": "creator",
   "native:تاریخ ایجاد تیکت": "created",
+  "engine:title": "title",
+  "engine:project": "project",
+  "engine:assignee": "assignee",
+  "engine:ticket_state": "status",
+  "engine:task_status": "status",
+  "engine:priority": "priority",
 };
+export const columnFilterField = (field: string) =>
+  workColumnFields[field] || (field.startsWith("engine:") ? field : undefined);
 export const TableColumnFilterContext = createContext<{
   cacheKey: string;
   selected: ColumnSelections;
@@ -129,7 +137,7 @@ function FilterBody({
   const context = useContext(TableColumnFilterContext);
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState(selected);
-  const remote = context && workColumnFields[field];
+  const remote = context && columnFilterField(field);
   return (
     <>
       <small>مرتب‌سازی ردیف‌های این صفحه</small>

@@ -209,13 +209,13 @@ class TaskTableEndpoint(BaseAPIView):
         rows = rows.filter(deadline_q(request, "target_date", completed=DONE))
         if search:
             rows = rows.filter(pk__in=rows.filter(_search(search)).values("pk"))
-        rows = apply_filters(rows, column_filters, exclude=options_for)
+        rows = apply_filters(rows, column_filters, exclude=options_for, request=request, workspace=slug)
         if flat_tabs:
             if include_counts and not options_for:
                 extra["tab_counts"] = count_by_filters(rows, tab_filters)
             rows = rows.filter(selected_tab)
         if options_for:
-            return Response(column_options(rows, options_for, request), headers={"Cache-Control": "private, no-store"})
+            return Response(column_options(rows, options_for, request, workspace=slug), headers={"Cache-Control": "private, no-store"})
         # Ticket 5 ready filters (من / بدون مسئول / عقب‌افتاده / بسته‌شده) on top of the same visibility,
         # tab and filters; counts are computed on the server before the preset narrows the rows.
         from plane.app.services.ticket_core import category_expression, deadline_badges, preset_counts, preset_filter

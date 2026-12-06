@@ -1,14 +1,15 @@
 """Bounded, permission-scoped option lists and column filters for the work table."""
 import json
+import re
 from datetime import date
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from django.db.models import Case, CharField, Exists, F, OuterRef, Q, Value, When
+from django.db.models import Case, CharField, Exists, F, Func, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Cast, Coalesce, Concat, TruncDate
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from plane.db.models import EntityType, IssueAssignee, User
+from plane.db.models import EntityType, IssueAssignee, LookupValue, User
 from plane.utils.work_statuses import WORK_STATUSES
 
 FIELDS = {"title", "reference", "project", "status", "priority", "deadline", "assignee", "creator", "created"}
@@ -22,11 +23,45 @@ def closed_work_q():
     return Q(project__isnull=True, status__in=TERMINAL_CODES) | Q(project__isnull=False, state__name__in=TERMINAL_NAMES)
 
 
+def engine_field(field):
+    return isinstance(field, str) and re.fullmatch(r"engine:[a-zA-Z0-9_-]{1,120}", field) is not None
+
+
+def engine_column(rows, field, request, workspace):
+    """Reuse the entity query's field, relation and conditional-read policies."""
+    from django.contrib.postgres.expressions import ArraySubquery
+    from .entity_query import EntityQuery, ToJSON
+    entity = EntityType.objects.get(workspace__slug=workspace, code="ticket", parent__isnull=True)
+    query = EntityQuery(entity, request.user, request)
+    code = field.removeprefix("engine:")
+    definition = query.describe(code, "filterable")
+    query.rows = query.rows.filter(source_id__in=rows.values("id"))
+    value = query.scalar(code)
+    label = Cast(F(value), output_field=CharField())
+    if definition["kind"] == "relation":
+        child = query.relation_query(code)
+        title = child.scalar(child.entity.title_field) if child.path_allowed(child.entity.title_field) else "number"
+        label = Cast(ToJSON(ArraySubquery(child.rows.order_by("id").values(title))), output_field=CharField())
+    elif definition.get("lookup"):
+        lookup = LookupValue.objects.filter(category__workspace=entity.workspace, category__code=definition["lookup"])
+        lookup = lookup.annotate(_key=F("code") if definition["config"].get("lookup_codes") else Cast("id", CharField()))
+        label = Subquery(lookup.filter(_key=OuterRef(value)).values("title")[:1])
+    options = query.rows.annotate(
+        _option_id=Func(
+            Coalesce(Cast(ToJSON(F(value)), CharField()), Value("null")),
+            template="encode(sha256(convert_to(%(expressions)s, 'UTF8')), 'hex')",
+            output_field=CharField(),
+        ),
+        _option_label=Coalesce(label, Value("بدون مقدار"), output_field=CharField()),
+    )
+    return options
+
+
 def ensure_column_access(user, workspace, requested):
     """Option lists must not reveal a field hidden by the record field policy."""
     if not requested:
         return
-    from .entity_schema import can_field, role_ids, schema_fields
+    from .entity_schema import can_field, role_ids, schema_fields, is_ticket_recipient_alias
     entity = EntityType.objects.filter(workspace__slug=workspace, code="ticket", parent__isnull=True).select_related("workspace").first()
     if not entity:
         return
@@ -41,7 +76,9 @@ def ensure_column_access(user, workspace, requested):
     }
     guarded_sources = set().union(*(sources.get(field, set()) for field in requested))
     _, definitions = schema_fields(entity)
-    if any(field.get("binding", {}).get("source") in guarded_sources and
+    if any((field.get("binding", {}).get("source") in guarded_sources or
+            "assignee" in requested and is_ticket_recipient_alias(entity, field) or
+            f"engine:{field['code']}" in requested) and
            (not can_field(field, roles) or field.get("config", {}).get("secret")) for field in definitions.values()):
         raise PermissionDenied("مجوز مشاهدهٔ گزینه‌های این ستون را ندارید.")
 
@@ -52,7 +89,7 @@ def parse_filters(request):
         if len(raw) > 16000:
             raise ValueError()
         values = json.loads(raw)
-        if not isinstance(values, dict) or set(values) - FIELDS:
+        if not isinstance(values, dict) or any(field not in FIELDS and not engine_field(field) for field in values):
             raise ValueError()
         for field, selected in values.items():
             if not isinstance(selected, list) or len(selected) > 100 or any(not isinstance(v, str) or len(v) > 200 for v in selected):
@@ -69,12 +106,17 @@ def _uuids(values):
         raise ValidationError({"column_filters": "شناسهٔ فیلتر ستون معتبر نیست."})
 
 
-def apply_filters(rows, filters, exclude=None):
+def apply_filters(rows, filters, exclude=None, request=None, workspace=None):
     for field, values in filters.items():
         if field == exclude:
             continue
         named = [v for v in values if v != EMPTY]
-        if field in {"title", "reference"}:
+        if engine_field(field):
+            if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in values):
+                raise ValidationError({"column_filters": "گزینهٔ ستون معتبر نیست."})
+            options = engine_column(rows, field, request, workspace)
+            rows = rows.filter(id__in=options.filter(_option_id__in=values).values("source_id"))
+        elif field in {"title", "reference"}:
             rows = rows.filter(id__in=_uuids(values))
         elif field == "project":
             rows = rows.filter(Q(project_id__in=_uuids(named)) | (Q(project__isnull=True) if EMPTY in values else Q(pk__in=[])))
@@ -109,8 +151,8 @@ def apply_filters(rows, filters, exclude=None):
     return rows.distinct()
 
 
-def column_options(rows, field, request):
-    if field not in FIELDS:
+def column_options(rows, field, request, workspace=None):
+    if field not in FIELDS and not engine_field(field):
         raise ValidationError({"options_for": "این ستون فیلتر ندارد."})
     cast = lambda name: Cast(name, output_field=CharField())
     identifier = cast("id")
@@ -133,7 +175,9 @@ def column_options(rows, field, request):
     elif field == "created":
         identifier = Cast(TruncDate("created_at", tzinfo=ZoneInfo("Asia/Tehran")), output_field=CharField())
         label = identifier
-    if field == "assignee":
+    if engine_field(field):
+        options = engine_column(rows, field, request, workspace).values("_option_id", "_option_label").order_by().distinct()
+    elif field == "assignee":
         assigned = IssueAssignee.objects.filter(issue_id__in=rows.values("id"))
         people = User.objects.filter(Q(id__in=assigned.values("assignee_id")) | Q(id__in=rows.values("assignee_id")))
         options = people.annotate(_option_id=cast("id"), _option_label=F("display_name")).values("_option_id", "_option_label").order_by()
@@ -155,4 +199,14 @@ def column_options(rows, field, request):
         raise ValidationError({"options_page": "صفحهٔ گزینه‌ها معتبر نیست."})
     size = 100
     values = list(options.order_by("_option_label", "_option_id")[(page - 1) * size:page * size + 1])
-    return {"options": [{"id": str(row["_option_id"]), "label": str(row["_option_label"])} for row in values[:size]], "more": len(values) > size, "page": page}
+    def option(row):
+        label = str(row["_option_label"])
+        if engine_field(field) and label.startswith("["):
+            try:
+                parts = json.loads(label)
+                if isinstance(parts, list):
+                    label = "، ".join(str(part) for part in parts) or "بدون مقدار"
+            except ValueError:
+                pass
+        return {"id": str(row["_option_id"]), "label": label}
+    return {"options": [option(row) for row in values[:size]], "more": len(values) > size, "page": page}
