@@ -905,176 +905,178 @@ export function FormDesigner({
                           <X size={18} />
                         </button>
                       </div>
-                      <fieldset className="designer-inspector-controls" disabled={!canPublish}>
-                        {selectedBinding && selectedField ? (
-                          <>
-                            <div className="engine-selected-field">
-                              <span>ورودی انتخاب‌شده</span>
-                              <strong>{selectedField.title}</strong>
-                              <small dir="ltr">{selectedField.code}</small>
-                            </div>
-                            {draft.sections.length > 1 && (
-                              <SearchableSelect
-                                showLabel
-                                label="انتقال ورودی به بخش"
-                                value={selected!.section}
-                                options={draft.sections.map((section) => ({
-                                  id: section.id,
-                                  title: section.title || "بخش بدون عنوان",
-                                }))}
-                                onChange={(sectionId) => {
-                                  setDraft(moveBinding(draft, selected!.section, selected!.field, sectionId));
-                                  setSelected({ section: sectionId, field: selected!.field });
-                                }}
-                              />
-                            )}
-                            <label>
-                              عنوان در این فرم (اختیاری)
-                              <input
-                                placeholder={selectedField.title}
-                                value={selectedBinding.title || ""}
-                                onChange={(e) => updateBinding({ title: e.target.value })}
-                              />
-                            </label>
-                            {[
-                              ["required", "پر کردن آن اجباری است"],
-                              ["hidden", "در این فرم نمایش داده نشود؛ دادهٔ آن در جدول بماند"],
-                              ["readonly", "فقط نمایشی (قابل تغییر نیست)"],
-                            ].map(([key, title]) => (
-                              <label className="engine-checkbox" key={key}>
-                                <input
-                                  type="checkbox"
-                                  disabled={Boolean(
-                                    form.data?.locked_fields?.includes(selectedBinding.field) &&
-                                    ["hidden", "required"].includes(key)
-                                  )}
-                                  checked={Boolean(
-                                    selectedBinding[key as keyof FieldBinding] ??
-                                    selectedField.config[key as keyof typeof selectedField.config]
-                                  )}
-                                  onChange={(e) => updateBinding({ [key]: e.target.checked })}
-                                />
-                                {title}
-                              </label>
-                            ))}
-                            <details className="engine-advanced-setting engine-binding-advanced">
-                              <summary>تنظیمات پیشرفتهٔ این ورودی</summary>
-                              <div className="engine-advanced-content">
-                                <section className="engine-advanced-group" aria-label="مقدار اولیه">
-                                  <h4>مقدار اولیه</h4>
-                                  <DefaultValueEditor
-                                    field={selectedField}
-                                    value={
-                                      selectedBinding.default &&
-                                      typeof selectedBinding.default === "object" &&
-                                      "dynamic" in selectedBinding.default
-                                        ? null
-                                        : selectedBinding.default
-                                    }
-                                    onChange={(value) => updateBinding({ default: value })}
-                                  />
-                                  <button
-                                    type="button"
-                                    className="button button-ghost"
-                                    onClick={() => updateBinding({ default: undefined })}
-                                  >
-                                    استفاده از پیش‌فرض اصلی ورودی
-                                  </button>
-                                  <SearchableSelect
-                                    showLabel
-                                    label="پر شدن خودکار هنگام ثبت رکورد جدید"
-                                    value={automaticDefaultMode(selectedBinding, selectedField.config)}
-                                    options={[
-                                      { id: "", title: "بدون مقدار اولیهٔ خودکار" },
-                                      { id: "current_user", title: "کاربر جاری" },
-                                      { id: "today", title: "امروز" },
-                                      { id: "now", title: "زمان جاری" },
-                                      { id: "profile_name", title: "نام از پروفایل" },
-                                      { id: "profile_unit", title: "واحد سازمانی از پروفایل" },
-                                      { id: "profile_role", title: "سمت از پروفایل" },
-                                    ].filter(
-                                      (option) =>
-                                        !option.id || dynamicDefaultsFor(selectedField.kind).includes(option.id)
-                                    )}
-                                    onChange={(v) =>
-                                      updateBinding({
-                                        default: v
-                                          ? {
-                                              dynamic: v as
-                                                | "today"
-                                                | "now"
-                                                | "current_user"
-                                                | "profile_name"
-                                                | "profile_unit"
-                                                | "profile_role",
-                                            }
-                                          : null,
-                                      })
-                                    }
-                                  />
-                                  <p className="engine-advanced-note">
-                                    پر شدن خودکار فقط هنگام ثبت رکورد جدید انجام می‌شود؛ رکوردهای قبلی و ویرایش‌های بعدی
-                                    تغییر نمی‌کنند. «بدون مقدار اولیهٔ خودکار» پیش‌فرض همین فرم را پاک می‌کند. دکمهٔ بالا،
-                                    پیش‌فرض اصلی ورودی را دوباره اعمال می‌کند.
-                                  </p>
-                                </section>
-                                <section className="engine-advanced-group" aria-label="دسترسی به ورودی">
-                                  <h4>دسترسی به ورودی</h4>
-                                  {(["view_roles", "edit_roles"] as const).map((key) => (
-                                    <fieldset key={key}>
-                                      <legend>
-                                        {key === "view_roles"
-                                          ? "چه کسانی این ورودی را ببینند؟"
-                                          : "چه کسانی بتوانند آن را تغییر دهند؟"}
-                                      </legend>
-                                      <label className="engine-checkbox">
-                                        <input
-                                          type="checkbox"
-                                          checked={selectedBinding[key] == null}
-                                          onChange={(e) => updateBinding({ [key]: e.target.checked ? null : [] })}
-                                        />
-                                        همه کسانی که به رکورد دسترسی دارند
-                                      </label>
-                                      {selectedBinding[key] != null && (
-                                        <CompactMultiSelector
-                                          label={key === "view_roles" ? "نقش‌های مجاز مشاهده" : "نقش‌های مجاز ویرایش"}
-                                          options={roles.map((r) => ({ id: r.id, title: r.name }))}
-                                          selected={selectedBinding[key] || []}
-                                          onChange={(v) => updateBinding({ [key]: v })}
-                                        />
-                                      )}
-                                    </fieldset>
-                                  ))}
-                                </section>
-                                <section className="engine-advanced-group" aria-label="شرط‌های ورودی">
-                                  <h4>شرط‌های ورودی</h4>
-                                  <ConditionEditor
-                                    label="فقط در شرایط خاص اجباری شود"
-                                    description="بدون شرط، اجباری بودن فقط از تنظیم «اجباری» پیروی می‌کند."
-                                    value={selectedBinding.required_if}
-                                    fields={conditionFieldsFor(selectedBinding.field)}
-                                    lookupValues={lookupValues}
-                                    onChange={(required_if) => updateBinding({ required_if })}
-                                  />
-                                  <ConditionEditor
-                                    label="فقط در شرایط خاص نمایش داده شود"
-                                    description="بدون شرط، این ورودی همیشه در فرم دیده می‌شود."
-                                    value={selectedBinding.visible_if}
-                                    fields={conditionFieldsFor(selectedBinding.field)}
-                                    lookupValues={lookupValues}
-                                    onChange={(visible_if) => updateBinding({ visible_if })}
-                                  />
-                                </section>
+                      <div className="designer-inspector-scroll">
+                        <fieldset className="designer-inspector-controls" disabled={!canPublish}>
+                          {selectedBinding && selectedField ? (
+                            <>
+                              <div className="engine-selected-field">
+                                <span>ورودی انتخاب‌شده</span>
+                                <strong>{selectedField.title}</strong>
+                                <small dir="ltr">{selectedField.code}</small>
                               </div>
-                            </details>
-                          </>
-                        ) : (
-                          <div className="engine-empty-selection">
-                            <strong>ورودی‌ای انتخاب نشده</strong>
-                            <p>روی یکی از ورودی‌های چیدمان بزنید تا تنظیماتش اینجا نمایش داده شود.</p>
-                          </div>
-                        )}
-                      </fieldset>
+                              {draft.sections.length > 1 && (
+                                <SearchableSelect
+                                  showLabel
+                                  label="انتقال ورودی به بخش"
+                                  value={selected!.section}
+                                  options={draft.sections.map((section) => ({
+                                    id: section.id,
+                                    title: section.title || "بخش بدون عنوان",
+                                  }))}
+                                  onChange={(sectionId) => {
+                                    setDraft(moveBinding(draft, selected!.section, selected!.field, sectionId));
+                                    setSelected({ section: sectionId, field: selected!.field });
+                                  }}
+                                />
+                              )}
+                              <label>
+                                عنوان در این فرم (اختیاری)
+                                <input
+                                  placeholder={selectedField.title}
+                                  value={selectedBinding.title || ""}
+                                  onChange={(e) => updateBinding({ title: e.target.value })}
+                                />
+                              </label>
+                              {[
+                                ["required", "پر کردن آن اجباری است"],
+                                ["hidden", "در این فرم نمایش داده نشود؛ دادهٔ آن در جدول بماند"],
+                                ["readonly", "فقط نمایشی (قابل تغییر نیست)"],
+                              ].map(([key, title]) => (
+                                <label className="engine-checkbox" key={key}>
+                                  <input
+                                    type="checkbox"
+                                    disabled={Boolean(
+                                      form.data?.locked_fields?.includes(selectedBinding.field) &&
+                                      ["hidden", "required"].includes(key)
+                                    )}
+                                    checked={Boolean(
+                                      selectedBinding[key as keyof FieldBinding] ??
+                                      selectedField.config[key as keyof typeof selectedField.config]
+                                    )}
+                                    onChange={(e) => updateBinding({ [key]: e.target.checked })}
+                                  />
+                                  {title}
+                                </label>
+                              ))}
+                              <details className="engine-advanced-setting engine-binding-advanced">
+                                <summary>تنظیمات پیشرفتهٔ این ورودی</summary>
+                                <div className="engine-advanced-content">
+                                  <section className="engine-advanced-group" aria-label="مقدار اولیه">
+                                    <h4>مقدار اولیه</h4>
+                                    <DefaultValueEditor
+                                      field={selectedField}
+                                      value={
+                                        selectedBinding.default &&
+                                        typeof selectedBinding.default === "object" &&
+                                        "dynamic" in selectedBinding.default
+                                          ? null
+                                          : selectedBinding.default
+                                      }
+                                      onChange={(value) => updateBinding({ default: value })}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="button button-ghost"
+                                      onClick={() => updateBinding({ default: undefined })}
+                                    >
+                                      استفاده از پیش‌فرض اصلی ورودی
+                                    </button>
+                                    <SearchableSelect
+                                      showLabel
+                                      label="پر شدن خودکار هنگام ثبت رکورد جدید"
+                                      value={automaticDefaultMode(selectedBinding, selectedField.config)}
+                                      options={[
+                                        { id: "", title: "بدون مقدار اولیهٔ خودکار" },
+                                        { id: "current_user", title: "کاربر جاری" },
+                                        { id: "today", title: "امروز" },
+                                        { id: "now", title: "زمان جاری" },
+                                        { id: "profile_name", title: "نام از پروفایل" },
+                                        { id: "profile_unit", title: "واحد سازمانی از پروفایل" },
+                                        { id: "profile_role", title: "سمت از پروفایل" },
+                                      ].filter(
+                                        (option) =>
+                                          !option.id || dynamicDefaultsFor(selectedField.kind).includes(option.id)
+                                      )}
+                                      onChange={(v) =>
+                                        updateBinding({
+                                          default: v
+                                            ? {
+                                                dynamic: v as
+                                                  | "today"
+                                                  | "now"
+                                                  | "current_user"
+                                                  | "profile_name"
+                                                  | "profile_unit"
+                                                  | "profile_role",
+                                              }
+                                            : null,
+                                        })
+                                      }
+                                    />
+                                    <p className="engine-advanced-note">
+                                      پر شدن خودکار فقط هنگام ثبت رکورد جدید انجام می‌شود؛ رکوردهای قبلی و ویرایش‌های بعدی
+                                      تغییر نمی‌کنند. «بدون مقدار اولیهٔ خودکار» پیش‌فرض همین فرم را پاک می‌کند. دکمهٔ بالا،
+                                      پیش‌فرض اصلی ورودی را دوباره اعمال می‌کند.
+                                    </p>
+                                  </section>
+                                  <section className="engine-advanced-group" aria-label="دسترسی به ورودی">
+                                    <h4>دسترسی به ورودی</h4>
+                                    {(["view_roles", "edit_roles"] as const).map((key) => (
+                                      <fieldset key={key}>
+                                        <legend>
+                                          {key === "view_roles"
+                                            ? "چه کسانی این ورودی را ببینند؟"
+                                            : "چه کسانی بتوانند آن را تغییر دهند؟"}
+                                        </legend>
+                                        <label className="engine-checkbox">
+                                          <input
+                                            type="checkbox"
+                                            checked={selectedBinding[key] == null}
+                                            onChange={(e) => updateBinding({ [key]: e.target.checked ? null : [] })}
+                                          />
+                                          همه کسانی که به رکورد دسترسی دارند
+                                        </label>
+                                        {selectedBinding[key] != null && (
+                                          <CompactMultiSelector
+                                            label={key === "view_roles" ? "نقش‌های مجاز مشاهده" : "نقش‌های مجاز ویرایش"}
+                                            options={roles.map((r) => ({ id: r.id, title: r.name }))}
+                                            selected={selectedBinding[key] || []}
+                                            onChange={(v) => updateBinding({ [key]: v })}
+                                          />
+                                        )}
+                                      </fieldset>
+                                    ))}
+                                  </section>
+                                  <section className="engine-advanced-group" aria-label="شرط‌های ورودی">
+                                    <h4>شرط‌های ورودی</h4>
+                                    <ConditionEditor
+                                      label="فقط در شرایط خاص اجباری شود"
+                                      description="بدون شرط، اجباری بودن فقط از تنظیم «اجباری» پیروی می‌کند."
+                                      value={selectedBinding.required_if}
+                                      fields={conditionFieldsFor(selectedBinding.field)}
+                                      lookupValues={lookupValues}
+                                      onChange={(required_if) => updateBinding({ required_if })}
+                                    />
+                                    <ConditionEditor
+                                      label="فقط در شرایط خاص نمایش داده شود"
+                                      description="بدون شرط، این ورودی همیشه در فرم دیده می‌شود."
+                                      value={selectedBinding.visible_if}
+                                      fields={conditionFieldsFor(selectedBinding.field)}
+                                      lookupValues={lookupValues}
+                                      onChange={(visible_if) => updateBinding({ visible_if })}
+                                    />
+                                  </section>
+                                </div>
+                              </details>
+                            </>
+                          ) : (
+                            <div className="engine-empty-selection">
+                              <strong>ورودی‌ای انتخاب نشده</strong>
+                              <p>روی یکی از ورودی‌های چیدمان بزنید تا تنظیماتش اینجا نمایش داده شود.</p>
+                            </div>
+                          )}
+                        </fieldset>
+                      </div>
                       <footer className="designer-modal-footer">
                         <Button variant="secondary" onClick={closeInspector}>
                           تمام، بازگشت به فرم

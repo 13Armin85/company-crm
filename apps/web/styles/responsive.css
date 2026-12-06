@@ -1,0 +1,176 @@
+/* Fit the available content area, including a desktop with its navigation open. */
+:root :is(.leave-page, .dr-page, .rp-page) > .page-header {
+  flex-wrap: wrap;
+}
+:root .page-header .page-actions .button {
+  max-width: 100%;
+  white-space: normal;
+}
+:root :is(.table-toolbar, .issues-toolbar, .toolbar-actions, .page-actions, .studio-save-actions) {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+:root .search-box {
+  min-width: 0;
+  max-width: 100%;
+}
+:root .search-box input {
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: 100%;
+}
+:root :is(.studio-save-bar, .engine-designer-savebar) > * {
+  min-width: 0;
+  max-width: 100%;
+}
+:root :is(.studio-save-actions, .engine-designer-savebar .engine-actions) {
+  gap: 8px;
+}
+:root :is(.studio-save-bar, .engine-designer-savebar) .button {
+  white-space: normal;
+  height: auto;
+  min-height: 36px;
+}
+:root .engine-form-studio.engine-form-builder {
+  min-width: 0;
+  container: form-builder / inline-size;
+}
+:root
+  .engine-form-builder
+  :is(.engine-design-canvas, .engine-design-section, .engine-library, .engine-library-field, .engine-binding) {
+  min-width: 0;
+  max-width: 100%;
+}
+:root .engine-form-builder .designer-field-title > .crm-truncate {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+:root .engine-form-builder .engine-binding > .designer-field-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 100%;
+  margin: 0;
+}
+:root .engine-form-builder .engine-library-field strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root .engine-form-builder .engine-studio-field-grid > .engine-drag-item > button:not(.engine-binding) {
+  flex: 0 0 30px;
+  width: 30px;
+  min-height: 30px;
+}
+:root .engine-form-builder :is(.engine-layout-switcher, .engine-section-meta, .engine-actions) {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+@container form-builder (max-width: 850px) {
+  :root .engine-form-studio.engine-form-builder .engine-designer-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root .engine-form-studio.engine-form-builder .engine-library {
+    position: static;
+    max-height: 320px;
+  }
+  :root .engine-form-builder .engine-library-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container form-builder (max-width: 600px) {
+  :root .engine-form-builder .engine-studio-field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root .engine-form-builder :is(.engine-designer-toolbar, .engine-live-preview) {
+    padding: 14px;
+  }
+  :root .engine-form-studio.engine-form-builder .engine-design-canvas {
+    padding: 12px;
+    min-height: 0;
+  }
+  :root .engine-form-studio.engine-form-builder .engine-design-section {
+    padding: 10px;
+  }
+  :root .engine-form-builder .engine-section-meta {
+    grid-column: 1 / -1;
+  }
+  :root .engine-form-builder .engine-section-title-field input {
+    min-width: 0;
+    font-size: 14px;
+  }
+}
+@container form-builder (max-width: 360px) {
+  :root .engine-form-builder .engine-library-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container engine-workspace-main (max-width: 520px) {
+  :root .engine-workspace-tabs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root .engine-workspace-tabs button {
+    min-height: 68px;
+  }
+  :root .engine-workspace-panel {
+    padding: 10px;
+  }
+  :root :is(.engine-design-section-card, .page-studio-editor) {
+    padding: 10px;
+  }
+  :root .engine-workspace :is(.engine-table-identity, .engine-table-behavior-card, .engine-sort-settings) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Dialog controls scroll independently so the close and save actions remain reachable. */
+:root .designer-modal-position {
+  padding: clamp(8px, 2vw, 24px);
+}
+:root .engine-form-studio.engine-form-builder.designer-inspector-layer .engine-binding-settings {
+  min-width: 0;
+  max-width: 100%;
+  max-height: calc(100dvh - 16px);
+}
+:root .designer-inspector-layer fieldset.designer-inspector-controls {
+  max-height: none;
+  overflow: visible;
+}
+:root .designer-inspector-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+:root .designer-inspector-layer .engine-side-panel-heading > div {
+  min-width: 0;
+}
+:root .designer-inspector-layer .engine-selected-field {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  :root .engine-form-studio.engine-form-builder.designer-inspector-layer .engine-binding-settings {
+    padding: 12px;
+  }
+  :root .designer-inspector-layer .engine-side-panel-heading {
+    padding-block: 4px 10px;
+  }
+  :root .designer-inspector-layer .engine-side-panel-heading p {
+    margin: 0;
+    line-height: 1.7;
+  }
+  :root :is(.studio-save-bar, .engine-designer-savebar) {
+    flex-wrap: wrap;
+    position: static;
+    gap: 10px;
+  }
+  :root .studio-save-actions {
+    width: 100%;
+  }
+  :root .studio-save-actions .button {
+    flex: 1 1 100%;
+    min-width: 0;
+    justify-content: center;
+  }
+}

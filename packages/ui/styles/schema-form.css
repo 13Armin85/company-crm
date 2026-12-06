@@ -310,6 +310,9 @@
   }
 }
 @container schema-form (max-width: 620px) {
+  .schema-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .schema-date-range {
     grid-template-columns: minmax(0, 1fr);
   }
