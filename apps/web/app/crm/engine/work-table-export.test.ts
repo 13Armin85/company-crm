@@ -26,7 +26,7 @@ describe("complete work table CSV", () => {
       today: "2026-12-07",
       unifiedTabs: true,
       columnFilters: { priority: ["high"] },
-      filters: { ...emptyIssueFilters, projectIds: ["project-one"] },
+      filters: { ...emptyIssueFilters(), projectIds: ["project-one"] },
     });
     const request = workExportParams({ ...table, page: 2, page_size: 10 }, options);
     expect(request).toMatchObject({

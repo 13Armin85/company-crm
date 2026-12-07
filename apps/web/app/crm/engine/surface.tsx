@@ -532,6 +532,7 @@ const surfaceRowId = (row: ReactElement) =>
 
 type SurfaceTableProps = {
   onExport?: (options: GridExportOptions) => Promise<void>;
+  renderFieldCell?: (recordId: string, field: SchemaField) => ReactNode | undefined;
   code: string;
   dynamicColumns?: boolean;
   toolbar?: ReactNode;
@@ -568,11 +569,26 @@ export function workValueColumns(code: string, columns: string[], fields: Schema
 export function SurfaceTable(props: SurfaceTableProps) {
   const client = useContext(QueryClientContext);
   if (client) return <ConnectedTable {...props} />;
-  const { code: _code, dynamicColumns: _dynamicColumns, toolbar: _toolbar, onExport: _onExport, ...tableProps } = props;
+  const {
+    code: _code,
+    dynamicColumns: _dynamicColumns,
+    toolbar: _toolbar,
+    onExport: _onExport,
+    renderFieldCell: _renderFieldCell,
+    ...tableProps
+  } = props;
   return <ScrollableTable {...tableProps} />;
 }
 
-function ConnectedTable({ code, dynamicColumns = false, toolbar, children, onExport, ...props }: SurfaceTableProps) {
+function ConnectedTable({
+  code,
+  dynamicColumns = false,
+  toolbar,
+  children,
+  onExport,
+  renderFieldCell,
+  ...props
+}: SurfaceTableProps) {
   const workTable = code === "ticket" || code === "task";
   const slug = useEngineSlug();
   const labelsLoading = useIsFetching({ queryKey: ["entity-engine", slug, "surface-labels"] }) > 0;
@@ -811,6 +827,8 @@ function ConnectedTable({ code, dynamicColumns = false, toolbar, children, onExp
             }
             const name = column.field.slice(column.field.indexOf(":") + 1);
             const field = fields.find((item) => item.code === name);
+            const customCell = field ? renderFieldCell?.(row.id, field) : undefined;
+            if (customCell !== undefined) return customCell;
             return field ? (
               <AutoScrollText>
                 <SurfaceFieldValue

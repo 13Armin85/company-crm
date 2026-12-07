@@ -1,5 +1,5 @@
-import { WORK_STATUS_UI } from "../work-statuses";
-import { memo, useContext } from "react";
+import { WORK_STATUS_UI, WORK_STATUS_LABELS } from "../work-statuses";
+import { memo, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
 import { TicketDeadlineBadge } from "../ticket/deadline-badge";
 import { TicketCountdown } from "../ticket/countdown";
@@ -10,34 +10,41 @@ import { CalendarDays, Check, Circle, Folder, UserRound } from "lucide-react";
 import { Avatar, IssueActionsMenu, PriorityBadge, StatusBadge } from "../components";
 import type { Issue, Project, Status } from "../types";
 import { issueReference } from "../identifiers";
-import { persianDate, statusFa } from "../utils";
+import { persianDate } from "../utils";
 import { statusDisplayFa } from "../issue-status";
 import { SurfaceTable } from "./surface";
-import { useCurrentUser, useUpdateIssueStatus, useWorkspaceAccess } from "../api";
+import { useCurrentUser, useStates, useUpdateIssueStatus, useWorkspaceAccess } from "../api";
 import { useUIStore } from "../store";
 import { canChangeIssueStatus } from "../task-access";
 import { ChoiceLabelsContext } from "../choice-label-context";
 import { downloadWorkTable } from "./work-table-export";
 import type { TableParams } from "../table-query";
+import { durationLabel } from "../ticket/duration";
 
-const statusOptions: Status[] = ["Todo", "In Progress", "Review", "Done", "Blocked"];
 const semanticStatus = WORK_STATUS_UI;
 
-function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolean }) {
+export function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolean }) {
   const { data: user } = useCurrentUser(),
     { data: access } = useWorkspaceAccess();
   const choices = useContext(ChoiceLabelsContext);
   const slug = useUIStore((state) => state.workspaceSlug) || "";
   const update = useUpdateIssueStatus(slug);
+  const states = useStates(
+    issue.scope === "project" && !issue.statusOptions?.length ? issue.projectId : undefined,
+    slug
+  );
+  const projectOptions = issue.statusOptions?.length
+    ? issue.statusOptions
+    : states.data?.map((state) => ({ id: state.id, title: state.name, status: state.status }));
   const source = issue.scope === "project" ? "state_id" : "status";
-  if (issue.hiddenFields?.includes(source)) return null;
+  if (issue.hiddenFields?.some((field) => [source, "work_status"].includes(field))) return null;
   const canChange =
     !readOnly &&
-    !issue.readonlyFields?.includes(source) &&
+    !issue.readonlyFields?.some((field) => [source, "work_status"].includes(field)) &&
     canChangeIssueStatus(issue, user?.id, (permission) => access?.can(permission) === true);
   const options =
-    issue.scope === "project" && issue.statusOptions?.length
-      ? issue.statusOptions.map((option) => ({
+    issue.scope === "project"
+      ? (projectOptions || []).map((option) => ({
           id: option.id,
           title: statusDisplayFa(option.title, option.status),
           status: option.status,
@@ -50,7 +57,7 @@ function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolean }) {
               title: statusDisplayFa(option.title, semanticStatus[option.id] || "Todo"),
               status: semanticStatus[option.id] || ("Todo" as Status),
             }))
-        : statusOptions.map((status) => ({ id: status, title: statusFa[status], status }));
+        : Object.entries(WORK_STATUS_LABELS).map(([id, title]) => ({ id, title, status: semanticStatus[id] }));
   const value = issue.stateId || issue.statusCode || issue.status;
   return canChange ? (
     <div className={`status status-${issue.status.replace(" ", "-").toLowerCase()} issue-status-control`}>
@@ -59,7 +66,7 @@ function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolean }) {
         label={`تغییر وضعیت ${issue.name}`}
         wrapOptions={false}
         value={value}
-        disabled={update.isPending}
+        disabled={update.isPending || (issue.scope === "project" && !options.length)}
         options={
           options.some((option) => option.id === value)
             ? options
@@ -101,12 +108,18 @@ export const WorkTable = memo(function WorkTable({
   exportParams?: TableParams;
 }) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
+  const issuesById = useMemo(() => new Map(issues.map((issue) => [issue.id, issue])), [issues]);
   const completeExport =
     exportParams || (project ? { view: "all", tab: "all", tabs: "unified", project_ids: [project.id] } : undefined);
   return (
     <SurfaceTable
       code={code}
       toolbar={toolbar}
+      renderFieldCell={(id, field) => {
+        if (!["state_id", "status", "work_status"].includes(field.binding.source || "")) return undefined;
+        const issue = issuesById.get(id);
+        return issue ? <WorkStatus issue={issue} readOnly={readOnly || Boolean(field.config.readonly)} /> : undefined;
+      }}
       onExport={
         completeExport ? (options) => downloadWorkTable(slug, completeExport, options, !exportParams) : undefined
       }
@@ -190,7 +203,7 @@ export const WorkTable = memo(function WorkTable({
                       active={issue.deadline.state !== "closed"}
                     />
                   ) : issue.deadline?.target_minutes ? (
-                    `${(issue.deadline.target_minutes / 1440).toLocaleString("fa-IR", { maximumFractionDigits: 2 })} روز · پس از شروع`
+                    `${durationLabel(issue.deadline.target_minutes)} · پس از شروع`
                   ) : (
                     "تعیین نشده"
                   )}

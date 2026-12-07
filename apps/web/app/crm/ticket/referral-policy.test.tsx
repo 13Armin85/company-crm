@@ -61,15 +61,16 @@ describe("referral form and concise timeline", () => {
     expect(scheduleDays("2026-03-21", "2026-03-20")).toBeNull();
     expect(scheduleEnd("2026-03-20", "0")).toBe("");
   });
-  it("offers only a day budget anchored to the start of work", () => {
-    const deadline = { target_minutes: 4320 } as TicketCard["deadline"];
+  it("preserves both whole days and hours when editing a budget anchored to the start of work", () => {
+    const deadline = { target_minutes: 4500 } as TicketCard["deadline"];
     const html = renderToStaticMarkup(<TargetDialog id="ticket" deadline={deadline} onClose={() => {}} bare />);
     expect(html).not.toContain("از تاریخ");
     expect(html).not.toContain("تا تاریخ — مهلت انجام");
     expect(html).toContain("تعداد روز");
     expect(html).toContain('value="3"');
     expect(html).toContain('aria-label="مدت انجام — روز"');
-    expect(html).not.toContain('aria-label="مدت انجام — ساعت"');
+    expect(html).toContain('aria-label="مدت انجام — ساعت"');
+    expect(html).toMatch(/aria-label="مدت انجام — ساعت"[^>]*value="3"/);
     expect(html).not.toContain("دقیقه");
     expect(html).not.toContain("ساعت کاری");
   });

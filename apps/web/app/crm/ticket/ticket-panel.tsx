@@ -2,6 +2,7 @@
  * referral card and the unified history. Every action is re-checked by the server. */
 import { useEffect, useMemo, useState } from "react";
 import { DurationInput } from "./duration-input";
+import { durationParts, durationLabel, durationError } from "./duration";
 import { TicketCountdown } from "./countdown";
 import type { FormEvent, ReactNode } from "react";
 import { DialogTitle } from "@headlessui/react";
@@ -230,7 +231,7 @@ export function TargetCard({
   const percent = progressPercent(deadline);
   const pending = deadline.pending_extension;
   const end = ticketEndAt(deadline);
-  const days = deadline.target_minutes ? deadline.target_minutes / 1440 : deadline.duration_days;
+  const budget = deadline.target_minutes ?? (deadline.duration_days ? deadline.duration_days * 1440 : null);
   const running = Boolean(deadline.started_at);
   return (
     <section
@@ -250,10 +251,7 @@ export function TargetCard({
       <div className="ticket-target-overview">
         <div className="ticket-target-budget">
           <span>مهلت کل</span>
-          <strong>
-            {days ? days.toLocaleString("fa-IR", { maximumFractionDigits: 2 }) : "—"}
-            <small>روز</small>
-          </strong>
+          <strong>{durationLabel(budget)}</strong>
         </div>
         <div className="ticket-target-clock">
           <span>
@@ -322,7 +320,7 @@ export function TargetCard({
       </dl>
       {!running && (
         <p className="ticket-target-start-hint">
-          با شروع «در حال انجام»، تاریخ پایان بر اساس تعداد روز مهلت محاسبه می‌شود.
+          با شروع «در حال انجام»، تاریخ پایان بر اساس تعداد روز و ساعت مهلت محاسبه می‌شود.
         </p>
       )}
       {deadline.state === "overdue" && deadline.last_delay_report && (
@@ -404,17 +402,15 @@ export function TargetDialog({
   onClose: () => void;
   bare?: boolean;
 }) {
-  const [days, setDays] = useState(String(Math.ceil((deadline.target_minutes || 0) / 1440)));
+  const initial = durationParts(deadline.target_minutes);
+  const [days, setDays] = useState(String(initial.days));
+  const [hours, setHours] = useState(String(initial.hours));
   const [reason, setReason] = useState("");
   const [clearing, setClearing] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const mutation = useSetTicketTarget(id);
-  const errors = [
-    ...(!clearing && (!Number.isInteger(Number(days)) || Number(days) < 1 || Number(days) > 365)
-      ? ["تعداد روز باید عددی صحیح بین ۱ تا ۳۶۵ باشد."]
-      : []),
-    ...(!reason.trim() ? ["دلیل تغییر را بنویسید."] : []),
-  ];
+  const invalidDuration = clearing ? undefined : durationError(days, hours);
+  const errors = [...(invalidDuration ? [invalidDuration] : []), ...(!reason.trim() ? ["دلیل تغییر را بنویسید."] : [])];
   return (
     <Dialog
       bare={bare}
@@ -431,14 +427,14 @@ export function TargetDialog({
           {
             start_date: null,
             due_date: null,
-            duration: { days: clearing ? 0 : Number(days), hours: 0 },
+            duration: { days: clearing ? 0 : Number(days), hours: clearing ? 0 : Number(hours) },
             reason,
           },
           { onSuccess: onClose }
         );
       }}
     >
-      {!clearing && <DurationInput daysOnly days={days} hours="0" onDays={setDays} onHours={() => {}} />}
+      {!clearing && <DurationInput days={days} hours={hours} onDays={setDays} onHours={setHours} />}
       {(deadline.due_date || deadline.target_minutes) && (
         <label className="ticket-check">
           <input type="checkbox" checked={clearing} onChange={(event) => setClearing(event.target.checked)} /> حذف مهلت

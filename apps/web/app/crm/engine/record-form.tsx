@@ -1,5 +1,6 @@
 import { visibleFormLayout } from "./form-layout";
 import { DurationInput } from "../ticket/duration-input";
+import { durationError } from "../ticket/duration";
 import { reconcileReadonlyFields } from "./record-sync";
 import { ErrorNotice, ErrorState } from "../error-state";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
@@ -254,6 +255,10 @@ export function EngineRecordForm({
           event.preventDefault();
           if (!canEdit || mutation.isPending) return;
           const invalid = validateRecordEdit(schema, values, id ? baseline.values : undefined);
+          if (code === "ticket" && !id) {
+            const durationMessage = durationError(durationDays, durationHours, true);
+            if (durationMessage) invalid.target_duration = durationMessage;
+          }
           for (const field of relationFields) {
             if (id && JSON.stringify(linkEntries(field)) === JSON.stringify(record?.relation_data?.[field.code] || []))
               continue;
@@ -371,12 +376,16 @@ export function EngineRecordForm({
         />
         {code === "ticket" && !id && (
           <DurationInput
-            daysOnly
             days={durationDays}
             hours={durationHours}
             onDays={setDurationDays}
             onHours={setDurationHours}
           />
+        )}
+        {errors.target_duration && (
+          <p role="alert" className="ticket-error-text">
+            {errors.target_duration}
+          </p>
         )}
         <footer className="engine-form-footer">
           {canEdit && (
