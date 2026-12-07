@@ -38,7 +38,7 @@ export function ModalCore(props: Props) {
 
   return (
     <Transition.Root show={isOpen} as={Fragment}>
-      <Dialog as="div" className={cn("relative z-30", dialogClassName)} onClose={() => handleClose && handleClose()}>
+      <Dialog as="div" className={cn("relative z-[80]", dialogClassName)} onClose={() => handleClose && handleClose()}>
         <Transition.Child
           as={Fragment}
           enter="ease-out duration-300"
