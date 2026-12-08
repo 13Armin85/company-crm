@@ -1,18 +1,25 @@
 import { Link } from "react-router";
+import { zonedDateTime } from "@plane/ui";
 import { useTasksTable } from "../table-hooks";
-import { useWorkspaceAccess } from "../api";
+import { useCurrentUser, useWorkspaceAccess } from "../api";
+import { emptyIssueFilters } from "../filter-rules";
 import { Skeleton } from "../components";
 import { persianDate, toFa } from "../utils";
-import { stateNameFa } from "../issue-status";
+import { statusDisplayFa } from "../issue-status";
 
 export function ReferredWidget({ rows = 8 }: { rows?: number }) {
   const limit = Number.isFinite(rows) ? Math.min(50, Math.max(1, Math.floor(rows))) : 8;
   const { data: access } = useWorkspaceAccess();
+  const { data: user } = useCurrentUser();
   const table = useTasksTable({
     view: "mine",
     tab: "referred",
+    unifiedTabs: true,
+    includeCounts: false,
+    columnFilters: {},
+    filters: emptyIssueFilters(),
     q: "",
-    today: "",
+    today: zonedDateTime(new Date(), user?.timeZone)!.date,
     page: 1,
     pageSize: limit <= 10 ? 10 : limit <= 25 ? 25 : 50,
     enabled: access?.can("Issue.View") === true,
@@ -41,7 +48,7 @@ export function ReferredWidget({ rows = 8 }: { rows?: number }) {
                 {issue.name}
               </Link>
               <span>{issue.assignee?.displayName || "بدون مسئول"}</span>
-              <span>{stateNameFa(issue.status)}</span>
+              <span>{statusDisplayFa(issue.statusLabel || issue.statusCode, issue.status)}</span>
               <span>{persianDate(issue.dueDate)}</span>
             </li>
           ))}
