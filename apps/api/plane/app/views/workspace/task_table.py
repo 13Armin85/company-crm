@@ -268,6 +268,12 @@ class TaskTableEndpoint(BaseAPIView):
                 )
             }
             flags = {row.id: row.was_assigned_to_me for row in chunk}
+            for item in project_items.values():
+                item.was_assigned_to_me = flags[item.id]
+            project_data = {
+                str(item["id"]): item
+                for item in PersonalIssueSerializer(list(project_items.values()), many=True, context={"user_id": user.id}).data
+            }
             from plane.db.models import State
             for state in State.objects.filter(workspace__slug=slug, project_id__in={item.project_id for item in project_items.values()}).order_by("sequence", "id").values("id", "project_id", "name", "group", "color"):
                 project_states.setdefault(str(state.pop("project_id")), []).append(state)
@@ -285,9 +291,7 @@ class TaskTableEndpoint(BaseAPIView):
             )
             for row in chunk:
                 if row.id in project_items:
-                    item = project_items[row.id]
-                    item.was_assigned_to_me = flags[row.id]
-                    data = PersonalIssueSerializer(item, context={"user_id": user.id}).data
+                    data = project_data[str(row.id)]
                     results.append(
                         {"kind": "issue", "item": data, "deadline": deadlines.get(str(row.id)), "category": categories.get(row.id)}
                     )

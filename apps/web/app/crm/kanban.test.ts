@@ -1,5 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { ISSUE_STATUS_COLUMNS, kanbanColumns, kanbanGroups, statusFromDropTarget } from "./kanban";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ISSUE_STATUS_COLUMNS, KanbanReference, kanbanColumns, kanbanGroups, statusFromDropTarget } from "./kanban";
+
+describe("kanban ticket numbers", () => {
+  const base = { projectIdentifier: "PRJ000007", sequenceId: 12 };
+  const render = (workNumber?: string) =>
+    renderToStaticMarkup(createElement(KanbanReference, { issue: { ...base, workNumber } }));
+  it("shows the saved ticket number including its leading zeroes", () => {
+    const html = render("TKT-000123");
+    expect(html).toContain('title="شماره تیکت"');
+    expect(html).toContain('dir="ltr"');
+    expect(html).toContain(">TKT-000123</span>");
+    expect(html).not.toContain("PRJ000007");
+  });
+  it.each([undefined, "", "   "])("keeps the existing identifier when the number is absent: %s", (number) => {
+    expect(render(number)).toContain('title="شناسه کار">PRJ000007-۱۲</span>');
+  });
+  it("switches back to the existing identifier after the ticket number is cleared", () => {
+    expect(render("تیکت-۱۲۳")).toContain("تیکت-۱۲۳");
+    expect(render("")).toContain("PRJ000007-۱۲");
+    expect(
+      renderToStaticMarkup(createElement(KanbanReference, { issue: { projectIdentifier: "TEAM", sequenceId: 9 } }))
+    ).toContain("TEAM-۹");
+  });
+});
 
 describe("CRM kanban statuses", () => {
   it("provides every supported workflow status as a drop target", () => {

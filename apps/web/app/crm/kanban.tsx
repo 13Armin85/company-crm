@@ -73,6 +73,15 @@ export const kanbanGroups = (columns: ReturnType<typeof kanbanColumns>) =>
     }))
     .filter((group) => group.columns.length > 0);
 
+export function KanbanReference({ issue }: { issue: Pick<Issue, "workNumber" | "projectIdentifier" | "sequenceId"> }) {
+  const number = issue.workNumber?.trim();
+  return (
+    <span dir="ltr" title={number ? "شماره تیکت" : "شناسه کار"}>
+      {number || `${issue.projectIdentifier}-${toFa(issue.sequenceId)}`}
+    </span>
+  );
+}
+
 function KanbanCard({
   issue,
   project,
@@ -114,9 +123,7 @@ function KanbanCard({
       {...cardAttributes}
     >
       <div className="kanban-card-top">
-        <span dir="ltr">
-          {issue.projectIdentifier}-{toFa(issue.sequenceId)}
-        </span>
+        <KanbanReference issue={issue} />
         <div className="issue-actions">
           <GripVertical size={16} />
           {
@@ -338,9 +345,7 @@ export function IssueKanbanBoard({
         {moving ? (
           <article className="kanban-card dragging kanban-card-overlay" dir="rtl">
             <div className="kanban-card-top">
-              <span dir="ltr">
-                {moving.projectIdentifier}-{toFa(moving.sequenceId)}
-              </span>
+              <KanbanReference issue={moving} />
               <GripVertical size={16} />
             </div>
             <h3>{moving.name}</h3>
