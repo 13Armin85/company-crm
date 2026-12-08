@@ -234,7 +234,12 @@ export function NoteWidget({
         </form>
       )}
       {reading && (
-        <ModalCore isOpen handleClose={() => setReadingId(null)} className="create-modal dashboard-note-dialog">
+        <ModalCore
+          isOpen
+          handleClose={() => setReadingId(null)}
+          className="create-modal dashboard-note-dialog"
+          dialogClassName="dashboard-note-dialog-layer"
+        >
           <header>
             <DialogTitle as="h2">{noteTitle(reading)}</DialogTitle>
             <button type="button" aria-label="بستن یادداشت" onClick={() => setReadingId(null)}>

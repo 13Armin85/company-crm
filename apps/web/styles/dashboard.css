@@ -386,12 +386,14 @@
   gap: 8px;
   justify-content: flex-end;
 }
-.dashboard-note-editor .dashboard-note-save {
-  flex: 0 0 132px;
-  width: 132px;
-  min-width: 132px;
-  max-width: 132px;
+.dashboard-note-editor-actions > button {
+  flex: 0 0 108px;
+  width: 108px;
+  min-width: 108px;
+  max-width: 108px;
   height: 36px;
+}
+.dashboard-note-editor .dashboard-note-save {
   border-color: var(--accent);
   background: var(--accent);
   color: white;
@@ -1682,6 +1684,73 @@ body:has(.dashboard-overlay) .selector-single-options {
 }
 .dashboard-referred-widget {
   padding: 0;
+}
+
+/* Expanded notes stay at a readable width and retain the same editor instance and draft. */
+.dashboard-note-expanded-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  border: 0;
+  padding: 0;
+  background: var(--overlay);
+  cursor: default;
+}
+.custom-dashboard .dashboard-widget-note.dashboard-widget-full {
+  inset: 16px;
+  margin: auto;
+  width: min(720px, calc(100vw - 32px));
+  height: fit-content;
+  min-height: 0 !important;
+  max-height: calc(100dvh - 32px);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg);
+}
+.custom-dashboard .dashboard-widget-note.dashboard-widget-full > header {
+  flex-shrink: 0;
+  padding: 10px 14px;
+}
+.custom-dashboard .dashboard-widget-note.dashboard-widget-full > header > div:last-child {
+  position: static;
+  padding: 0;
+  background: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+.custom-dashboard .dashboard-widget-note.dashboard-widget-full > .dashboard-notes {
+  flex: 0 1 auto;
+  align-content: start;
+  gap: 12px;
+  padding: 14px;
+}
+.dashboard-widget-note.dashboard-widget-full .dashboard-notes-list {
+  max-height: min(240px, 28dvh);
+}
+.dashboard-widget-note.dashboard-widget-full .dashboard-note-editor {
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.dashboard-widget-note.dashboard-widget-full .dashboard-note-editor textarea {
+  min-height: 128px;
+}
+.dashboard-note-dialog-layer {
+  z-index: 1200;
+}
+@media (min-width: 560px) {
+  .dashboard-widget-note.dashboard-widget-full .dashboard-notes-list > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 8px 10px;
+  }
+  .dashboard-widget-note.dashboard-widget-full .dashboard-note-meta {
+    margin: 0;
+  }
+  .dashboard-widget-note.dashboard-widget-full .dashboard-note-delete {
+    grid-column: 1 / -1;
+  }
 }
 .dashboard-referred-widget h2 {
   display: flex;

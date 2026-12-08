@@ -4507,24 +4507,15 @@ h4 {
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
-.issue-action-statuses {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+.issue-action-status-select {
+  min-width: 0;
+  width: 100%;
 }
-.action-menu .issue-action-statuses button {
-  width: auto;
-  gap: 4px;
-  padding: 4px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: var(--fs-sm);
-}
-.action-menu .issue-action-statuses button.is-current {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-soft);
-  opacity: 1;
+.action-menu .issue-action-status-select .selector-input-row > button {
+  flex: 0 0 32px;
+  width: 32px;
+  padding: 0;
+  justify-content: center;
 }
 .action-menu .issue-action-item.danger-action {
   margin-top: 2px;

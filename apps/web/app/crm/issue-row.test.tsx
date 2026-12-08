@@ -68,7 +68,7 @@ describe("direct status changes in task lists", () => {
     const html = render({}, false, true);
     expect(html).toContain("کار آزمایشی");
     expect(html).not.toContain('role="combobox"');
-    expect(html).not.toContain('aria-label="عملیات کار"');
+    expect(html).toMatch(/<button[^>]*aria-label="تکمیل کار"[^>]*disabled/);
   });
   it.each([false, true])("shows the inline status control for an assigned user in table=%s", (table) => {
     const html = render({}, table);
@@ -83,7 +83,7 @@ describe("direct status changes in task lists", () => {
   it("keeps the status readable without exposing a control to an unassigned member", () => {
     state.userId = "other";
     const html = render();
-    expect(html).toContain("برای انجام");
+    expect(html).toContain("باز");
     expect(html).not.toContain('role="combobox"');
   });
   it("requires the status permission even when the task belongs to the user", () => {

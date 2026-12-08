@@ -4,14 +4,15 @@ import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { useContext, useMemo, useState } from "react";
 import { ChoiceLabelsContext } from "../choice-label-context";
 import { Link, useNavigate } from "react-router";
-import { Check, CircleDot, Clock3, FileText, FolderKanban, Inbox, MoreHorizontal, Phone, Share2 } from "lucide-react";
+import { CircleDot, Clock3, FileText, FolderKanban, Inbox, MoreHorizontal, Phone, Share2 } from "lucide-react";
 import { TicketRowDialog } from "../ticket/row-dialogs";
 import type { RowDialog } from "../ticket/row-dialogs";
 import { useCurrentUser, useUpdateIssueStatus, useWorkspaceAccess } from "../api";
 import { useUIStore } from "../store";
 import type { Issue, Member, Project, Status } from "../types";
 import { persianDate, statusFa } from "../utils";
-import { stateNameFa } from "../issue-status";
+import { stateNameFa, statusDisplayFa } from "../issue-status";
+import { WORK_STATUS_LABELS, WORK_STATUS_UI } from "../work-statuses";
 import { issueReference, matchesRecordSearch } from "../identifiers";
 import { canChangeIssueStatus } from "../task-access";
 import { Avatar, StatusBadge, PriorityBadge } from "./primitives";
@@ -169,6 +170,7 @@ export function IssueActionsMenu({
   const protectedFields = new Set([...(issue.hiddenFields ?? []), ...(issue.readonlyFields ?? [])]);
   const canChangeStatus =
     !readOnly &&
+    !protectedFields.has("work_status") &&
     !protectedFields.has(issue.scope === "project" ? "state_id" : "status") &&
     canChangeIssueStatus(issue, currentUser?.id, can);
   // Ticket 5: first-contact resolution and referral straight from the row (the server re-checks both).
@@ -178,14 +180,6 @@ export function IssueActionsMenu({
   const canContact = !readOnly && issue.status !== "Done" && ownsTicket;
   const canRefer =
     !readOnly && (can("Routing.Route") || (Boolean(currentUser?.id) && issue.assignee?.id === currentUser?.id));
-  const statuses: Status[] = ["Todo", "In Progress", "Review", "Done", "Blocked"];
-  const semanticStatus: Record<string, Status> = {
-    todo: "Todo",
-    in_progress: "In Progress",
-    review: "Review",
-    done: "Done",
-    blocked: "Blocked",
-  };
   const statusChoices =
     issue.scope === "project" && issue.statusOptions?.length
       ? issue.statusOptions.map((option) => ({ ...option, title: stateNameFa(option.title) }))
@@ -195,9 +189,10 @@ export function IssueActionsMenu({
             .map((option) => ({
               id: option.id,
               title: stateNameFa(option.title),
-              status: semanticStatus[option.id] || ("Todo" as Status),
+              status: WORK_STATUS_UI[option.id] || ("Todo" as Status),
             }))
-        : statuses.map((status) => ({ id: status, title: statusFa[status], status }));
+        : Object.entries(WORK_STATUS_LABELS).map(([id, title]) => ({ id, title, status: WORK_STATUS_UI[id] }));
+  const currentStatus = issue.stateId || issue.statusCode || issue.status;
   return (
     <>
       {ticketDialog && <TicketRowDialog issueId={issue.id} kind={ticketDialog} onClose={() => setTicketDialog(null)} />}
@@ -249,30 +244,25 @@ export function IssueActionsMenu({
               {canChangeStatus && showStatus && (
                 <section className="issue-action-section" aria-label="تغییر وضعیت">
                   <small>تغییر وضعیت</small>
-                  <div className="issue-action-statuses">
-                    {statusChoices.map((option) => {
-                      const current = option.id === (issue.stateId || issue.statusCode || issue.status);
-                      return (
-                        <button
-                          key={option.id}
-                          role="menuitemradio"
-                          aria-checked={current}
-                          className={current ? "is-current" : undefined}
-                          disabled={current || updateStatus.isPending}
-                          onClick={() => {
-                            updateStatus.mutate({
-                              issue,
-                              status: option.status,
-                              ...(option.id !== option.status ? { nativeValue: option.id } : {}),
-                            });
-                            close();
-                          }}
-                        >
-                          {current && <Check size={13} aria-hidden="true" />}
-                          {option.title}
-                        </button>
-                      );
-                    })}
+                  <div className="issue-action-status-select">
+                    <SearchableSelect
+                      label="وضعیت تیکت"
+                      value={currentStatus}
+                      selectedLabel={statusDisplayFa(issue.statusLabel || issue.statusCode, issue.status)}
+                      options={statusChoices}
+                      disabled={updateStatus.isPending}
+                      wrapOptions={false}
+                      onChange={(value) => {
+                        const selected = statusChoices.find((option) => option.id === value);
+                        if (!selected || value === currentStatus) return;
+                        updateStatus.mutate({
+                          issue,
+                          status: selected.status,
+                          ...(selected.id !== selected.status ? { nativeValue: selected.id } : {}),
+                        });
+                        close();
+                      }}
+                    />
                   </div>
                 </section>
               )}

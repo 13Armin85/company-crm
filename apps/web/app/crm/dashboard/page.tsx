@@ -142,6 +142,15 @@ export default function DashboardPage() {
     return () => window.clearTimeout(timer);
   }, [settingsDirty, tabs, revision, save, toast]);
   const active = sharedActive || tabs.find((tab) => tab.id === activeId);
+  const expandedNote = Boolean(active?.widgets.some((widget) => widget.id === fullId && widget.type === "note"));
+  useEffect(() => {
+    if (!expandedNote) return;
+    const closeExpandedNote = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !(event.target as Element).closest('[role="dialog"]')) setFullId("");
+    };
+    window.addEventListener("keydown", closeExpandedNote);
+    return () => window.removeEventListener("keydown", closeExpandedNote);
+  }, [expandedNote]);
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "صبح بخیر" : hour < 17 ? "روز بخیر" : "عصر بخیر";
   const now = new Date();
@@ -489,8 +498,13 @@ export default function DashboardPage() {
                     >
                       <RefreshCw size={16} />
                     </button>
-                    <button aria-label="تمام‌صفحه" onClick={() => setFullId(fullId === widget.id ? "" : widget.id)}>
-                      <Expand size={16} />
+                    <button
+                      aria-label={
+                        fullId === widget.id && widget.type === "note" ? "بستن نمای بزرگ یادداشت‌ها" : "تمام‌صفحه"
+                      }
+                      onClick={() => setFullId(fullId === widget.id ? "" : widget.id)}
+                    >
+                      {fullId === widget.id && widget.type === "note" ? <X size={16} /> : <Expand size={16} />}
                     </button>
                     {editing && !sharedActive && roleId && (
                       <button
@@ -781,7 +795,16 @@ export default function DashboardPage() {
           </aside>
         </div>
       )}
-      {fullId && (
+      {expandedNote && (
+        <button
+          type="button"
+          className="dashboard-note-expanded-backdrop"
+          aria-label="بستن نمای بزرگ یادداشت‌ها"
+          tabIndex={-1}
+          onClick={() => setFullId("")}
+        />
+      )}
+      {fullId && !expandedNote && (
         <button className="dashboard-full-close" onClick={() => setFullId("")}>
           خروج از تمام‌صفحه
         </button>
