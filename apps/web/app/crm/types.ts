@@ -83,6 +83,7 @@ export interface Issue {
   labels?: string[];
 }
 export interface NotificationItem {
+  ticketExtensionId?: string;
   id: string;
   title: string;
   description: string;

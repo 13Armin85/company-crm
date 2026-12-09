@@ -5,6 +5,7 @@ import {
   Activity,
   BarChart3,
   CalendarDays,
+  CalendarCheck,
   Check,
   Copy,
   Expand,
@@ -22,20 +23,17 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import { api, errorMessage, useCurrentUser, useOrganizationRoles, useWorkspaceAccess } from "../api";
+import { errorMessage, useCurrentUser, useOrganizationRoles, useWorkspaceAccess } from "../api";
 import { SearchableSelect } from "@plane/ui";
 import { Button, Skeleton } from "../components";
 import { useEngineCatalog } from "../engine/api";
 import { useUIStore } from "../store";
-import { dashboardUrl, useAddDashboardWidget, useDashboard, useSaveDashboard } from "./api";
+import { useAddDashboardTab, useAddDashboardWidget, useDashboard, useResetDashboard, useSaveDashboard } from "./api";
 import type { DashboardTab, DashboardWidget, WidgetType } from "./types";
 import { WidgetContent } from "./widget";
 import { DashboardWidgetSettings } from "./settings";
 import { dashboardPreviewRoles } from "./preview-roles";
 import "../../../styles/dashboard.css";
-import { browserId } from "../browser-id";
-
-const identifier = browserId;
 const duplicate = <T,>(value: T): T => structuredClone(value);
 const galleryGroup: Record<WidgetType, string> = {
   counter: "شاخص و نمودار",
@@ -50,6 +48,7 @@ const galleryGroup: Record<WidgetType, string> = {
   unassigned: "فهرست و جدول",
   activity: "فهرست و جدول",
   calendar: "زمان و تیم",
+  events: "زمان و تیم",
   absences: "زمان و تیم",
   "team-cards": "زمان و تیم",
   links: "شخصی",
@@ -77,6 +76,7 @@ const widgetIcons: Record<WidgetType, typeof LayoutDashboard> = {
   approvals: ListTodo,
   unassigned: ListTodo,
   calendar: CalendarDays,
+  events: CalendarCheck,
   absences: CalendarDays,
   "team-cards": UsersRound,
   activity: Activity,
@@ -92,7 +92,10 @@ export default function DashboardPage() {
   const [roleId, setRoleId] = useState("");
   const dashboard = useDashboard(roleId || undefined);
   const save = useSaveDashboard(roleId || undefined);
+  const saveDashboard = save.mutateAsync;
   const addWidget = useAddDashboardWidget(roleId || undefined);
+  const addTab = useAddDashboardTab(roleId || undefined);
+  const resetDashboard = useResetDashboard();
   const client = useQueryClient();
   const { data: catalog } = useEngineCatalog();
   const [tabs, setTabs] = useState<DashboardTab[]>([]);
@@ -104,7 +107,7 @@ export default function DashboardPage() {
   const [configuredId, setConfiguredId] = useState("");
   const [settingsDirty, setSettingsDirty] = useState(false);
   const settingsVersion = useRef(0);
-  const settingsSaving = useRef(false);
+  const [settingsSaving, setSettingsSaving] = useState(false);
   const [sharingId, setSharingId] = useState("");
   const [fullId, setFullId] = useState("");
   const [newTab, setNewTab] = useState("");
@@ -114,19 +117,41 @@ export default function DashboardPage() {
     null
   );
   useEffect(() => {
-    if (!dashboard.data || editing) return;
+    if (
+      !dashboard.data ||
+      editing ||
+      settingsDirty ||
+      settingsSaving ||
+      sharingId ||
+      save.isPending ||
+      addWidget.isPending ||
+      addTab.isPending ||
+      resetDashboard.isPending
+    )
+      return;
     setTabs(duplicate(dashboard.data.tabs));
     setRevision(dashboard.data.revision);
     setActiveId((id) => (dashboard.data!.tabs.some((tab) => tab.id === id) ? id : dashboard.data!.tabs[0]?.id || ""));
     if (dashboard.data.default_updated) toast("داشبورد پیش‌فرض به‌روز شد", "info");
-  }, [dashboard.data, editing, toast]);
+  }, [
+    dashboard.data,
+    editing,
+    settingsDirty,
+    settingsSaving,
+    sharingId,
+    save.isPending,
+    addWidget.isPending,
+    addTab.isPending,
+    resetDashboard.isPending,
+    toast,
+  ]);
   useEffect(() => {
-    if (!settingsDirty || settingsSaving.current) return;
+    if (!settingsDirty || settingsSaving) return;
     const timer = window.setTimeout(async () => {
-      settingsSaving.current = true;
+      setSettingsSaving(true);
       const version = settingsVersion.current;
       try {
-        const result = await save.mutateAsync({ tabs, revision });
+        const result = await saveDashboard({ tabs, revision });
         setRevision(result.revision);
         if (version === settingsVersion.current) {
           setTabs(duplicate(result.tabs));
@@ -136,11 +161,11 @@ export default function DashboardPage() {
         setSettingsDirty(false);
         toast(errorMessage(error, "ذخیره تنظیمات ویجت انجام نشد"), "error");
       } finally {
-        settingsSaving.current = false;
+        setSettingsSaving(false);
       }
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [settingsDirty, tabs, revision, save, toast]);
+  }, [settingsDirty, settingsSaving, tabs, revision, saveDashboard, toast]);
   const active = sharedActive || tabs.find((tab) => tab.id === activeId);
   const expandedNote = Boolean(active?.widgets.some((widget) => widget.id === fullId && widget.type === "note"));
   useEffect(() => {
@@ -163,9 +188,11 @@ export default function DashboardPage() {
       `${item.title} ${item.type}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())
   );
   function modifyTab(id: string, apply: (tab: DashboardTab) => DashboardTab) {
+    settingsVersion.current += 1;
     setTabs((current) => current.map((tab) => (tab.id === id ? apply(tab) : tab)));
   }
   function modifyWidget(id: string, apply: (widget: DashboardWidget) => DashboardWidget) {
+    settingsVersion.current += 1;
     setTabs((current) =>
       current.map((tab) => ({
         ...tab,
@@ -174,6 +201,8 @@ export default function DashboardPage() {
     );
   }
   function cancel() {
+    if (save.isPending || settingsSaving) return;
+    setSettingsDirty(false);
     if (dashboard.data) {
       setTabs(duplicate(dashboard.data.tabs));
       setRevision(dashboard.data.revision);
@@ -195,23 +224,33 @@ export default function DashboardPage() {
     }
   }
   async function createTab() {
+    if (addTab.isPending || settingsSaving || settingsDirty) return;
     const title = newTab.trim() || `تب ${(tabs.length + 1).toLocaleString("fa-IR")}`;
-    const tab: DashboardTab = { id: identifier(), title, widgets: [] };
-    const next = [...tabs, tab];
-    setTabs(next);
-    setSharedActive(null);
-    setActiveId(tab.id);
-    setNewTab("");
-    setAddingTab(false);
-    // A draft with other unsaved edits is saved together with the new tab.
     try {
-      const result = await save.mutateAsync({ tabs: next, revision });
+      const result = await addTab.mutateAsync({ tabs, revision, title });
       setTabs(duplicate(result.tabs));
       setRevision(result.revision);
+      setSharedActive(null);
+      setActiveId(result.tab_id);
+      setNewTab("");
+      setAddingTab(false);
       toast(`تب «${title}» ساخته شد`, "success");
     } catch (error) {
       setEditing(true);
       toast(errorMessage(error, "ساخت تب انجام نشد"), "error");
+    }
+  }
+  async function copyTab(tab: DashboardTab, owner?: string) {
+    if (addTab.isPending || settingsSaving || settingsDirty) return;
+    try {
+      const result = await addTab.mutateAsync({ tabs, revision, copy_id: tab.id, owner });
+      setTabs(duplicate(result.tabs));
+      setRevision(result.revision);
+      setSharedActive(null);
+      setActiveId(result.tab_id);
+      toast("تب کپی و ذخیره شد", "success");
+    } catch (error) {
+      toast(errorMessage(error, "کپی تب انجام نشد"), "error");
     }
   }
   async function createWidget(type: WidgetType) {
@@ -236,16 +275,21 @@ export default function DashboardPage() {
       if (from < 0 || to < 0) return tab;
       const [moved] = widgets.splice(from, 1);
       widgets.splice(to, 0, moved);
-      // eslint-disable-next-line oxc/no-map-spread -- React state must be copied, not mutated.
-      return { ...tab, widgets: widgets.map((item, index) => ({ ...item, x: 0, y: index * 3 })) };
+      return { ...tab, widgets };
     });
   }
   async function reset() {
     if (!confirm("داشبورد شخصی به پیش‌فرض نقش برگردد؟")) return;
     try {
-      await api.delete(dashboardUrl(slug));
+      const result = await resetDashboard.mutateAsync(revision);
+      setTabs(duplicate(result.tabs));
+      setRevision(result.revision);
+      setActiveId(result.tabs[0]?.id || "");
+      setSettingsDirty(false);
+      setConfiguredId("");
+      setGallery(false);
+      setFullId("");
       setEditing(false);
-      await dashboard.refetch();
       toast("داشبورد پیش‌فرض بازیابی شد", "success");
     } catch (error) {
       toast(errorMessage(error, "بازیابی انجام نشد"), "error");
@@ -288,6 +332,8 @@ export default function DashboardPage() {
                   })),
                 ]}
                 onChange={(next) => {
+                  if (save.isPending || addTab.isPending || addWidget.isPending || resetDashboard.isPending) return;
+                  setSettingsDirty(false);
                   setEditing(false);
                   setSharedActive(null);
                   setConfiguredId("");
@@ -299,7 +345,12 @@ export default function DashboardPage() {
             </div>
           )}
           {!roleId && !editing && !sharedActive && (
-            <Button variant="ghost" icon={RotateCcw} onClick={reset}>
+            <Button
+              variant="ghost"
+              icon={RotateCcw}
+              onClick={reset}
+              disabled={resetDashboard.isPending || save.isPending || settingsDirty}
+            >
               بازگشت به پیش‌فرض
             </Button>
           )}
@@ -309,13 +360,13 @@ export default function DashboardPage() {
             </Button>
           ) : editing ? (
             <>
-              <Button variant="secondary" icon={X} onClick={cancel}>
+              <Button variant="secondary" icon={X} onClick={cancel} disabled={save.isPending || settingsSaving}>
                 انصراف
               </Button>
               <Button
                 icon={Check}
                 onClick={commit}
-                disabled={save.isPending || settingsDirty || settingsSaving.current}
+                disabled={save.isPending || settingsDirty || settingsSaving || addTab.isPending || addWidget.isPending}
               >
                 ذخیره
               </Button>
@@ -328,7 +379,7 @@ export default function DashboardPage() {
         </div>
       </header>
       <nav className="dashboard-tabbar" role="tablist" aria-label="تب‌های داشبورد">
-        {tabs.map((tab, index) => (
+        {tabs.map((tab) => (
           <div
             key={tab.id}
             className={`dashboard-tab ${!sharedActive && tab.id === activeId ? "active" : ""}`}
@@ -338,6 +389,7 @@ export default function DashboardPage() {
             onDrop={(event) => {
               const fromId = event.dataTransfer.getData("dashboard-tab");
               if (!fromId) return;
+              settingsVersion.current += 1;
               setTabs((current) => {
                 const items = [...current],
                   from = items.findIndex((item) => item.id === fromId),
@@ -372,19 +424,8 @@ export default function DashboardPage() {
                 </button>
                 <button
                   aria-label="کپی تب"
-                  onClick={() => {
-                    const copy = duplicate(tab);
-                    copy.id = identifier();
-                    copy.title += " (کپی)";
-                    copy.widgets = copy.widgets.map((item) => ({
-                      ...item,
-                      id: identifier(),
-                      locked: false,
-                      origin: undefined,
-                    }));
-                    setTabs((current) => [...current.slice(0, index + 1), copy, ...current.slice(index + 1)]);
-                    setActiveId(copy.id);
-                  }}
+                  disabled={addTab.isPending || settingsDirty}
+                  onClick={() => void copyTab(tab)}
                 >
                   <Copy size={14} />
                 </button>
@@ -423,7 +464,7 @@ export default function DashboardPage() {
               <button
                 aria-label="افزودن تب"
                 title="افزودن تب"
-                disabled={save.isPending}
+                disabled={addTab.isPending || settingsDirty || settingsSaving}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void createTab()}
               >
@@ -455,8 +496,12 @@ export default function DashboardPage() {
             return (
               <article
                 key={widget.id}
+                data-widget-id={widget.id}
                 className={`dashboard-widget dashboard-widget-${widget.type} ${fullId === widget.id ? "dashboard-widget-full" : ""}`}
-                style={{ gridColumn: `span ${Math.min(12, widget.w)}`, gridRow: `span ${Math.max(2, widget.h)}` }}
+                style={{
+                  gridColumn: editing ? `span ${widget.w}` : `${widget.x + 1} / span ${widget.w}`,
+                  gridRow: editing ? `span ${widget.h}` : `${widget.y + 1} / span ${widget.h}`,
+                }}
                 draggable={editing && !sharedActive}
                 onDragStart={(event) => event.dataTransfer.setData("dashboard-widget", widget.id)}
                 onDragOver={(event) => event.preventDefault()}
@@ -490,6 +535,8 @@ export default function DashboardPage() {
                         void client.invalidateQueries({ queryKey: ["dashboard-widget", slug, widget.id] });
                         if (widget.type === "team-cards")
                           void client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
+                        if (widget.type === "events")
+                          void client.invalidateQueries({ queryKey: ["work-event-widget", slug] });
                         if (widget.type === "calendar") {
                           void client.invalidateQueries({ queryKey: ["work-calendar", slug] });
                           void client.invalidateQueries({ queryKey: ["issues", slug] });
@@ -619,22 +666,7 @@ export default function DashboardPage() {
                 {tab.title} · مشاهده
               </button>
               {tab.mode === "copy" && (
-                <button
-                  onClick={() => {
-                    const copy = duplicate(tab);
-                    copy.id = identifier();
-                    copy.widgets = copy.widgets.map((item) => ({
-                      ...item,
-                      id: identifier(),
-                      locked: false,
-                      origin: undefined,
-                    }));
-                    setTabs((current) => [...current, copy]);
-                    setSharedActive(null);
-                    setActiveId(copy.id);
-                    setEditing(true);
-                  }}
-                >
+                <button disabled={addTab.isPending || settingsDirty} onClick={() => void copyTab(tab, tab.owner)}>
                   کپی در داشبورد من
                 </button>
               )}
@@ -709,7 +741,6 @@ export default function DashboardPage() {
               update={(next) => {
                 modifyWidget(configured.id, () => next);
                 setEditing(true);
-                settingsVersion.current += 1;
                 setSettingsDirty(true);
               }}
             />

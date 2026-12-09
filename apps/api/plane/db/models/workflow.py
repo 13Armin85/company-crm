@@ -268,6 +268,7 @@ class WorkflowExtension(BaseModel):
     approver = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
+    recipients = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="ticket_extension_requests", blank=True)
     scope = models.CharField(max_length=10, choices=Scope.choices, default=Scope.STEP)
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
     previous_target_at = models.DateTimeField(null=True, blank=True)

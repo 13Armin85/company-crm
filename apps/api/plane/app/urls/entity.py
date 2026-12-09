@@ -2,6 +2,7 @@ from django.urls import path
 from plane.app.views.workspace.navigation import NavigationEndpoint
 from plane.app.views.workspace.dashboard import (
     DashboardEndpoint,
+    DashboardTabCreateEndpoint,
     DashboardRoleEndpoint,
     DashboardWidgetEndpoint,
     DashboardWidgetCreateEndpoint,
@@ -59,6 +60,8 @@ urlpatterns = [
     path("workspaces/<str:slug>/engine/pages/", EnginePageEndpoint.as_view()),
     path("workspaces/<str:slug>/navigation/", NavigationEndpoint.as_view()),
     path("workspaces/<str:slug>/dashboard/", DashboardEndpoint.as_view()),
+    path("workspaces/<str:slug>/dashboard/tabs/", DashboardTabCreateEndpoint.as_view()),
+    path("workspaces/<str:slug>/dashboard/defaults/<uuid:role_id>/tabs/", DashboardTabCreateEndpoint.as_view()),
     path("workspaces/<str:slug>/dashboard/defaults/<uuid:role_id>/", DashboardRoleEndpoint.as_view()),
     path("workspaces/<str:slug>/dashboard/defaults/<uuid:role_id>/widgets/", DashboardWidgetCreateEndpoint.as_view()),
     path("workspaces/<str:slug>/dashboard/widgets/", DashboardWidgetCreateEndpoint.as_view()),

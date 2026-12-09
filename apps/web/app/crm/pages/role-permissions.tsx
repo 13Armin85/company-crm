@@ -14,6 +14,8 @@ import { permissionPresentation } from "../access/permission-labels";
 import { useUIStore } from "../store";
 import { SurfaceFields } from "../engine/surface";
 import type { FormValues } from "@plane/ui";
+import { ShieldCheck } from "lucide-react";
+import "../../../styles/roles.css";
 
 export default function RolePermissionsPage() {
   const { roleId = "" } = useParams();
@@ -48,7 +50,7 @@ export default function RolePermissionsPage() {
     return <ErrorState message={errorMessage(error, "نقش موردنظر پیدا نشد یا دریافت اطلاعات آن انجام نشد")} />;
   const canEdit = access.can("Role.Permission.Assign");
   return (
-    <div>
+    <div className="roles-page role-permissions-page">
       <PageHeader
         eyebrow="مجوزهای نقش"
         title={role.name}
@@ -64,10 +66,12 @@ export default function RolePermissionsPage() {
       ) : loadingPermissions ? (
         <Skeleton rows={6} />
       ) : (
-        <section className="panel">
-          <p role="status">
-            {selected.length.toLocaleString("fa-IR")} مجوز انتخاب شده {dirty && "· تغییرات ذخیره نشده"}
-          </p>
+        <section className="panel role-permissions-card">
+          <div className="role-permissions-intro" role="status">
+            <ShieldCheck size={23} />
+            <strong>{selected.length.toLocaleString("fa-IR")} مجوز انتخاب شده</strong>
+            {dirty && <span className="role-dirty">تغییرات ذخیره نشده</span>}
+          </div>
           <SurfaceFields
             code="role-permissions"
             recordId={roleId}
@@ -108,7 +112,7 @@ export default function RolePermissionsPage() {
           </SurfaceFields>
           <ErrorNotice message={save.error && errorMessage(save.error, "ذخیره مجوزها انجام نشد.")} />
           {canEdit && (
-            <footer className="row-actions">
+            <footer className="row-actions role-permissions-footer">
               <Button
                 disabled={save.isPending || (!dirty && !customValues)}
                 onClick={() =>

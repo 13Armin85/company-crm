@@ -574,7 +574,7 @@ def test_presence_confirmation_only_by_declarant(org, workspace):
 # ------------------------------------------------------------------ dashboard regression
 
 
-def test_team_dashboard_output_unchanged_by_schedules(org, workspace):
+def test_team_dashboard_workload_and_presence_unchanged_by_schedules(org, workspace):
     from plane.app.services.dashboard_team import team_cards
     from plane.app.services.entity_schema import initialize_engine
 
@@ -598,7 +598,13 @@ def test_team_dashboard_output_unchanged_by_schedules(org, workspace):
     create_meeting(manager, [employee], fixed - timedelta(hours=1), fixed + timedelta(hours=1))
     with patch("django.utils.timezone.now", return_value=fixed):
         after = team_cards(workspace, manager)
-    assert after == before
+    # Audited calendar actions may update activity timestamps, never workload or presence.
+    def workload(payload):
+        return {**payload, "cards": [
+            {key: value for key, value in card.items() if key not in {"last_activity", "inactive_hours"}}
+            for card in payload["cards"]
+        ]}
+    assert workload(after) == workload(before)
     assert next(card for card in after["cards"] if card["id"] == str(employee.id))["presence"] == "present"
 
 

@@ -148,6 +148,23 @@ function DragItem({
   );
 }
 
+export function independentTicketLayout(
+  layout: FormLayoutSchema & { independent?: boolean },
+  parent?: FormLayoutSchema | null
+): FormLayoutSchema & { independent?: boolean } {
+  if (layout.independent) return layout;
+  return structuredClone({
+    ...layout,
+    independent: true,
+    columns: layout.columns || parent?.columns || 2,
+    tabs: [...(parent?.tabs || []), ...layout.tabs.filter((tab) => !parent?.tabs.some((item) => item.id === tab.id))],
+    sections: [
+      ...(parent?.sections || []),
+      ...layout.sections.map((section) => ({ ...section, id: `type-${section.id}` })),
+    ],
+  });
+}
+
 export function FormDesigner({
   entity,
   fields,
@@ -187,7 +204,8 @@ export function FormDesigner({
       useSensor(PointerSensor, { activationConstraint: { distance: 7 } }),
       useSensor(KeyboardSensor)
     );
-  const inherited = parentForm.data?.published;
+  const independentTicket = parent?.adapter === "ticket";
+  const inherited = independentTicket ? undefined : parentForm.data?.published;
   const canPublish = Boolean(access?.can("FormDesigner.Publish"));
   const inheritedCodes = new Set(inherited?.sections.flatMap((s) => s.bindings.map((b) => b.field)) || []);
   const attached = new Set(draft.sections.flatMap((s) => s.bindings.map((b) => b.field)));
@@ -200,13 +218,16 @@ export function FormDesigner({
   );
   const dirty = revision !== null && JSON.stringify(draft) !== JSON.stringify(savedDraft);
   useEffect(() => {
-    if (form.data && revision === null) {
-      setDraft(form.data.draft);
+    if (form.data && revision === null && (!independentTicket || parentForm.data)) {
+      const loaded = independentTicket
+        ? independentTicketLayout(form.data.draft, parentForm.data?.published)
+        : form.data.draft;
+      setDraft(loaded);
       setSavedDraft(form.data.draft);
       setAppliedDraft(form.data.published);
       setRevision(form.data.revision);
     }
-  }, [form.data, revision]);
+  }, [form.data, revision, independentTicket, parentForm.data]);
   useEffect(() => {
     setDirty(`designer:${entity.code}`, dirty);
     return () => setDirty(`designer:${entity.code}`, false);
@@ -337,7 +358,9 @@ export function FormDesigner({
       setDirty(`designer:${entity.code}`, false);
       const fresh = await form.refetch();
       if (fresh.data && rollback) {
-        setDraft(fresh.data.draft);
+        setDraft(
+          independentTicket ? independentTicketLayout(fresh.data.draft, parentForm.data?.published) : fresh.data.draft
+        );
         setSavedDraft(fresh.data.draft);
         setAppliedDraft(fresh.data.published);
       }
@@ -406,7 +429,11 @@ export function FormDesigner({
               if (dirty && !window.confirm("تغییرات ذخیره‌نشده کنار گذاشته شود؟")) return;
               const fresh = await form.refetch();
               if (fresh.data) {
-                setDraft(fresh.data.draft);
+                setDraft(
+                  independentTicket
+                    ? independentTicketLayout(fresh.data.draft, parentForm.data?.published)
+                    : fresh.data.draft
+                );
                 setSavedDraft(fresh.data.draft);
                 setAppliedDraft(fresh.data.published);
                 setRevision(fresh.data.revision);

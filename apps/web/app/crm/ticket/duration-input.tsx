@@ -5,6 +5,7 @@ export function DurationInput({
   onHours,
   hideDays = false,
   daysOnly = false,
+  legend = "مدت انجام از شروع کار",
 }: {
   days: string;
   hours: string;
@@ -12,10 +13,11 @@ export function DurationInput({
   onHours: (value: string) => void;
   hideDays?: boolean;
   daysOnly?: boolean;
+  legend?: string;
 }) {
   return (
     <fieldset className={`ticket-duration${daysOnly || hideDays ? " ticket-duration-single" : ""}`}>
-      <legend>مدت انجام از شروع کار</legend>
+      <legend>{legend}</legend>
       {!hideDays && (
         <label>
           <span>تعداد روز</span>

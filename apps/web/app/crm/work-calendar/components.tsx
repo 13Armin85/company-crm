@@ -21,6 +21,7 @@ import type {
   WorkEventView,
   WorkMode,
 } from "../api/work-calendar";
+import { PersonalEventForm } from "./personal-event-form";
 import { Button, EmptyState } from "../components";
 import { persianDate } from "../utils";
 import { LAYERS, WEEK_ORDER, WORK_MODE_LABELS, defaultWeek, validateWeek } from "./model";
@@ -549,6 +550,28 @@ export function WorkEventForm({
       : []),
     ...(participants.length ? [] : ["دست‌کم یک فرد مرتبط انتخاب کنید."]),
   ];
+  if (initial?.personal)
+    return (
+      <PersonalEventForm
+        initialTitle={initial.title || ""}
+        initialDate={zonedDateTime(initial.starts_at, timeZone)?.date || ""}
+        timeZone={timeZone}
+        busy={saving}
+        onSubmit={({ title: nextTitle, date }) =>
+          onSubmit({
+            kind: "event",
+            title: nextTitle,
+            description: initial.description || "",
+            private_note: initial.private_note || "",
+            starts_at: date,
+            ends_at: date,
+            all_day: true,
+            participant_ids: [],
+          })
+        }
+        onCancel={onCancel}
+      />
+    );
   return (
     <ConfiguredFields code="work-event-form">
       <form

@@ -209,7 +209,7 @@ def test_ticket_table_widget_resolves_project_state_id_to_persian_name(engine):
     project_entity = EntityType.objects.get(workspace=workspace, code="project")
     ticket_entity = EntityType.objects.get(workspace=workspace, code="ticket")
     project = create_record(engine, project_entity, {"title": "پروژه وضعیت"})
-    state = State.objects.get(workspace=workspace, project_id=project["id"], name="In Progress")
+    state = State.objects.get(workspace=workspace, project_id=project["id"], name="در حال انجام")
     ticket = create_record(engine, ticket_entity, {
         "title": "کار دارای وضعیت پروژه", "project": project["id"], "ticket_state": str(state.id),
     })
@@ -279,7 +279,7 @@ def test_locked_role_widget_cannot_be_removed(engine):
     assert response.status_code == 200, response.data
     gallery = client.get(dashboard_path(workspace, f"defaults/{role.id}/"))
     assert gallery.status_code == 200
-    assert len(gallery.data["gallery"]) == 15
+    assert len(gallery.data["gallery"]) == 17
     personal = client.get(dashboard_path(workspace)).data
     assert next(item for item in personal["tabs"] if item["id"] == "role-home")["widgets"][0]["locked"]
     forbidden = client.put(dashboard_path(workspace), {"tabs": [{"id": "role-home", "title": "پیش‌فرض", "widgets": []}], "revision": personal["revision"]}, format="json")

@@ -119,6 +119,7 @@ from .work_calendar import (
     PresenceDeclaration,
     WorkEvent,
     WorkEventParticipant,
+    WorkEventBookmark,
     WorkSchedule,
     WorkScheduleDay,
     WorkScheduleException,

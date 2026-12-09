@@ -302,7 +302,9 @@ def serialize_event(event, viewer, workspace, request=None, *, for_user=None):
     if not can_view_event_details(viewer, event, workspace, request, participants):
         base["restricted"] = True
         return base
-    names = dict(User.objects.filter(id__in=participants).values_list("id", "display_name"))
+    names = getattr(event, "_participant_names", None)
+    if names is None:
+        names = dict(User.objects.filter(id__in=participants).values_list("id", "display_name"))
     base.update(
         {
             "restricted": False,
@@ -314,9 +316,12 @@ def serialize_event(event, viewer, workspace, request=None, *, for_user=None):
             "created_by": str(event.created_by_id) if event.created_by_id else None,
             "participants": [{"id": str(uid), "name": names.get(uid, "")} for uid in sorted(participants, key=str)],
             "can_manage": can_manage_event(viewer, event, workspace, request),
+            "personal": not participants and event.kind == WorkEvent.Kind.EVENT,
         }
     )
-    if for_user is not None:
+    if not participants and event.kind == WorkEvent.Kind.EVENT:
+        base.update(available=True, label="یادآوری شخصی")
+    if for_user is not None and participants:
         base["outside_working_hours"] = is_outside_working_hours(for_user, event.starts_at, event.ends_at, workspace)
     return base
 
@@ -561,7 +566,7 @@ def _event_snapshot(event):
     }
 
 
-def create_event(workspace, actor, data, request=None):
+def create_event(workspace, actor, data, request=None, *, personal=False):
     zone = calendar_zone(workspace)
     kind = data.get("kind")
     if kind not in WorkEvent.Kind.values:
@@ -572,7 +577,9 @@ def create_event(workspace, actor, data, request=None):
     if len(title) > 200:
         raise ValidationError({"title": "عنوان نباید بیش از ۲۰۰ نویسه باشد."})
     all_day, starts_at, ends_at = _event_period(data, zone)
-    participants = _participants(workspace, actor, data.get("participant_ids"), request)
+    if personal and not can_schedule_for(actor, actor, workspace, request):
+        raise PermissionDenied()
+    participants = [] if personal else _participants(workspace, actor, data.get("participant_ids"), request)
     with transaction.atomic():
         for user in sorted(participants, key=lambda item: str(item.id)):
             User.objects.select_for_update().get(pk=user.id)
@@ -599,7 +606,7 @@ def create_event(workspace, actor, data, request=None):
             _event_snapshot(event),
             _reason(data, False) or "ایجاد رویداد",
         )
-    return event, _event_warnings(workspace, event, participants)
+    return event, [] if personal else _event_warnings(workspace, event, participants)
 
 
 def _locked_event(workspace, event_id):
@@ -635,7 +642,8 @@ def update_event(workspace, actor, event_id, data, request=None):
             event.all_day, event.starts_at, event.ends_at = _event_period(data, zone, event)
         participants = None
         if "participant_ids" in data:
-            participants = _participants(workspace, actor, data["participant_ids"], request)
+            personal = not event_participant_ids(event) and event.kind == WorkEvent.Kind.EVENT
+            participants = [] if personal and data["participant_ids"] == [] else _participants(workspace, actor, data["participant_ids"], request)
             keep = {user.id for user in participants}
             WorkEventParticipant.objects.filter(event=event).exclude(user_id__in=keep).delete()
             existing = set(WorkEventParticipant.objects.filter(event=event).values_list("user_id", flat=True))

@@ -264,6 +264,7 @@ export function presentNotification(item: Record<string, unknown>): Notification
   const preview = Array.from(description.replace(/\s+/g, " ").trim());
   return {
     id: String(item.id),
+    ticketExtensionId: crmEvent.kind === "ticket_extension" ? text(crmEvent.extension_id) || undefined : undefined,
     title,
     description,
     preview: preview.length > 180 ? preview.slice(0, 180).join("") + "…" : preview.join(""),

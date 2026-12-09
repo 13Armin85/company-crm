@@ -14,6 +14,7 @@ from plane.db.models import (
     Workspace,
     WorkspaceMember,
     OrganizationRole,
+    RolePermission,
     UserOrganizationRole,
     OrganizationUnitMember,
     OrganizationUnitDelegate,
@@ -60,6 +61,20 @@ def normalize_ids(values, field):
     if len(result) != len(set(result)):
         raise ValidationError({field: "شناسه تکراری قابل پذیرش نیست."})
     return result
+
+
+def sync_role_permissions(role, permissions):
+    """Replace active grants without letting deleted M2M rows shadow a regrant.
+
+    Callers hold the workspace/role lock. Django's M2M manager does not apply
+    the through model's soft-delete filter to reads or set/add comparisons.
+    """
+    ids = {permission.pk for permission in permissions}
+    now = timezone.now()
+    RolePermission.objects.filter(role=role).exclude(permission_id__in=ids).update(deleted_at=now, updated_at=now)
+    present = set(RolePermission.objects.filter(role=role).values_list("permission_id", flat=True))
+    RolePermission.objects.bulk_create([RolePermission(role=role, permission_id=identifier) for identifier in ids - present])
+    getattr(role, "_prefetched_objects_cache", {}).pop("permissions", None)
 
 
 def sync_user_roles(workspace, user, role_ids):

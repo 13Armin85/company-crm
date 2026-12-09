@@ -90,6 +90,7 @@ export function MainTableGrid<T extends { id: string }>({
   onExport,
   toolbar,
   renderGroupLabel,
+  selection,
 }: {
   storageKey: string;
   columns: SchemaGridColumn[];
@@ -105,6 +106,7 @@ export function MainTableGrid<T extends { id: string }>({
   onExport?: (options: GridExportOptions) => Promise<void>;
   toolbar?: ReactNode;
   renderGroupLabel?: (row: T, field: string) => ReactNode;
+  selection?: { ids: string[]; onChange: (ids: string[]) => void; disabled?: boolean };
 }) {
   const [preferences, setPreferences] = useState<Layout>(() => readLayout(stored(storageKey, null)));
   const [saved, setSaved] = useState<SavedLayout[]>(() => {
@@ -579,7 +581,7 @@ export function MainTableGrid<T extends { id: string }>({
           data-alignment={preferences.alignment}
           style={
             {
-              width: ordered.reduce((total, column) => total + column.width, 0),
+              width: ordered.reduce((total, column) => total + column.width, selection ? 44 : 0),
               minWidth: "100%",
               tableLayout: "fixed",
               "--main-table-font-size": `${preferences.fontSize}px`,
@@ -587,12 +589,30 @@ export function MainTableGrid<T extends { id: string }>({
           }
         >
           <colgroup>
+            {selection && <col style={{ width: 44 }} />}
             {ordered.map((column) => (
               <col key={column.field} data-column={column.field} style={{ width: column.width }} />
             ))}
           </colgroup>
           <thead>
             <tr>
+              {selection && (
+                <th scope="col" style={{ width: 44 }}>
+                  <input
+                    type="checkbox"
+                    aria-label="انتخاب تیکت‌های این صفحه"
+                    disabled={selection.disabled || !filtered.length}
+                    checked={filtered.length > 0 && filtered.every((row) => selection.ids.includes(row.id))}
+                    onChange={(event) =>
+                      selection.onChange(
+                        event.target.checked
+                          ? [...new Set([...selection.ids, ...filtered.map((row) => row.id)])]
+                          : selection.ids.filter((id) => !filtered.some((row) => row.id === id))
+                      )
+                    }
+                  />
+                </th>
+              )}
               {ordered.map((column) => (
                 <th
                   key={column.field}
@@ -701,7 +721,7 @@ export function MainTableGrid<T extends { id: string }>({
                 <Fragment key={row.id}>
                   {showGroup && (
                     <tr className="main-table-group">
-                      <td colSpan={ordered.length}>
+                      <td colSpan={ordered.length + (selection ? 1 : 0)}>
                         <button
                           type="button"
                           className="main-table-group-toggle"
@@ -742,6 +762,23 @@ export function MainTableGrid<T extends { id: string }>({
                       }
                     }}
                   >
+                    {selection && (
+                      <td style={{ width: 44 }}>
+                        <input
+                          type="checkbox"
+                          aria-label={`انتخاب تیکت ${row.id}`}
+                          disabled={selection.disabled}
+                          checked={selection.ids.includes(row.id)}
+                          onChange={(event) =>
+                            selection.onChange(
+                              event.target.checked
+                                ? [...selection.ids, row.id]
+                                : selection.ids.filter((id) => id !== row.id)
+                            )
+                          }
+                        />
+                      </td>
+                    )}
                     {ordered.map((column) => (
                       <td
                         data-column={column.field}

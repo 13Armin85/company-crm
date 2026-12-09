@@ -6,10 +6,12 @@ Every endpoint re-checks access on the server; the UI only mirrors these flags.
 from datetime import date, datetime, time, timedelta
 
 from django.shortcuts import get_object_or_404
+from django.db.models import Q
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from plane.app.services import work_calendar_actions as actions
+from plane.app.services import work_event_widget as event_widget
 from plane.app.services.access_control import has_permission
 from plane.app.services.work_calendar import availability, calendar_zone, local_today, schedule_range
 from plane.db.models import (
@@ -17,6 +19,7 @@ from plane.db.models import (
     PresenceDeclaration,
     UserAbsence,
     WorkEvent,
+    WorkEventBookmark,
     WorkSchedule,
     WorkScheduleException,
 )
@@ -53,19 +56,31 @@ class WorkCalendarEndpoint(WorkCalendarBase):
         moment_start = datetime.combine(start, time.min, tzinfo=zone)
         moment_end = datetime.combine(end + timedelta(days=1), time.min, tzinfo=zone)
         details = actions.schedule_access(request.user, target, workspace, "view", request)
+        included = (
+            Q(participant_rows__user=target, participant_rows__deleted_at__isnull=True)
+            | Q(bookmarks__user=target, bookmarks__workspace=workspace, bookmarks__deleted_at__isnull=True)
+        )
+        if target.id == request.user.id:
+            included |= Q(created_by=target, participant_rows__isnull=True)
         events = (
             WorkEvent.objects.filter(
                 workspace=workspace,
-                participant_rows__user=target,
-                participant_rows__deleted_at__isnull=True,
                 starts_at__lt=moment_end,
                 ends_at__gt=moment_start,
             )
-            .distinct()
+            .filter(included).distinct()
             .order_by("starts_at")
         )
         if not details:
             events = events.filter(status=WorkEvent.Status.PLANNED)
+        if target.id != request.user.id:
+            events = events.filter(participant_rows__isnull=False)
+        events = list(events)
+        bookmarked = set(WorkEventBookmark.objects.filter(
+            workspace=workspace, user=request.user, event_id__in=[event.id for event in events]
+        ).values_list("event_id", flat=True))
+        can_widget = has_permission(request.user, workspace, "Dashboard.Personal.Manage", request=request)
+        can_copy = has_permission(request.user, workspace, "WorkEvent.Create", request=request)
         segments = availability(target, moment_start, moment_end, workspace)
         payload = {
             "user": {"id": str(target.id), "name": target.display_name or target.email},
@@ -73,7 +88,12 @@ class WorkCalendarEndpoint(WorkCalendarBase):
             "today": local_today(workspace).isoformat(),
             "can_view_details": details,
             "events": [
-                actions.serialize_event(event, request.user, workspace, request, for_user=target if details else None)
+                {
+                    **actions.serialize_event(event, request.user, workspace, request, for_user=target if details else None),
+                    "in_events_widget": event.id in bookmarked,
+                    "can_add_to_widget": can_widget,
+                    "can_copy": can_copy,
+                }
                 for event in events
             ],
             "availability": [
@@ -238,6 +258,42 @@ class WorkEventCancelEndpoint(WorkCalendarBase):
         workspace = self.workspace(slug)
         event = actions.cancel_event(workspace, request.user, event_id, request.data, request)
         return Response(actions.serialize_event(event, request.user, workspace, request))
+
+
+class WorkEventCopyEndpoint(WorkCalendarBase):
+    def post(self, request, slug, event_id):
+        workspace = self.workspace(slug)
+        event = event_widget.copy_event(workspace, request.user, event_id, request.data, request)
+        return Response({"event": actions.serialize_event(event, request.user, workspace, request)}, status=201)
+
+
+class WorkEventWidgetEndpoint(WorkCalendarBase):
+    def get(self, request, slug):
+        workspace = self.workspace(slug)
+        try:
+            page = int(request.query_params.get("page", 1))
+        except (ValueError, TypeError):
+            raise ValidationError({"page": "شمارهٔ صفحه معتبر نیست."})
+        if not 1 <= page <= 10000:
+            raise ValidationError({"page": "شمارهٔ صفحه معتبر نیست."})
+        return Response(event_widget.list_events(workspace, request.user, page, request), headers={"Cache-Control": "private, no-store"})
+
+    def post(self, request, slug):
+        workspace = self.workspace(slug)
+        row = event_widget.add_event(workspace, request.user, request.data, request)
+        return Response(event_widget.widget_item(row, request.user, workspace, request), status=201)
+
+
+class WorkEventWidgetItemEndpoint(WorkCalendarBase):
+    def patch(self, request, slug, event_id):
+        workspace = self.workspace(slug)
+        row = event_widget.change_event(workspace, request.user, event_id, request.data, request)
+        return Response(event_widget.widget_item(row, request.user, workspace, request))
+
+    def delete(self, request, slug, event_id):
+        workspace = self.workspace(slug)
+        event_widget.change_event(workspace, request.user, event_id, {}, request, remove=True)
+        return Response(status=204)
 
 
 class PresenceDeclarationEndpoint(WorkCalendarBase):

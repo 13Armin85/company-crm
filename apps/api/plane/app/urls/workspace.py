@@ -4,6 +4,8 @@
 
 from django.urls import path
 from plane.app.views.workspace.ticket import (
+    TicketBulkEndpoint,
+    TicketActionCenterEndpoint,
     RoutingRuleOrderEndpoint,
     RoutingRulePreviewEndpoint,
     TicketAutoRouteEndpoint,
@@ -164,6 +166,8 @@ urlpatterns = [
     path("workspaces/<str:slug>/ticket-types/", TicketTypeListEndpoint.as_view()),
     path("workspaces/<str:slug>/ticket-types/<uuid:type_id>/target/", TicketTypeTargetEndpoint.as_view()),
     path("workspaces/<str:slug>/ticket-extensions/inbox/", TicketExtensionInboxEndpoint.as_view()),
+    path("workspaces/<str:slug>/tickets/bulk/", TicketBulkEndpoint.as_view()),
+    path("workspaces/<str:slug>/ticket-deadlines/action-center/", TicketActionCenterEndpoint.as_view()),
     path("workspaces/<str:slug>/ticket-extensions/<uuid:extension_id>/decide/", TicketExtensionDecisionEndpoint.as_view()),
     path(
         "workspaces/<str:slug>/organization/routing-rules/<uuid:rule_id>/",

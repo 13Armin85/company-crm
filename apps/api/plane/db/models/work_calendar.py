@@ -156,6 +156,9 @@ class WorkEvent(BaseModel):
     all_day = models.BooleanField(default=False)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PLANNED)
     cancel_reason = models.TextField(blank=True)
+    copied_from = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="day_copies"
+    )
     participants = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         through="WorkEventParticipant",
@@ -180,6 +183,27 @@ class WorkEventParticipant(BaseModel):
     class Meta:
         db_table = "crm_work_event_participants"
         constraints = [models.UniqueConstraint(fields=["event", "user"], name="crm_work_event_participant_unique")]
+
+
+class WorkEventBookmark(BaseModel):
+    """An account's event-widget list; completion never changes other participants."""
+
+    workspace = models.ForeignKey("db.Workspace", on_delete=models.CASCADE, related_name="event_bookmarks")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="event_bookmarks")
+    event = models.ForeignKey(WorkEvent, on_delete=models.CASCADE, related_name="bookmarks")
+    completed = models.BooleanField(default=False)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "crm_work_event_bookmarks"
+        constraints = [
+            models.UniqueConstraint(fields=["workspace", "user", "event"], name="crm_event_bookmark_unique"),
+            models.CheckConstraint(
+                condition=Q(completed=True, completed_at__isnull=False) | Q(completed=False, completed_at__isnull=True),
+                name="crm_event_bookmark_completion",
+            ),
+        ]
+        indexes = [models.Index(fields=["workspace", "user", "completed"], name="crm_event_widget_user_idx")]
 
 
 class PresenceDeclaration(BaseModel):

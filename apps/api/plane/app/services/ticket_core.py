@@ -221,7 +221,7 @@ def record(issue, actor, event_type, *, field="", before=None, after=None, reaso
     return event
 
 
-def _notify(issue, receivers, actor_id, title, message, kind):
+def _notify(issue, receivers, actor_id, title, message, kind, extension_id=None):
     from .crm_notifications import notify_members
 
     notify_members(
@@ -234,7 +234,7 @@ def _notify(issue, receivers, actor_id, title, message, kind):
         entity_id=issue.id,
         title=title,
         message=message,
-        data={"crm_event": {"kind": f"ticket_{kind}", "entity": "ticket", "record_id": str(issue.id)}},
+        data={"crm_event": {"kind": f"ticket_{kind}", "entity": "ticket", "record_id": str(issue.id), **({"extension_id": str(extension_id)} if extension_id else {})}},
     )
 
 
@@ -678,8 +678,9 @@ def preview_extension(workspace, actor, issue_id, data, request=None, now=None):
     issue = visible_ticket(workspace, actor, issue_id, request)
     owner = _extension_base(issue, actor, now)
     minutes = ensure_minutes(data.get("minutes"))
-    approver, why = extension_recipient(owner, workspace, now)
-    requested = add_available_time(calendar_user(issue), issue.target_at, minutes, workspace)
+    recipients = extension_recipients(workspace, actor, owner, data, now)
+    approver, why = recipients[0], "مدیر انتخاب‌شده" if "recipient_ids" in data else "مدیر مستقیم"
+    requested = extension_target(issue, minutes, workspace)
     return {
         "current_target_at": iso(issue.target_at, workspace),
         "current_target_text": fa_moment(issue.target_at, workspace),
@@ -688,6 +689,20 @@ def preview_extension(workspace, actor, issue_id, data, request=None, now=None):
         "minutes": minutes,
         "approver": {"id": str(approver.id), "name": user_name(approver), "relation": why},
     }
+
+
+def extension_recipients(workspace, actor, owner, data, now):
+    if "recipient_ids" in data:
+        from .ticket_actions import selected_administrators
+        return selected_administrators(workspace, actor, data["recipient_ids"])
+    approver, _ = extension_recipient(owner, workspace, now)
+    return [approver]
+
+
+def extension_target(issue, minutes, workspace):
+    if (issue.target_calendar or {}).get("mode") == "elapsed":
+        return issue.target_at + timedelta(minutes=minutes)
+    return add_available_time(calendar_user(issue), issue.target_at, minutes, workspace)
 
 
 def request_extension(workspace, actor, issue_id, data, request=None, now=None):
@@ -700,8 +715,9 @@ def request_extension(workspace, actor, issue_id, data, request=None, now=None):
         reason = _reason(data)
         if WorkflowExtension.objects.filter(issue=issue, status=WorkflowExtension.Status.PENDING).exists():
             raise ValidationError("یک درخواست تمدید باز برای این تیکت وجود دارد.")
-        approver, why = extension_recipient(owner, workspace, now)
-        requested = add_available_time(calendar_user(issue), issue.target_at, minutes, workspace)
+        recipients = extension_recipients(workspace, actor, owner, data, now)
+        approver = recipients[0]
+        requested = extension_target(issue, minutes, workspace)
         row = WorkflowExtension.objects.create(
             issue=issue,
             scope=WorkflowExtension.Scope.TICKET,
@@ -712,6 +728,8 @@ def request_extension(workspace, actor, issue_id, data, request=None, now=None):
             reason=reason,
             approver=approver,
         )
+        if "recipient_ids" in data:
+            row.recipients.set(recipients)
         record(
             issue,
             actor,
@@ -727,11 +745,12 @@ def request_extension(workspace, actor, issue_id, data, request=None, now=None):
         )
         _notify(
             issue,
-            [approver.id],
+            [recipient.id for recipient in recipients],
             actor.id,
             "درخواست تمدید موعد تیکت",
             f"{user_name(actor)} برای «{issue.name}» {minutes} دقیقهٔ کاری تمدید خواسته است (تا {fa_moment(requested, workspace)}).",
             "extension",
+            extension_id=row.id,
         )
     return row
 
@@ -746,6 +765,10 @@ def approver_ok(actor, extension, workspace, request=None, now=None):
         owner_ids.add(primary.id)
     if actor.id in owner_ids:
         return False
+    selected = list(extension.recipients.all())
+    if selected:
+        from .task_policy import is_workspace_administrator
+        return any(recipient.id == actor.id for recipient in selected) and is_workspace_administrator(actor, workspace)
     if extension.approver_id == actor.id:
         return True
     if primary and management_relation(actor, primary, workspace, request=request) == "direct":
@@ -784,8 +807,14 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
         extension.save()
         before = issue.target_at
         if approve:
+            if category_of(issue) == DONE or not issue.target_at:
+                raise ValidationError("تیکت بسته است یا موعد ندارد؛ تمدید قابل اعمال نیست.")
+            if "minutes" in data:
+                extension.minutes = ensure_minutes(data["minutes"])
+                extension.requested_target_at = extension_target(issue, extension.minutes, workspace)
+                extension.save(update_fields=["minutes", "requested_target_at", "updated_at"])
             # The new deadline is computed on the deadline in force at decision time.
-            target = add_available_time(calendar_user(issue), issue.target_at, extension.minutes or 0, workspace)
+            target = extension_target(issue, extension.minutes or 0, workspace)
             if not extension.minutes:
                 target = extension.requested_target_at
             calendar = dict(issue.target_calendar or {})
@@ -794,6 +823,7 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
                 issue,
                 target_at=target,
                 target_anchor_minutes=(issue.target_anchor_minutes or 0) + (extension.minutes or 0),
+                target_minutes=(issue.target_minutes or effective_minutes(issue)[0] or 0) + (extension.minutes or 0),
                 target_calendar=calendar,
                 overdue_flagged_at=None,
                 overdue_reminded_at=None,
@@ -816,6 +846,7 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
             "نتیجهٔ درخواست تمدید",
             "درخواست تمدید شما تأیید شد." if approve else f"درخواست تمدید شما رد شد: {reason}",
             "extension",
+            extension_id=extension.id,
         )
     return extension
 
@@ -824,7 +855,7 @@ def pending_extensions_for(actor, workspace, now=None):
     """Inbox rows: pending ticket extensions this person may decide."""
     rows = WorkflowExtension.objects.filter(
         issue__workspace=workspace, status=WorkflowExtension.Status.PENDING
-    ).select_related("issue", "requested_by", "approver")
+    ).select_related("issue", "requested_by", "approver").prefetch_related("recipients")
     return [row for row in rows if approver_ok(actor, row, workspace, now=now)]
 
 
@@ -1733,13 +1764,14 @@ def status_payload(issue, viewer, request=None):
     Changing it goes through the normal record save (permissions, workflow lock, history);
     ``field`` is the form field bound to the work status.
     """
-    from plane.db.models import LookupValue
-    from .entity_schema import schema_fields
+    from plane.db.models import LookupValue, EntityRecord
+    from .entity_schema import schema_fields, can_field, role_ids
 
     entity = root_entity(issue.workspace_id)
     field = None
     if entity is not None:
-        _, fields = schema_fields(entity)
+        record_row = EntityRecord.objects.filter(entity=entity, source_id=issue.id).select_related("subtype").first()
+        _, fields = schema_fields(entity, record_row.subtype if record_row else None)
         field = next((code for code, item in fields.items() if item["binding"].get("source") == "work_status"), None)
     if issue.project_id:
         options = [
@@ -1761,6 +1793,8 @@ def status_payload(issue, viewer, request=None):
     can = has_permission(viewer, issue.workspace, "Issue.Status.Edit", request=request) and is_owner(
         issue, viewer, request
     )
+    if field:
+        can = can and can_field(fields[field], role_ids(viewer, issue.workspace), edit=True) and not fields[field]["config"].get("readonly")
     return {
         "field": field,
         "current": current,

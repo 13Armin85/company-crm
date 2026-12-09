@@ -1,6 +1,8 @@
 import { ErrorNotice } from "../error-state";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
+import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
+import { KeyRound, MoreHorizontal, Pencil, Plus, Power, ShieldCheck, Trash2, UsersRound } from "lucide-react";
 import { useSaveOrganizationRole, useDeleteOrganizationObject, useWorkspaceAccess, errorMessage } from "../api";
 import { Button, PageHeader, SearchBox, Skeleton } from "../components";
 import { AccessModal } from "../access/components";
@@ -11,6 +13,51 @@ import { useDebouncedValue, useTablePaging } from "../table-query";
 import { TablePagination } from "../table-pagination";
 import { SurfaceForm, SurfaceTable } from "../engine/surface";
 import "../../../styles/roles.css";
+
+export function RoleActionItems({
+  role,
+  can,
+  busy,
+  onEdit,
+  onToggle,
+  onDelete,
+}: {
+  role: OrganizationRole;
+  can: (permission: string) => boolean;
+  busy: boolean;
+  onEdit: () => void;
+  onToggle: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <>
+      {(can("Role.View") || can("Role.Permission.Assign")) && (
+        <MenuItem as={Link} to={`/roles/${role.id}/permissions`} className="issue-action-item">
+          <KeyRound size={16} />
+          {can("Role.Permission.Assign") ? "مدیریت مجوزها" : "مشاهده مجوزها"}
+        </MenuItem>
+      )}
+      {can("Role.Edit") && (
+        <MenuItem as="button" className="issue-action-item" disabled={busy} onClick={onEdit}>
+          <Pencil size={16} />
+          ویرایش اطلاعات
+        </MenuItem>
+      )}
+      {can("Role.Disable") && (
+        <MenuItem as="button" className="issue-action-item" disabled={busy} onClick={onToggle}>
+          <Power size={16} />
+          {role.isActive ? "غیرفعال کردن" : "فعال کردن"}
+        </MenuItem>
+      )}
+      {!role.systemKey && can("Role.Delete") && (
+        <MenuItem as="button" className="issue-action-item is-danger" disabled={busy} onClick={onDelete}>
+          <Trash2 size={16} />
+          حذف نقش
+        </MenuItem>
+      )}
+    </>
+  );
+}
 
 export default function RolesPage() {
   const slug = useUIStore((state) => state.workspaceSlug) ?? "";
@@ -31,7 +78,7 @@ export default function RolesPage() {
   if (accessLoading) return <Skeleton rows={5} />;
   if (!access?.can("Role.View")) return <Navigate to="/my-work" replace />;
   return (
-    <div>
+    <div className="roles-page">
       <PageHeader
         eyebrow="مدیریت سازمان"
         title="نقش‌های سازمانی"
@@ -39,6 +86,7 @@ export default function RolesPage() {
         actions={
           access.can("Role.Create") && (
             <Button
+              icon={Plus}
               onClick={() => {
                 save.reset();
                 setEditing({ id: "", name: "", description: "", permissionIds: [], isActive: true });
@@ -49,95 +97,129 @@ export default function RolesPage() {
           )
         }
       />
-      <SearchBox value={query} onChange={setQuery} placeholder="جستجوی نام یا توضیح نقش…" />
       <ErrorNotice message={error && errorMessage(error, "دریافت فهرست نقش‌های سازمانی انجام نشد")} />
       <ErrorNotice message={save.error && !editing && errorMessage(save.error, "تغییر وضعیت انجام نشد.")} />
-      {isLoading ? (
-        <Skeleton rows={5} />
-      ) : (
-        <div className="table-card roles-table-card">
-          <SurfaceTable code="roles" className="roles-table">
-            <thead>
-              <tr>
-                <th>نام نقش</th>
-                <th>توضیح</th>
-                <th>وضعیت</th>
-                <th>مجوزها</th>
-                <th>کاربران دارای نقش</th>
-                <th>عملیات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {roles.map((role) => (
-                <tr key={role.id}>
-                  <td data-label="نام نقش">
-                    <div className="role-name-cell">
-                      <span>{role.name}</span>
-                      {role.systemKey && <small>سیستمی؛ قابل حذف نیست</small>}
-                    </div>
-                  </td>
-                  <td data-label="توضیح" className="roles-description">
-                    {role.description || "—"}
-                  </td>
-                  <td data-label="وضعیت">
-                    <span className={`roles-status ${role.isActive ? "is-active" : "is-inactive"}`}>
-                      {role.isActive ? "فعال" : "غیرفعال"}
-                    </span>
-                  </td>
-                  <td data-label="مجوزها">{role.permissionIds.length.toLocaleString("fa-IR")}</td>
-                  <td data-label="کاربران دارای نقش">{(role.userCount ?? 0).toLocaleString("fa-IR")}</td>
-                  <td data-label="عملیات" className="row-actions roles-actions">
-                    {access.can("Role.Edit") && (
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          save.reset();
-                          setEditing(role);
-                        }}
-                      >
-                        ویرایش اطلاعات
-                      </Button>
-                    )}
-                    <Link className="button button-secondary" to={`/roles/${role.id}/permissions`}>
-                      {access.can("Role.Permission.Assign") ? "مدیریت مجوزها" : "مشاهده مجوزها"}
-                    </Link>
-                    {access.can("Role.Disable") && (
-                      <Button
-                        variant="secondary"
-                        disabled={save.isPending}
-                        onClick={() => save.mutate({ id: role.id, isActive: !role.isActive })}
-                      >
-                        {role.isActive ? "غیرفعال کردن" : "فعال کردن"}
-                      </Button>
-                    )}
-                    {!role.systemKey && access.can("Role.Delete") && (
-                      <Button
-                        variant="danger"
-                        onClick={() => {
-                          remove.reset();
-                          setDeleting(role);
-                        }}
-                      >
-                        حذف نقش
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </SurfaceTable>
-          <TablePagination
-            page={table.data?.page ?? 1}
-            pages={table.data?.pages ?? 1}
-            count={table.data?.count ?? 0}
-            pageSize={paging.pageSize}
-            onPage={paging.setPage}
-            onPageSize={paging.setPageSize}
-            loading={table.isFetching}
-            label="نقش"
-          />
+      <section className="table-card roles-table-card" aria-label="فهرست نقش‌های سازمانی" aria-busy={table.isFetching}>
+        <div className="roles-toolbar">
+          <div className="roles-toolbar-title">
+            <span className="roles-heading-icon">
+              <ShieldCheck size={21} />
+            </span>
+            <div>
+              <h2>نقش‌ها و دسترسی‌ها</h2>
+              <small>
+                {(table.data?.count ?? 0).toLocaleString("fa-IR")} نقش{search ? " در نتیجهٔ جستجو" : " سازمانی"}
+              </small>
+            </div>
+          </div>
+          <SearchBox value={query} onChange={setQuery} placeholder="جستجوی نام یا توضیح نقش…" />
         </div>
-      )}
+        {isLoading ? (
+          <Skeleton rows={5} />
+        ) : (
+          <>
+            <SurfaceTable code="roles" className="roles-table">
+              <thead>
+                <tr>
+                  <th>نام نقش</th>
+                  <th>توضیح</th>
+                  <th>وضعیت</th>
+                  <th>مجوزها</th>
+                  <th>کاربران دارای نقش</th>
+                  <th>عملیات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {roles.map((role) => (
+                  <tr key={role.id}>
+                    <td data-label="نام نقش">
+                      <div className="role-name-cell">
+                        <span className="role-symbol">
+                          <ShieldCheck size={17} />
+                        </span>
+                        <div>
+                          <Link to={`/roles/${role.id}/permissions`}>{role.name}</Link>
+                          {role.systemKey && <small className="role-system-badge">نقش سیستمی</small>}
+                        </div>
+                      </div>
+                    </td>
+                    <td data-label="توضیح" className="roles-description">
+                      <span className="crm-truncate">{role.description || "—"}</span>
+                    </td>
+                    <td data-label="وضعیت">
+                      <span className={`roles-status ${role.isActive ? "is-active" : "is-inactive"}`}>
+                        {role.isActive ? "فعال" : "غیرفعال"}
+                      </span>
+                    </td>
+                    <td data-label="مجوزها">
+                      <span className="role-metric">
+                        <KeyRound size={14} />
+                        {role.permissionIds.length.toLocaleString("fa-IR")}
+                      </span>
+                    </td>
+                    <td data-label="کاربران دارای نقش">
+                      <span className="role-metric">
+                        <UsersRound size={15} />
+                        {(role.userCount ?? 0).toLocaleString("fa-IR")}
+                      </span>
+                    </td>
+                    <td data-label="عملیات" className="row-actions roles-actions">
+                      <Menu>
+                        <MenuButton className="plain-icon role-menu-button" aria-label={`عملیات نقش ${role.name}`}>
+                          <MoreHorizontal size={19} />
+                        </MenuButton>
+                        <MenuItems
+                          className="action-menu issue-action-menu"
+                          anchor="bottom end"
+                          portal
+                          modal={false}
+                          dir="rtl"
+                        >
+                          <RoleActionItems
+                            role={role}
+                            can={access.can}
+                            busy={save.isPending || remove.isPending}
+                            onEdit={() => {
+                              save.reset();
+                              setEditing(role);
+                            }}
+                            onToggle={() => save.mutate({ id: role.id, isActive: !role.isActive })}
+                            onDelete={() => {
+                              remove.reset();
+                              setDeleting(role);
+                            }}
+                          />
+                        </MenuItems>
+                      </Menu>
+                    </td>
+                  </tr>
+                ))}
+                {!roles.length && (
+                  <tr>
+                    <td colSpan={6}>
+                      <div className="roles-empty">
+                        <ShieldCheck size={25} />
+                        <strong>نقشی پیدا نشد</strong>
+                        <span>عبارت جستجو را تغییر دهید یا یک نقش جدید بسازید.</span>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </SurfaceTable>
+            <TablePagination
+              page={table.data?.page ?? 1}
+              pages={table.data?.pages ?? 1}
+              count={table.data?.count ?? 0}
+              pageSize={paging.pageSize}
+              onPage={paging.setPage}
+              onPageSize={paging.setPageSize}
+              loading={table.isFetching}
+              label="نقش"
+            />
+          </>
+        )}
+      </section>
       {editing && (
         <AccessModal
           title={editing.id ? "ویرایش اطلاعات نقش" : "نقش جدید"}

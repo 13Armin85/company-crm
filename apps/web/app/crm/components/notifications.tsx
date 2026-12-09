@@ -15,6 +15,7 @@ import { useUIStore } from "../store";
 import type { NotificationItem } from "../types";
 import { persianDate, plainText, toFa } from "../utils";
 import { IconButton, Button, Skeleton, EmptyState } from "./primitives";
+import { ExtensionNotification, OverdueTicketAlarm } from "../ticket/deadline-actions";
 
 export function NotificationDetails({
   notification: selected,
@@ -26,6 +27,8 @@ export function NotificationDetails({
   const notification = useNotificationDetails(selected.id);
   const { data: currentUser } = useCurrentUser();
   const details = notification.data ?? selected;
+  if (details.ticketExtensionId && details.entityId)
+    return <ExtensionNotification id={details.entityId} extensionId={details.ticketExtensionId} onClose={onClose} />;
   return (
     <AccessModal title="جزئیات اعلان" onClose={() => onClose()}>
       <section className="notification-details">
@@ -130,6 +133,7 @@ export function NotificationDrawer() {
   const markAll = useMarkAllNotificationsRead();
   return (
     <>
+      <OverdueTicketAlarm />
       <button className={`overlay ${open ? "is-open" : ""}`} aria-label="بستن اعلان‌ها" onClick={() => setOpen(false)} />
       <aside
         className={`notification-drawer ${open ? "is-open" : ""}`}

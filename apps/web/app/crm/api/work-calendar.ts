@@ -69,6 +69,10 @@ export interface WorkEventView {
   private_note?: string;
   participants?: { id: string; name: string }[];
   can_manage?: boolean;
+  personal?: boolean;
+  can_copy?: boolean;
+  can_add_to_widget?: boolean;
+  in_events_widget?: boolean;
   outside_working_hours?: boolean;
 }
 
@@ -189,8 +193,8 @@ const useCalendarMutation = <T>(
     mutationFn: async (payload: T) => (await request(slug ?? "", payload)).data as Record<string, unknown>,
     onSuccess: async (data) => {
       await Promise.all(
-        ["work-calendar", "work-schedule-versions", "work-calendar-pending"].map((key) =>
-          client.invalidateQueries({ queryKey: [key, slug] })
+        ["work-calendar", "work-schedule-versions", "work-calendar-pending", "work-event-widget", "dashboard"].map(
+          (key) => client.invalidateQueries({ queryKey: [key, slug] })
         )
       );
       const warnings = (data?.warnings as { message: string }[] | undefined) ?? [];
@@ -269,8 +273,13 @@ export const useUpdateWorkEvent = () =>
         ends_at: string;
         all_day: boolean;
         participant_ids: string[];
+        reason?: string;
       }
-    ) => api.patch(`${base(slug)}events/${payload.id}/`, payload),
+    ) =>
+      api.patch(`${base(slug)}events/${payload.id}/`, {
+        ...payload,
+        reason: payload.reason?.trim() || "ویرایش رویداد توسط کاربر",
+      }),
     "رویداد ویرایش شد",
     "ویرایش رویداد انجام نشد"
   );
@@ -281,6 +290,17 @@ export const useCancelWorkEvent = () =>
       api.post(`${base(slug)}events/${payload.id}/cancel/`, { reason: payload.reason }),
     "رویداد لغو شد",
     "لغو رویداد انجام نشد"
+  );
+
+export const useCopyWorkEvent = () =>
+  useCalendarMutation(
+    (slug, payload: { id: string; date: string; remove_original: boolean }) =>
+      api.post(`${base(slug)}events/${payload.id}/copy/`, {
+        date: payload.date,
+        remove_original: payload.remove_original,
+      }),
+    "رویداد در روز مقصد ثبت شد",
+    "ثبت رویداد در روز دیگر انجام نشد"
   );
 
 export const useDeclarePresence = () =>

@@ -20,7 +20,7 @@ import { normalizePersianSearch } from "@plane/ui";
 import { Button, Skeleton } from "../components";
 import { errorMessage, useWorkspaceAccess } from "../api";
 import { useUIStore } from "../store";
-import { FormDesigner } from "./form-designer";
+import { FormDesigner, independentTicketLayout } from "./form-designer";
 import { PageEditor } from "./page-studio";
 import { OfficialTableDesigner } from "./official-table-designer";
 import { EntityRules, GovernanceSettings } from "./governance-settings";
@@ -64,10 +64,13 @@ export function DesignWorkspace() {
   const entity = entities.find((item) => item.code === code);
   const parentEntity = entities.find((item) => item.id === entity?.parent);
   const parentForm = useEngineForm(parentEntity?.code || "", Boolean(parentEntity));
-  const tableFormLayout = {
-    ...(form.data?.draft || { tabs: [], sections: [] }),
-    sections: [...(parentForm.data?.published?.sections || []), ...(form.data?.draft.sections || [])],
-  };
+  const tableFormLayout =
+    parentEntity?.adapter === "ticket"
+      ? independentTicketLayout(form.data?.draft || { tabs: [], sections: [] }, parentForm.data?.published)
+      : {
+          ...(form.data?.draft || { tabs: [], sections: [] }),
+          sections: [...(parentForm.data?.published?.sections || []), ...(form.data?.draft.sections || [])],
+        };
   const surfaceCode = code === "user" ? "users" : code === "unit" ? "units" : code;
   const surface = surfaces.data?.results.find((item) => item.code === surfaceCode);
   const allPages = navigation.data?.design_pages ?? [];

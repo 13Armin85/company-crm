@@ -1097,6 +1097,10 @@ body:has(.dashboard-overlay) .selector-single-options {
 }
 .dashboard-calendar-day .dashboard-calendar-chip {
   display: block;
+  width: 100%;
+  border: 0;
+  text-align: start;
+  cursor: pointer;
   overflow: hidden;
   margin-top: 3px;
   padding: 3px 5px;
@@ -1382,7 +1386,7 @@ body:has(.dashboard-overlay) .selector-single-options {
 /* Each height step is one grid row, so resizing a widget never stretches its neighbours. */
 .custom-dashboard .dashboard-widget-grid {
   grid-auto-rows: 72px;
-  grid-auto-flow: row dense;
+  grid-auto-flow: row;
   align-items: stretch;
 }
 .custom-dashboard .dashboard-widget {

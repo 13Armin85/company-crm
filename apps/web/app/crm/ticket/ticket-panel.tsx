@@ -1,3 +1,4 @@
+import { useTicketActionCenter } from "../api/ticket-actions";
 /** Ticket core panel (ticket 5): target-time card, overdue banner, extension / delay / contact dialogs,
  * referral card and the unified history. Every action is re-checked by the server. */
 import { useEffect, useMemo, useState } from "react";
@@ -64,7 +65,6 @@ import {
   extensionErrors,
   faDigits,
   historyValue,
-  minutesFrom,
   ticketEndAt,
   persianMoment,
   progressPercent,
@@ -130,49 +130,6 @@ function Dialog({
     >
       {form}
     </ModalCore>
-  );
-}
-
-function DurationInputs({
-  hours,
-  minutes,
-  onHours,
-  onMinutes,
-  label,
-}: {
-  hours: string;
-  minutes: string;
-  onHours: (value: string) => void;
-  onMinutes: (value: string) => void;
-  label: string;
-}) {
-  return (
-    <fieldset className="ticket-duration">
-      <legend>{label}</legend>
-      <label>
-        <span>ساعت کاری</span>
-        <input
-          inputMode="numeric"
-          type="number"
-          min={0}
-          value={hours}
-          aria-label={`${label} — ساعت کاری`}
-          onChange={(event) => onHours(event.target.value)}
-        />
-      </label>
-      <label>
-        <span>دقیقهٔ کاری</span>
-        <input
-          inputMode="numeric"
-          type="number"
-          min={0}
-          max={59}
-          value={minutes}
-          aria-label={`${label} — دقیقهٔ کاری`}
-          onChange={(event) => onMinutes(event.target.value)}
-        />
-      </label>
-    </fieldset>
   );
 }
 
@@ -453,18 +410,24 @@ export function TargetDialog({
 
 export function ExtensionDialog({ id, onClose, bare }: { id: string; onClose: () => void; bare?: boolean }) {
   const [hours, setHours] = useState("1");
-  const [minutes, setMinutes] = useState("0");
+  const [days, setDays] = useState("0");
+  const [recipients, setRecipients] = useState<string[]>([]);
+  const admins = useTicketActionCenter();
   const [reason, setReason] = useState("");
   const [submitted, setSubmitted] = useState(false);
-  const total = minutesFrom(hours, minutes);
+  const total = Number(days) * 1440 + Number(hours) * 60;
   const [debounced, setDebounced] = useState(total);
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(total), 350);
     return () => window.clearTimeout(timer);
   }, [total]);
-  const preview = useExtensionPreview(id, debounced, true);
+  const preview = useExtensionPreview(id, debounced, recipients.length > 0, recipients);
   const mutation = useRequestExtension(id);
-  const errors = extensionErrors(total, reason);
+  const errors = [
+    ...extensionErrors(total, reason),
+    ...(durationError(days, hours) ? [durationError(days, hours)!] : []),
+    ...(!recipients.length ? ["حداقل یک مدیر برای بررسی انتخاب کنید."] : []),
+  ];
   return (
     <Dialog
       bare={bare}
@@ -477,14 +440,43 @@ export function ExtensionDialog({ id, onClose, bare }: { id: string; onClose: ()
         event.preventDefault();
         setSubmitted(true);
         if (errors.length || !total) return;
-        mutation.mutate({ minutes: total, reason }, { onSuccess: onClose });
+        mutation.mutate({ minutes: total, reason, recipient_ids: recipients }, { onSuccess: onClose });
       }}
     >
-      <DurationInputs label="مدت اضافه" hours={hours} minutes={minutes} onHours={setHours} onMinutes={setMinutes} />
+      <DurationInput legend="مدت تمدید" days={days} hours={hours} onDays={setDays} onHours={setHours} />
       <label>
         <span>دلیل (اجباری)</span>
         <textarea value={reason} onChange={(event) => setReason(event.target.value)} required />
       </label>
+      <fieldset className="extension-recipients">
+        <legend>مدیران بررسی‌کننده</legend>
+        {admins.isLoading && <p role="status">در حال دریافت مدیران…</p>}
+        {admins.isError && (
+          <p role="alert">
+            فهرست مدیران دریافت نشد.{" "}
+            <button type="button" onClick={() => void admins.refetch()}>
+              تلاش دوباره
+            </button>
+          </p>
+        )}
+        {admins.data?.admins.map((admin) => (
+          <label key={admin.id}>
+            <input
+              type="checkbox"
+              checked={recipients.includes(admin.id)}
+              onChange={(event) =>
+                setRecipients(
+                  event.target.checked
+                    ? [...recipients, admin.id]
+                    : recipients.filter((recipientId) => recipientId !== admin.id)
+                )
+              }
+            />
+            <span>{admin.title}</span>
+          </label>
+        ))}
+        {admins.data && !admins.data.admins.length && <p>مدیر دیگری برای بررسی در دسترس نیست.</p>}
+      </fieldset>
       <div className="ticket-preview" aria-live="polite">
         {preview.isFetching ? (
           <span>در حال محاسبه از تقویم کاری…</span>

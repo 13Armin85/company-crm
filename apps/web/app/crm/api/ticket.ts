@@ -254,10 +254,14 @@ export function useChangeTicketStatus(id: string) {
 }
 
 export const useRequestExtension = (id: string) =>
-  useTicketMutation<{ minutes: number; reason: string }>(id, (slug) => `${base(slug, id)}extension/`, {
-    success: "درخواست تمدید برای مدیر فرستاده شد",
-    error: "ثبت درخواست تمدید انجام نشد",
-  });
+  useTicketMutation<{ minutes: number; reason: string; recipient_ids?: string[] }>(
+    id,
+    (slug) => `${base(slug, id)}extension/`,
+    {
+      success: "درخواست تمدید برای مدیر فرستاده شد",
+      error: "ثبت درخواست تمدید انجام نشد",
+    }
+  );
 
 export const useDelayReport = (id: string) =>
   useTicketMutation<{ reason: string; progress: string; expected_at: string }>(
@@ -316,31 +320,43 @@ export const useDecideTicketExtension = (id: string) => {
   const slug = useSlug() ?? "";
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { extensionId: string; approve: boolean; reason?: string }) =>
+    mutationFn: async (body: { extensionId: string; approve: boolean; reason?: string; minutes?: number }) =>
       (
         await api.post(`/api/workspaces/${slug}/ticket-extensions/${body.extensionId}/decide/`, {
           approve: body.approve,
           reason: body.reason ?? "",
+          ...(body.minutes !== undefined ? { minutes: body.minutes } : {}),
         })
       ).data,
     onSuccess: (_data, body) => {
       void client.invalidateQueries({ queryKey: ["ticket-core", slug, id] });
       void client.invalidateQueries({ queryKey: ["ticket-history", slug, id] });
       void client.invalidateQueries({ queryKey: ["ticket-extension-inbox", slug] });
+      for (const key of ["issues", "entity-engine", "dashboard-widget", "ticket-action-center"])
+        void client.invalidateQueries({ queryKey: [key, slug] });
       toastSuccess(body.approve ? "تمدید تأیید شد" : "تمدید رد شد");
     },
     onError: (error) => toastError(error, "ثبت تصمیم تمدید انجام نشد"),
   });
 };
 
-export function useExtensionPreview(id: string, minutes: number | null, enabled: boolean) {
+export function useExtensionPreview(id: string, minutes: number | null, enabled: boolean, recipients?: string[]) {
   const slug = useSlug() ?? "";
   return useQuery({
-    queryKey: ["ticket-extension-preview", slug, id, minutes],
+    queryKey:
+      recipients === undefined
+        ? ["ticket-extension-preview", slug, id, minutes]
+        : ["ticket-extension-preview", slug, id, minutes, recipients],
     enabled: Boolean(slug && id && minutes && minutes > 0) && enabled,
     retry: false,
     queryFn: async ({ signal }) =>
-      (await api.post<ExtensionPreview>(`${base(slug, id)}extension/preview/`, { minutes }, { signal })).data,
+      (
+        await api.post<ExtensionPreview>(
+          `${base(slug, id)}extension/preview/`,
+          { minutes, ...(recipients ? { recipient_ids: recipients } : {}) },
+          { signal }
+        )
+      ).data,
   });
 }
 

@@ -531,6 +531,7 @@ const surfaceRowId = (row: ReactElement) =>
     .at(-1) || "";
 
 type SurfaceTableProps = {
+  selection?: { ids: string[]; onChange: (ids: string[]) => void; disabled?: boolean };
   onExport?: (options: GridExportOptions) => Promise<void>;
   renderFieldCell?: (recordId: string, field: SchemaField) => ReactNode | undefined;
   code: string;
@@ -575,6 +576,7 @@ export function SurfaceTable(props: SurfaceTableProps) {
     toolbar: _toolbar,
     onExport: _onExport,
     renderFieldCell: _renderFieldCell,
+    selection: _selection,
     ...tableProps
   } = props;
   return <ScrollableTable {...tableProps} />;
@@ -587,6 +589,7 @@ function ConnectedTable({
   children,
   onExport,
   renderFieldCell,
+  selection,
   ...props
 }: SurfaceTableProps) {
   const workTable = code === "ticket" || code === "task";
@@ -756,6 +759,7 @@ function ConnectedTable({
       )}
       <div style={props.style} aria-label={props["aria-label"]}>
         <MainTableGrid
+          selection={selection}
           toolbar={toolbar}
           key={`${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
           storageKey={`crm-main-grid:${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}

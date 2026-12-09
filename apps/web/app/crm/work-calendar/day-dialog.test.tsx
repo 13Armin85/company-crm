@@ -35,6 +35,8 @@ vi.mock("../api/work-calendar", () => {
             restricted: false,
             title: "جلسه تیم",
             can_manage: true,
+            can_copy: true,
+            can_add_to_widget: true,
           },
         ],
         is_self: true,
@@ -47,6 +49,7 @@ vi.mock("../api/work-calendar", () => {
     useCreateWorkEvent: mutation,
     useUpdateWorkEvent: mutation,
     useCancelWorkEvent: mutation,
+    useCopyWorkEvent: mutation,
     useCreateScheduleException: mutation,
     useSaveScheduleVersion: mutation,
     useDeclarePresence: mutation,
@@ -54,6 +57,8 @@ vi.mock("../api/work-calendar", () => {
     useConfirmActivity: mutation,
   };
 });
+
+vi.mock("../api/event-widget", () => ({ useAddEventWidget: () => ({ mutate: vi.fn(), isPending: false }) }));
 
 describe("work calendar day dialog", () => {
   it("shows a clear navigation and the selected day's content", () => {
@@ -78,5 +83,7 @@ describe("work calendar day dialog", () => {
     expect(html).toContain("ویرایش");
     expect(html).toContain('aria-label="ویرایش رویداد جلسه تیم"');
     expect(html).toContain('aria-label="حذف رویداد جلسه تیم"');
+    expect(html).toContain("انتقال به روز دیگر");
+    expect(html).toContain("ثبت در ویجت رویدادها");
   });
 });

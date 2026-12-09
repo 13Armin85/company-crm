@@ -5,6 +5,7 @@ export type WidgetType =
   | "chart"
   | "progress"
   | "calendar"
+  | "events"
   | "activity"
   | "links"
   | "note"

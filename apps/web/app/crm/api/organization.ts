@@ -48,7 +48,7 @@ export const useOrganizationRole = (roleId: string, enabled = true) => {
 };
 
 export const invalidateOrganizationAccess = (client: QueryClient, slug: string) =>
-  Promise.all(
+  Promise.allSettled(
     [
       "entity-engine",
       "crm-navigation",
@@ -116,9 +116,13 @@ export const useSaveOrganizationRole = (slug: string) => {
         : await api.post(`/api/workspaces/${slug}/organization/roles/`, body);
       return mapOrganizationRole(response.data);
     },
-    onSuccess: async () => {
-      await invalidateOrganizationAccess(client, slug);
+    onSuccess: (role) => {
+      client.setQueryData(["organization-role", slug, role.id], role);
+      client.setQueryData<OrganizationRole[]>(["organization-roles", slug], (rows) =>
+        rows?.map((row) => (row.id === role.id ? role : row))
+      );
       toastSuccess("نقش سازمانی ذخیره شد");
+      void invalidateOrganizationAccess(client, slug);
     },
     onError: (error) => toastError(error, "ذخیره نقش انجام نشد"),
   });

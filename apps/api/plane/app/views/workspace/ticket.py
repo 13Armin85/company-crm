@@ -20,6 +20,20 @@ class TicketAPIView(BaseAPIView):
         return get_object_or_404(Workspace, slug=slug)
 
 
+class TicketBulkEndpoint(TicketAPIView):
+    @require_permission("Issue.View")
+    def post(self, request, slug):
+        from plane.app.services.ticket_actions import bulk_update
+        return Response(bulk_update(self.workspace(slug), request.user, request.data, request))
+
+
+class TicketActionCenterEndpoint(TicketAPIView):
+    @require_permission("Issue.View")
+    def get(self, request, slug):
+        from plane.app.services.ticket_actions import action_center
+        return Response(action_center(self.workspace(slug), request.user, request), headers={"Cache-Control": "private, no-store"})
+
+
 def _card(workspace, user, issue, request):
     active = core._active_referral(issue)
     from plane.db.models import EntityRecord, ProjectMember, WorkspaceMember

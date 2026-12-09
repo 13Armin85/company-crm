@@ -20,6 +20,7 @@ WIDGETS = {
     "chart": "نمودار",
     "progress": "نوار پیشرفت",
     "calendar": "تقویم کوچک",
+    "events": "رویدادها",
     "activity": "فعالیت‌های اخیر",
     "links": "پیوندهای سریع",
     "note": "یادداشت شخصی",
@@ -56,13 +57,28 @@ def validate_tabs(tabs, *, allow_locked=False):
                 raise ValidationError("تنظیمات ویجت معتبر نیست.")
             for key, minimum, maximum in (("x", 0, 11), ("y", 0, 999), ("w", 1, 12), ("h", 1, 8)):
                 value = widget.get(key, 0 if key in {"x", "y"} else 1)
-                if not isinstance(value, int) or not minimum <= value <= maximum:
+                if type(value) is not int or not minimum <= value <= maximum:
                     raise ValidationError("جایگاه یا اندازه ویجت معتبر نیست.")
             if widget.get("x", 0) + widget.get("w", 1) > 12:
                 raise ValidationError("ویجت از عرض شبکه بیرون می‌رود.")
             if widget.get("locked") and not allow_locked:
                 raise ValidationError("فقط ادمین می‌تواند ویجت قفل‌شده تعریف کند.")
     return deepcopy(tabs)
+
+
+def arrange_tabs(tabs):
+    """The server computes stable, non-overlapping rows in the saved widget order."""
+    result = deepcopy(tabs)
+    for tab in result:
+        x, y, height = 0, 0, 0
+        for widget in tab.get("widgets", []):
+            width, size = widget.get("w", 1), widget.get("h", 1)
+            if x + width > 12:
+                x, y, height = 0, y + height, 0
+            widget.update(x=x, y=y, w=width, h=size)
+            x += width
+            height = max(height, size)
+    return result
 
 
 def selected_role(workspace, user):
@@ -146,10 +162,16 @@ def _initial_tabs(workspace, user, default):
 @transaction.atomic
 def personal_layout(workspace, user):
     default = default_layout(workspace, user)
-    config, created = DashboardConfiguration.objects.select_for_update().get_or_create(
+    config, created = DashboardConfiguration.all_objects.select_for_update().get_or_create(
         workspace=workspace, user=user,
         defaults={"tabs": _initial_tabs(workspace, user, default), "inherited_revision": default.revision if default else 0},
     )
+    if config.deleted_at:
+        config.tabs = _initial_tabs(workspace, user, default)
+        config.deleted_at = None
+        config.inherited_revision = default.revision if default else 0
+        config.revision += 1
+        config.save(update_fields=["tabs", "deleted_at", "inherited_revision", "revision"])
     added = False
     if not created and not default and config.revision == 1 and config.inherited_revision == 0:
         tabs = deepcopy(config.tabs)
@@ -188,7 +210,27 @@ def personal_layout(workspace, user):
         config.inherited_revision = default.revision
         config.revision += 1
         config.save(update_fields=["tabs", "inherited_revision", "revision"])
+    arranged = arrange_tabs(config.tabs)
+    if arranged != config.tabs:
+        config.tabs = arranged
+        config.revision += 1
+        config.save(update_fields=["tabs", "revision"])
     return config, added
+
+
+@transaction.atomic
+def reset_layout(workspace, user, revision=None, request=None):
+    if not has_permission(user, workspace, "Dashboard.Personal.Manage", request=request):
+        raise PermissionDenied()
+    row, _ = personal_layout(workspace, user)
+    if revision is not None and (type(revision) is not int or revision != row.revision):
+        raise ValidationError("داشبورد در دستگاه دیگری تغییر کرده است؛ دوباره بارگذاری کنید.")
+    default = default_layout(workspace, user)
+    row.tabs = arrange_tabs(_initial_tabs(workspace, user, default))
+    row.inherited_revision = default.revision if default else 0
+    row.revision += 1
+    row.save(update_fields=["tabs", "inherited_revision", "revision"])
+    return row
 
 
 def shared_tabs(workspace, user):
@@ -204,6 +246,8 @@ def shared_tabs(workspace, user):
 
 @transaction.atomic
 def save_layout(workspace, user, tabs, revision, *, role=None, request=None):
+    if type(revision) is not int or revision < 0:
+        raise ValidationError("نسخهٔ چیدمان معتبر نیست؛ داشبورد را دوباره بارگذاری کنید.")
     if role:
         if not has_permission(user, workspace, "Dashboard.Default.Manage", request=request):
             raise PermissionDenied()
@@ -215,7 +259,7 @@ def save_layout(workspace, user, tabs, revision, *, role=None, request=None):
         target = DashboardConfiguration.objects.select_for_update().get(pk=target.pk)
     if target and revision != target.revision:
         raise ValidationError("داشبورد در دستگاه دیگری تغییر کرده است؛ دوباره بارگذاری کنید.")
-    clean = validate_tabs(tabs, allow_locked=True)
+    clean = arrange_tabs(validate_tabs(tabs, allow_locked=True))
     if not role:
         defaults = default_layout(workspace, user)
         required = {w["id"] for tab in (defaults.tabs if defaults else []) for w in tab.get("widgets", []) if w.get("locked")}
@@ -241,6 +285,38 @@ def save_layout(workspace, user, tabs, revision, *, role=None, request=None):
     if role:
         emit_definition(workspace, user, "dashboard.default_changed", target, before, clean)
     return target
+
+
+@transaction.atomic
+def add_tab(workspace, user, tabs, revision, *, title="", copy_id=None, owner=None, role=None, request=None):
+    permission = "Dashboard.Default.Manage" if role else "Dashboard.Personal.Manage"
+    if not has_permission(user, workspace, permission, request=request):
+        raise PermissionDenied()
+    current = DashboardConfiguration.objects.filter(workspace=workspace, role=role).first() if role else personal_layout(workspace, user)[0]
+    if type(revision) is not int or revision != (current.revision if current else 0):
+        raise ValidationError("داشبورد در دستگاه دیگری تغییر کرده است؛ دوباره بارگذاری کنید.")
+    clean = validate_tabs(tabs if tabs is not None else (current.tabs if current else []), allow_locked=True)
+    if owner:
+        source = next((tab for tab in shared_tabs(workspace, user) if tab["id"] == copy_id and tab["owner"] == str(owner) and tab["mode"] == "copy"), None)
+        if source is None:
+            raise PermissionDenied()
+    else:
+        source = next((tab for tab in clean if tab["id"] == copy_id), None) if copy_id else None
+        if copy_id and source is None:
+            raise ValidationError("تب انتخاب‌شده پیدا نشد.")
+    if source:
+        tab = {"id": str(uuid4()), "title": (source["title"][:70] + " (کپی)"), "widgets": deepcopy(source.get("widgets", []))}
+        for widget in tab["widgets"]:
+            widget["id"] = str(uuid4())
+            widget["locked"] = False
+            widget.pop("origin", None)
+    else:
+        if not isinstance(title, str) or len(title.strip()) > 80:
+            raise ValidationError("نام تب معتبر نیست.")
+        tab = make_tab(title.strip() or f"تب {len(clean) + 1}")
+    clean.append(tab)
+    saved = save_layout(workspace, user, clean, revision, role=role, request=request)
+    return saved, tab["id"]
 
 
 @transaction.atomic

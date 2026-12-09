@@ -19,6 +19,7 @@ import { persianDate, plainText } from "../utils";
 import { errorMessage } from "../api";
 import { useWidgetData } from "./api";
 import { DashboardCalendar } from "./calendar";
+import { EventsWidget } from "./events";
 import { TeamWidget } from "./team";
 import { ReferredWidget } from "./referred-widget";
 import type { DashboardWidget } from "./types";
@@ -60,6 +61,8 @@ export function WidgetContent({
     <TeamWidget />
   ) : widget.type === "calendar" ? (
     <DashboardCalendar widget={widget} />
+  ) : widget.type === "events" ? (
+    <EventsWidget />
   ) : (
     <DataWidget widget={widget} />
   );

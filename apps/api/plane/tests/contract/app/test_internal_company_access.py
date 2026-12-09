@@ -51,6 +51,16 @@ def test_normal_member_can_create_issue_but_not_project(session_client, workspac
         {"name": "Forbidden", "identifier": "NOPE"},
         format="json",
     )
+    # Membership alone no longer grants creation; the role must explicitly
+    # provide Issue.Create, as it does in the organization access editor.
+    issue_path = f"/api/workspaces/{workspace.slug}/projects/{project.id}/issues/"
+    payload = {"name": "Task for teammate", "assignee_ids": [str(recipient.id)]}
+    assert session_client.post(issue_path, payload, format="json").status_code == status.HTTP_403_FORBIDDEN
+    from plane.db.models import OrganizationPermission, OrganizationRole, RolePermission, UserOrganizationRole
+    role = OrganizationRole.objects.create(workspace=workspace, name="Explicit ticket creator")
+    permission = OrganizationPermission.objects.get(workspace=workspace, code="Issue.Create")
+    RolePermission.objects.create(role=role, permission=permission)
+    UserOrganizationRole.objects.create(workspace=workspace, user=member, role=role)
     issue_response = session_client.post(
         f"/api/workspaces/{workspace.slug}/projects/{project.id}/issues/",
         {"name": "Task for teammate", "assignee_ids": [str(recipient.id)]},

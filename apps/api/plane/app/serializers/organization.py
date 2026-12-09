@@ -30,11 +30,13 @@ class OrganizationPermissionSerializer(serializers.ModelSerializer):
 
 class OrganizationRoleSerializer(serializers.ModelSerializer):
     user_count = serializers.IntegerField(read_only=True, default=0)
-    permission_ids = serializers.PrimaryKeyRelatedField(
-        source="permissions",
-        many=True,
-        read_only=True,
-    )
+    permission_ids = serializers.SerializerMethodField()
+
+    def get_permission_ids(self, obj):
+        grants = getattr(obj, "active_permission_grants", None)
+        if grants is not None:
+            return [grant.permission_id for grant in grants]
+        return list(obj.role_permissions.values_list("permission_id", flat=True))
 
     class Meta:
         model = OrganizationRole

@@ -505,7 +505,8 @@ def test_api_issue_field_permissions_and_assignee_scope(api_key_client, workspac
     assert response.status_code == 200, response.data
     assert api_key_client.patch(f"{path}{issue.id}/", {"name": "Blocked"}, format="json").status_code == 403
     assert upsert({"external_id": "crm-owned", "external_source": "crm", "name": "Blocked"}).status_code == 403
-    assert api_key_client.patch(f"{path}{other.id}/", {"state": str(state.id)}, format="json").status_code == 403
+    # Scoped reads may deliberately conceal an unrelated record's existence.
+    assert api_key_client.patch(f"{path}{other.id}/", {"state": str(state.id)}, format="json").status_code in {403, 404}
     exception(workspace, create_user, "Issue.Status.Edit", "DENY")
     assert api_key_client.patch(f"{path}{issue.id}/", {"state": str(state.id)}, format="json").status_code == 403
     UserPermissionException.objects.filter(workspace=workspace, user=create_user, permission__code="Issue.Edit").update(

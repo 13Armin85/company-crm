@@ -4,7 +4,7 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -19,6 +19,7 @@ from plane.app.services.access_mutations import (
     audit_access,
     require_field_permission,
     sync_user_roles,
+    sync_role_permissions,
 )
 from django.core.validators import validate_email
 from plane.app.serializers import (
@@ -36,6 +37,7 @@ from plane.db.models import (
     IssueAssignee,
     OrganizationPermission,
     OrganizationRole,
+    RolePermission,
     OrganizationUnit,
     OrganizationUnitMember,
     OrganizationUnitDelegate,
@@ -54,6 +56,14 @@ def _validation_error(exc):
     if hasattr(exc, "message_dict"):
         return exc.message_dict
     return {"error": exc.messages if hasattr(exc, "messages") else str(exc)}
+
+
+def _role_permission_prefetch():
+    return Prefetch("role_permissions", queryset=RolePermission.objects.all(), to_attr="active_permission_grants")
+
+
+def _role_with_permissions(role):
+    return OrganizationRole.objects.prefetch_related(_role_permission_prefetch()).get(pk=role.pk)
 
 
 def _sync_user_units(workspace, user, unit_ids):
@@ -128,7 +138,7 @@ class OrganizationRoleListEndpoint(BaseAPIView):
     def get(self, request, slug):
         rows = (
             OrganizationRole.objects.filter(workspace__slug=slug)
-            .prefetch_related("permissions")
+            .prefetch_related(_role_permission_prefetch())
             .annotate(
                 user_count=Count(
                     "user_roles__user_id",
@@ -161,27 +171,27 @@ class OrganizationRoleListEndpoint(BaseAPIView):
         try:
             with access_transaction(workspace):
                 role = serializer.save(workspace=workspace)
-                role.permissions.set(permissions)
+                sync_role_permissions(role, permissions)
                 audit_access(
                     request,
                     role.workspace,
                     "role.permissions",
                     role.id,
                     changes={
-                        "permission_ids": list(role.permissions.values_list("id", flat=True)),
+                        "permission_ids": list(permissions.values_list("id", flat=True)),
                         "is_active": role.is_active,
                     },
                 )
         except (IntegrityError, ValidationError) as exc:
             return Response(_validation_error(exc), status=status.HTTP_400_BAD_REQUEST)
-        return Response(OrganizationRoleSerializer(role).data, status=status.HTTP_201_CREATED)
+        return Response(OrganizationRoleSerializer(_role_with_permissions(role)).data, status=status.HTTP_201_CREATED)
 
 
 class OrganizationRoleDetailEndpoint(BaseAPIView):
     @require_any_permission("Role.View", "Role.Permission.Assign")
     def get(self, request, slug, role_id):
         role = get_object_or_404(
-            OrganizationRole.objects.prefetch_related("permissions").annotate(
+            OrganizationRole.objects.prefetch_related(_role_permission_prefetch()).annotate(
                 user_count=Count(
                     "user_roles", filter=Q(user_roles__is_active=True, user_roles__deleted_at__isnull=True)
                 )
@@ -209,7 +219,7 @@ class OrganizationRoleDetailEndpoint(BaseAPIView):
                     ids = normalize_ids(request.data.get("permission_ids", []), "permission_ids")
                     # Preserve existing inactive historical grants in a full
                     # selection payload; assigning a new inactive code is forbidden.
-                    existing_inactive = role.permissions.filter(is_active=False).values_list("id", flat=True)
+                    existing_inactive = role.role_permissions.filter(permission__is_active=False).values_list("permission_id", flat=True)
                     permissions = OrganizationPermission.objects.filter(workspace=role.workspace, id__in=ids).filter(
                         Q(is_active=True) | Q(id__in=existing_inactive)
                     )
@@ -217,7 +227,7 @@ class OrganizationRoleDetailEndpoint(BaseAPIView):
                         raise ValidationError(
                             {"permission_ids": "یک یا چند مجوز انتخاب‌شده معتبر و فعال در این شرکت نیست."}
                         )
-                    role.permissions.set(permissions)
+                    sync_role_permissions(role, permissions)
                 if "is_active" in request.data:
                     for assignment in UserOrganizationRole.objects.filter(role=role).select_related("user"):
                         sync_plane_membership(role.workspace, assignment.user)
@@ -227,13 +237,13 @@ class OrganizationRoleDetailEndpoint(BaseAPIView):
                     "role.permissions",
                     role.id,
                     changes={
-                        "permission_ids": list(role.permissions.values_list("id", flat=True)),
+                        "permission_ids": list(role.role_permissions.values_list("permission_id", flat=True)),
                         "is_active": role.is_active,
                     },
                 )
         except (IntegrityError, ValidationError) as exc:
             return Response(_validation_error(exc), status=status.HTTP_400_BAD_REQUEST)
-        return Response(OrganizationRoleSerializer(role).data)
+        return Response(OrganizationRoleSerializer(_role_with_permissions(role)).data)
 
     @require_permission("Role.Delete")
     def delete(self, request, slug, role_id):

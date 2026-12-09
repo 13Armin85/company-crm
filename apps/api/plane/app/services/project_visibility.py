@@ -9,12 +9,20 @@ from .task_policy import is_workspace_administrator
 def visible_projects(queryset, user, workspace):
     from .access_control import has_permission
 
+    workspace = getattr(workspace, "slug", workspace)
+
     if is_workspace_administrator(user, workspace) or has_permission(user, workspace, "Issue.ViewAll"):
         return queryset
     memberships = ProjectMember.objects.filter(
-        project_id=OuterRef("pk"), member=user, is_active=True,
+        project_id=OuterRef("pk"), is_active=True,
         workspace__slug=workspace,
     )
+    from django.db.models import Q
+    from .leave_requests import managed_user_ids
+    from plane.db.models import Workspace
+    workspace_row = Workspace.objects.get(slug=workspace) if isinstance(workspace, str) else workspace
+    team = managed_user_ids(user, workspace_row)
+    memberships = memberships.filter(Q(member=user) | Q(member_id__in=team))
     return queryset.filter(Exists(memberships))
 
 

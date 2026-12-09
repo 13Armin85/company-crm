@@ -48,6 +48,9 @@ class ProjectScopePermission(WorkspaceScopePermission):
             project__deleted_at__isnull=True,
         ).exists():
             return True
+        if request.method in {"GET", "HEAD", "OPTIONS"}:
+            from plane.app.services.project_visibility import visible_projects
+            return visible_projects(Project.objects.filter(workspace__slug=slug, id=project_id), request.user, slug).exists()
         return False
 
 

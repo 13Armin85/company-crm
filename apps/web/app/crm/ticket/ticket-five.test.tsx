@@ -327,7 +327,7 @@ describe("overdue banner and delay report", () => {
 });
 
 describe("extension dialog (section 6.3)", () => {
-  it("shows the live server preview, recipient and guidance", () => {
+  it("offers admin recipients and day/hour duration with the approval guidance", () => {
     const html = withClient(<ExtensionDialog id="t1" onClose={noop} bare />, (client) =>
       client.setQueryData(["ticket-extension-preview", "", "t1", 60], {
         current_target_at: "",
@@ -338,11 +338,11 @@ describe("extension dialog (section 6.3)", () => {
         approver: { id: "m", name: "مدیر تیم", relation: "مدیر مستقیم" },
       })
     );
-    expect(html).toContain("پایان جدید در صورت تأیید: دوشنبه ۱۳:۰۰");
-    expect(html).toContain("گیرنده: مدیر تیم (مدیر مستقیم)");
+    expect(html).toContain("مدیران بررسی‌کننده");
     expect(html).toContain("تا تأیید مدیر، موعد فعلی تغییر نمی‌کند. این تمدید اضافه‌کاری یا ساعت حضور نیست.");
-    expect(html).toContain("ساعت کاری");
-    expect(html).toContain("دقیقهٔ کاری");
+    expect(html).toContain("تعداد روز");
+    expect(html).toContain("ساعت");
+    expect(html).not.toContain("دقیقهٔ کاری");
   });
 
   it("validates duration and reason", () => {

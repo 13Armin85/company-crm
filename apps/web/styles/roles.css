@@ -1,5 +1,53 @@
+/* Role identity, membership and permission controls share one compact surface. */
+.roles-page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.roles-page > .page-header {
+  margin: 0;
+}
 .roles-table-card {
   min-width: 0;
+  overflow: hidden;
+  border-radius: 16px;
+}
+.roles-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.roles-toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.roles-heading-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+.roles-toolbar h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+}
+.roles-toolbar small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.roles-toolbar .search-box {
+  width: min(100%, 360px);
+  margin: 0;
 }
 .roles-table {
   width: 100%;
@@ -12,132 +60,171 @@
 }
 .roles-table th:last-child,
 .roles-table td:last-child {
-  min-width: 260px;
+  min-width: 0;
+}
+.role-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.role-name-cell > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.role-name-cell a {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.role-name-cell a:hover {
+  color: var(--accent);
+}
+.role-symbol {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  background: var(--surface-soft);
+}
+.role-system-badge {
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 500;
 }
 .roles-description {
-  max-width: 320px;
-  overflow-wrap: anywhere;
+  max-width: 280px;
   color: var(--text-secondary);
+}
+.role-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 .roles-status {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 3px 9px;
   border-radius: 999px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
 }
 .roles-status::before {
   content: "";
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
 .roles-status.is-active {
   color: var(--green);
-  background: color-mix(in srgb, var(--green) 10%, var(--surface));
+  background: color-mix(in srgb, var(--green) 8%, var(--surface));
 }
 .roles-status.is-inactive {
   color: var(--text-muted);
   background: var(--surface-soft);
 }
 .roles-actions {
+  display: table-cell;
+}
+.roles-actions .main-table-cell-content {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   align-items: center;
+  justify-content: center;
 }
 .roles-actions .button {
   min-height: 32px;
   padding: 5px 9px;
+  font-size: 12px;
   white-space: nowrap;
 }
-@media (max-width: 800px) {
-  .roles-table-card {
-    overflow: visible;
-    border: 0;
-    background: transparent;
-  }
-  .roles-table-card .horizontal-table-scroll {
-    overflow: visible;
-  }
-  .roles-table-card .horizontal-table-shell {
-    overflow: visible;
-  }
-  .roles-table {
-    display: block;
-    width: 100% !important;
-    min-width: 0 !important;
-  }
-  .roles-table thead {
-    display: none;
-  }
-  .roles-table tbody {
-    display: grid;
+.role-menu-button {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.roles-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 36px 12px;
+  color: var(--text-secondary);
+}
+.roles-empty strong {
+  color: var(--text-primary);
+}
+.role-permissions-card {
+  min-width: 0;
+  padding: 0;
+  overflow: clip;
+  border-radius: 16px;
+}
+.role-permissions-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.role-permissions-intro > svg {
+  color: var(--accent);
+}
+.role-permissions-intro strong {
+  font-size: 14px;
+}
+.role-dirty {
+  margin-inline-start: auto;
+  font-size: 12px;
+  color: var(--orange);
+}
+.role-permissions-card .compact-selector {
+  margin: 16px;
+  min-width: 0;
+}
+.role-permissions-card .surface-fields {
+  padding: 16px;
+}
+.role-permissions-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+.role-permissions-footer .button {
+  min-width: 130px;
+}
+@media (max-width: 640px) {
+  .roles-toolbar {
+    padding: 12px;
     gap: 12px;
   }
-  .roles-table tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 16px;
-    padding: 16px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
+  .roles-toolbar .search-box {
+    width: 100%;
   }
-  .roles-table td {
-    display: grid;
-    align-content: start;
-    gap: 4px;
+  .role-permissions-intro {
+    padding: 12px;
+  }
+  .role-permissions-footer {
+    padding: 12px;
+  }
+  .role-permissions-footer .button {
+    flex: 1;
     min-width: 0;
-    height: auto;
-    padding: 0;
-    border: 0;
-    overflow-wrap: anywhere;
   }
-  .roles-table td::before {
-    content: attr(data-label);
-    color: var(--text-muted);
-    font-size: var(--fs-xs);
-    font-weight: 600;
-  }
-  .roles-table td:first-child {
-    grid-column: 1 / -1;
-  }
-  .roles-table td:first-child::before {
-    display: none;
-  }
-  .roles-table td:last-child {
-    grid-column: 1 / -1;
-    min-width: 0;
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
-  }
-  .roles-table td:last-child .button {
-    width: auto;
-  }
-  .roles-name-cell {
-    font-weight: 700;
-  }
-}
-@media (max-width: 480px) {
-  .roles-table tr {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .roles-table td,
-  .roles-table td:first-child,
-  .roles-table td:last-child {
-    grid-column: 1;
-  }
-  .roles-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .roles-actions .button {
-    justify-content: center;
-    white-space: normal;
-    text-align: center;
+  .role-dirty {
+    margin-inline-start: 0;
   }
 }

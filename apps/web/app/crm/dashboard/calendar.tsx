@@ -151,9 +151,19 @@ export function DashboardCalendar({ widget }: { widget: DashboardWidget }) {
                       {workChips.length > 0 && <small>{persianDigits(workChips.length)} رویداد</small>}
                     </div>
                     {workChips.map((chip) => (
-                      <span className="dashboard-calendar-chip" key={chip.key} title={chip.detail || chip.label}>
+                      <button
+                        type="button"
+                        className="dashboard-calendar-chip"
+                        key={chip.key}
+                        title={chip.detail || chip.label}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedDate(iso);
+                          setOpenDate(iso);
+                        }}
+                      >
                         {chip.label}
-                      </span>
+                      </button>
                     ))}
                   </>
                 )}

@@ -1,0 +1,86 @@
+"""Bounded ticket actions; reuse record and referral policies for every row."""
+from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
+from django.core.exceptions import ValidationError as DjangoValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from plane.db.models import EntityRecord, Issue, IssueAssignee, User, UserOrganizationRole, WorkspaceMember, WorkflowExtension
+from plane.utils.work_statuses import WORK_STATUSES
+from . import ticket_core as core
+
+
+def administrator_candidates(workspace):
+    roles = UserOrganizationRole.objects.filter(workspace=workspace, is_active=True, role__system_key="admin", role__is_active=True, role__deleted_at__isnull=True)
+    members = WorkspaceMember.objects.filter(workspace=workspace, is_active=True)
+    return User.objects.filter(is_active=True, is_bot=False, id__in=roles.values("user_id"), pk__in=members.values("member_id")).order_by("display_name", "id")
+
+
+def action_center(workspace, actor, request):
+    from .task_visibility import visible_issues
+    assigned = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=actor)
+    pending = WorkflowExtension.objects.filter(issue_id=OuterRef("pk"), status="pending")
+    rows = visible_issues(Issue.objects.filter(workspace=workspace, is_draft=False), actor, workspace.slug, request=request)
+    rows = rows.filter(Q(Exists(assigned)) | Q(assignee=actor)).filter(core.overdue_q(), target_at__isnull=False, target_anchor_at__isnull=False).filter(~Exists(pending)).select_related("state").order_by("target_at", "id")
+    return {
+        "admins": [{"id": str(u.id), "title": core.user_name(u)} for u in administrator_candidates(workspace).exclude(id=actor.id)],
+        "overdue": [{"id": str(row.id), "title": row.name, "target_at": row.target_at.isoformat() if row.target_at else None} for row in rows[:20] if core.is_overdue(row)],
+    }
+
+
+def selected_administrators(workspace, actor, values):
+    from .access_mutations import normalize_ids
+    try:
+        ids = normalize_ids(values, "recipient_ids")
+    except DjangoValidationError as exc:
+        raise ValidationError(exc.message_dict)
+    if not ids or len(ids) > 50:
+        raise ValidationError({"recipient_ids": "حداقل یک مدیر و حداکثر ۵۰ مدیر انتخاب کنید."})
+    users = list(administrator_candidates(workspace).filter(id__in=ids).exclude(id=actor.id))
+    if len(users) != len(ids):
+        raise ValidationError({"recipient_ids": "گیرنده باید مدیر فعال همین سازمان و شخصی غیر از درخواست‌کننده باشد."})
+    return users
+
+
+def bulk_update(workspace, actor, data, request):
+    from .access_mutations import normalize_ids
+    from .entity_records import save_record
+    try:
+        ids = normalize_ids(data.get("ids"), "ids")
+    except DjangoValidationError as exc:
+        raise ValidationError(exc.message_dict)
+    if not ids or len(ids) > 50:
+        raise ValidationError({"ids": "بین یک تا ۵۰ تیکت انتخاب کنید."})
+    action = data.get("action")
+    if action not in {"refer", "status"}:
+        raise ValidationError({"action": "عملیات معتبر نیست."})
+    titles = {code: title for code, title, _ in WORK_STATUSES}
+    if action == "status" and data.get("status") not in titles:
+        raise ValidationError({"status": "وضعیت معتبر نیست."})
+    # Lock in the same order as entity saves and referrals, and commit all or none.
+    with transaction.atomic():
+        from plane.db.models import Workspace, EntityType
+        Workspace.objects.select_for_update().get(pk=workspace.pk)
+        entity = core.root_entity(workspace.id)
+        EntityType.objects.select_for_update().get(pk=entity.pk)
+        locked = list(Issue.objects.select_for_update().filter(workspace=workspace, id__in=ids).order_by("id"))
+        if len(locked) != len(ids):
+            raise ValidationError({"ids": "یک یا چند تیکت در دسترس نیست؛ هیچ تغییری ثبت نشد."})
+        for issue in locked:
+            issue = core.visible_ticket(workspace, actor, issue.id, request)
+            if action == "refer":
+                core.refer(workspace, actor, issue.id, {"user_id": data.get("user_id"), "reason": data.get("reason", "")}, request)
+            else:
+                row = EntityRecord.all_objects.filter(entity=entity, source_id=issue.id).first()
+                if row and row.deleted_at is not None:
+                    # The native ticket is active and visible. Reuse its historical
+                    # form record and reserved number instead of creating duplicates.
+                    EntityRecord.all_objects.filter(pk=row.pk).update(deleted_at=None)
+                    row.deleted_at = None
+                status = core.status_payload(issue, actor, request)
+                if not status["can_change"]:
+                    raise PermissionDenied("اجازهٔ تغییر وضعیت یک یا چند تیکت را ندارید؛ هیچ تغییری ثبت نشد.")
+                option = next((o for o in status["options"] if o["id"] == data["status"] or o["title"] == titles[data["status"]]), None)
+                if option is None:
+                    raise ValidationError({"status": "این وضعیت برای یکی از تیکت‌ها تعریف نشده است؛ هیچ تغییری ثبت نشد."})
+                save_record(entity, actor, {"revision": row.revision if row else 0, "values": {status["field"]: option["id"]}}, request=request, identifier=issue.id)
+    return {"ids": [str(identifier) for identifier in ids], "count": len(ids)}

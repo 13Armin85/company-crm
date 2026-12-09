@@ -1,0 +1,92 @@
+/* Clip the cell content, keeping portalled menus and resize handles independent. */
+.main-table-cell-content,
+.schema-data-grid td[data-column] {
+  container: table-cell / inline-size;
+}
+.main-native-table .main-table-cell-content {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.main-native-table .main-table-cell-content > :not(.sr-only),
+.schema-data-grid td[data-column] > :not(.sr-only) {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:is(.main-table-cell-content, .schema-data-grid td[data-column])
+  :is(
+    .personal-work-title-wrap,
+    .personal-work-project,
+    .personal-work-due,
+    .surface-work-assignee,
+    .surface-work-sender,
+    .issue-status-control,
+    .identifier-copy
+  ) {
+  min-width: 0;
+  max-width: 100%;
+}
+:is(.main-table-cell-content, .schema-data-grid td[data-column])
+  :is(
+    .personal-work-title-wrap,
+    .personal-work-project,
+    .personal-work-due,
+    .surface-work-assignee,
+    .surface-work-sender,
+    .identifier-copy
+  )
+  > :is(div, span, time):not(.avatar):not(.sr-only) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.main-native-table .main-table-heading-row {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+}
+.schema-data-grid .schema-grid-column-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Apply during pointer resizing too, without measuring cells or rerendering rows. */
+@container table-cell (max-width: 120px) {
+  :is(.main-table-cell-content, .schema-data-grid td[data-column])
+    :is(
+      .personal-work-title-wrap,
+      .personal-work-project,
+      .personal-work-due,
+      .surface-work-assignee,
+      .surface-work-sender,
+      .identifier-copy
+    ) {
+    gap: 4px;
+  }
+  :is(.main-table-cell-content, .schema-data-grid td[data-column]) .personal-work-marker {
+    width: 22px;
+    height: 22px;
+  }
+  :is(.main-table-cell-content, .schema-data-grid td[data-column]) .issue-status-control {
+    gap: 3px;
+    padding-inline: 3px;
+  }
+  :is(.main-table-cell-content, .schema-data-grid td[data-column]) .selector-input-row > input {
+    padding-inline: 0;
+    text-overflow: ellipsis;
+  }
+  :is(.main-table-cell-content, .schema-data-grid td[data-column]) .selector-input-row > button {
+    flex-basis: 20px;
+    width: 20px;
+    min-width: 20px;
+  }
+}

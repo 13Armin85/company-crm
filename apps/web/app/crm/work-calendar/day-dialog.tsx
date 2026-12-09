@@ -10,12 +10,14 @@ import {
   Trash2,
   ListFilter,
   SlidersHorizontal,
+  ListPlus,
   X,
 } from "lucide-react";
 import { useState } from "react";
 import {
   useCancelPresence,
   useCancelWorkEvent,
+  useCopyWorkEvent,
   useConfirmActivity,
   useCreateScheduleException,
   useCreateWorkEvent,
@@ -28,6 +30,8 @@ import {
   useWorkCalendarPeople,
 } from "../api/work-calendar";
 import type { WorkEventView } from "../api/work-calendar";
+import { useAddEventWidget } from "../api/event-widget";
+import { EventCopyForm } from "./event-copy-form";
 import { persianDate } from "../utils";
 import {
   ExceptionForm,
@@ -65,6 +69,8 @@ export function WorkCalendarDayDialog({
   const createEvent = useCreateWorkEvent();
   const updateEvent = useUpdateWorkEvent();
   const cancelEvent = useCancelWorkEvent();
+  const copyEvent = useCopyWorkEvent();
+  const addToWidget = useAddEventWidget();
   const createException = useCreateScheduleException();
   const saveVersion = useSaveScheduleVersion();
   const declare = useDeclarePresence();
@@ -73,6 +79,7 @@ export function WorkCalendarDayDialog({
   const [section, setSection] = useState<Section>("day");
   const [editingEvent, setEditingEvent] = useState<WorkEventView | null>(null);
   const [deletingEvent, setDeletingEvent] = useState<WorkEventView | null>(null);
+  const [copyingEvent, setCopyingEvent] = useState<WorkEventView | null>(null);
   const [deleteReason, setDeleteReason] = useState("");
   const zone = calendar?.time_zone;
   const events =
@@ -216,30 +223,57 @@ export function WorkCalendarDayDialog({
                           <time dateTime={event.starts_at}>
                             <Clock3 size={14} /> {persianDate(event.starts_at, { hour: "2-digit", minute: "2-digit" })}
                           </time>
-                          {event.can_manage && !event.restricted && (
+                          {!event.restricted && (event.can_manage || event.can_copy || event.can_add_to_widget) && (
                             <div className="work-day-event-actions">
-                              <button
-                                type="button"
-                                className="work-day-event-edit"
-                                aria-label={`ویرایش رویداد ${event.title || event.label}`}
-                                onClick={() => {
-                                  setEditingEvent(event);
-                                  setSection("event");
-                                }}
-                              >
-                                <Pencil size={15} aria-hidden="true" /> ویرایش
-                              </button>
-                              <button
-                                type="button"
-                                className="work-day-event-delete"
-                                aria-label={`حذف رویداد ${event.title || event.label}`}
-                                onClick={() => {
-                                  setDeletingEvent(event);
-                                  setDeleteReason("");
-                                }}
-                              >
-                                <Trash2 size={15} aria-hidden="true" /> حذف
-                              </button>
+                              {event.can_copy && (
+                                <button
+                                  type="button"
+                                  className="work-day-event-edit"
+                                  onClick={() => {
+                                    setCopyingEvent(event);
+                                    setDeletingEvent(null);
+                                  }}
+                                >
+                                  <CalendarPlus size={15} /> انتقال به روز دیگر
+                                </button>
+                              )}
+                              {event.can_add_to_widget && (
+                                <button
+                                  type="button"
+                                  className="work-day-event-edit"
+                                  disabled={event.in_events_widget || addToWidget.isPending}
+                                  onClick={() => addToWidget.mutate({ event_id: event.id })}
+                                >
+                                  <ListPlus size={15} />{" "}
+                                  {event.in_events_widget ? "در ویجت رویدادها ثبت شده" : "ثبت در ویجت رویدادها"}
+                                </button>
+                              )}
+                              {event.can_manage && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="work-day-event-edit"
+                                    aria-label={`ویرایش رویداد ${event.title || event.label}`}
+                                    onClick={() => {
+                                      setEditingEvent(event);
+                                      setSection("event");
+                                    }}
+                                  >
+                                    <Pencil size={15} aria-hidden="true" /> ویرایش
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="work-day-event-delete"
+                                    aria-label={`حذف رویداد ${event.title || event.label}`}
+                                    onClick={() => {
+                                      setDeletingEvent(event);
+                                      setDeleteReason("");
+                                    }}
+                                  >
+                                    <Trash2 size={15} aria-hidden="true" /> حذف
+                                  </button>
+                                </>
+                              )}
                             </div>
                           )}
                         </li>
@@ -247,6 +281,16 @@ export function WorkCalendarDayDialog({
                     </ol>
                   ) : (
                     <p className="work-day-state">برای این روز هنوز رویدادی ثبت نشده است.</p>
+                  )}
+                  {copyingEvent && (
+                    <EventCopyForm
+                      key={copyingEvent.id}
+                      event={copyingEvent}
+                      timeZone={zone}
+                      busy={copyEvent.isPending}
+                      onSubmit={(value) => copyEvent.mutate(value, { onSuccess: () => setCopyingEvent(null) })}
+                      onCancel={() => setCopyingEvent(null)}
+                    />
                   )}
                   {deletingEvent && (
                     <div className="work-day-delete-confirm" role="group" aria-label="تأیید حذف رویداد">

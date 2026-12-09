@@ -1,5 +1,6 @@
 import { WORK_STATUS_UI, WORK_STATUS_LABELS } from "../work-statuses";
-import { memo, useContext, useMemo } from "react";
+import { memo, useContext, useMemo, useState } from "react";
+import { BulkTicketActions } from "../ticket/bulk-actions";
 import type { ReactNode } from "react";
 import { TicketDeadlineBadge } from "../ticket/deadline-badge";
 import { TicketCountdown } from "../ticket/countdown";
@@ -109,12 +110,21 @@ export const WorkTable = memo(function WorkTable({
 }) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
   const issuesById = useMemo(() => new Map(issues.map((issue) => [issue.id, issue])), [issues]);
+  const [selection, setSelection] = useState<{ page: string; ids: string[] }>({ page: "", ids: [] });
+  const page = issues.map((issue) => issue.id).join(",");
+  const selected = selection.page === page ? selection.ids : [];
   const completeExport =
     exportParams || (project ? { view: "all", tab: "all", tabs: "unified", project_ids: [project.id] } : undefined);
   return (
     <SurfaceTable
       code={code}
-      toolbar={toolbar}
+      selection={readOnly ? undefined : { ids: selected, onChange: (ids) => setSelection({ page, ids }) }}
+      toolbar={
+        <>
+          <BulkTicketActions ids={selected} onClear={() => setSelection({ page, ids: [] })} />
+          {toolbar}
+        </>
+      }
       renderFieldCell={(id, field) => {
         if (!["state_id", "status", "work_status"].includes(field.binding.source || "")) return undefined;
         const issue = issuesById.get(id);

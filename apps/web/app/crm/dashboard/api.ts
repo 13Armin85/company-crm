@@ -10,8 +10,12 @@ export function useDashboard(roleId?: string) {
   return useQuery({
     queryKey: ["dashboard", slug, roleId || "personal"],
     enabled: Boolean(slug),
-    queryFn: async (): Promise<DashboardPayload> =>
-      (await api.get(roleId ? `${base(slug)}defaults/${roleId}/` : base(slug))).data,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    refetchInterval: 15_000,
+    queryFn: async ({ signal }): Promise<DashboardPayload> =>
+      (await api.get(roleId ? `${base(slug)}defaults/${roleId}/` : base(slug), { signal })).data,
   });
 }
 
@@ -19,9 +23,15 @@ export function useSaveDashboard(roleId?: string) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
   const client = useQueryClient();
   return useMutation({
+    onMutate: () => client.cancelQueries({ queryKey: ["dashboard", slug] }),
     mutationFn: async (payload: { tabs: DashboardTab[]; revision: number }) =>
       (await api.put(roleId ? `${base(slug)}defaults/${roleId}/` : base(slug), payload)).data as DashboardPayload,
-    onSuccess: () => client.invalidateQueries({ queryKey: ["dashboard", slug] }),
+    onSuccess: async (result) => {
+      await client.cancelQueries({ queryKey: ["dashboard", slug] });
+      client.setQueryData<DashboardPayload>(["dashboard", slug, roleId || "personal"], (current) =>
+        current ? { ...current, ...result, default_updated: false } : undefined
+      );
+    },
   });
 }
 
@@ -29,6 +39,7 @@ export function useAddDashboardWidget(roleId?: string) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
   const client = useQueryClient();
   return useMutation({
+    onMutate: () => client.cancelQueries({ queryKey: ["dashboard", slug] }),
     mutationFn: async (payload: { type: WidgetType; tab_id?: string; tabs: DashboardTab[]; revision: number }) =>
       (await api.post(roleId ? `${base(slug)}defaults/${roleId}/widgets/` : `${base(slug)}widgets/`, payload)).data as {
         tabs: DashboardTab[];
@@ -36,7 +47,54 @@ export function useAddDashboardWidget(roleId?: string) {
         widget_id: string;
         tab_id: string;
       },
-    onSuccess: () => client.invalidateQueries({ queryKey: ["dashboard", slug] }),
+    onSuccess: async (result) => {
+      await client.cancelQueries({ queryKey: ["dashboard", slug] });
+      client.setQueryData<DashboardPayload>(["dashboard", slug, roleId || "personal"], (current) =>
+        current ? { ...current, ...result, default_updated: false } : undefined
+      );
+    },
+  });
+}
+
+export function useAddDashboardTab(roleId?: string) {
+  const slug = useUIStore((state) => state.workspaceSlug) || "";
+  const client = useQueryClient();
+  return useMutation({
+    onMutate: () => client.cancelQueries({ queryKey: ["dashboard", slug] }),
+    mutationFn: async (payload: {
+      tabs: DashboardTab[];
+      revision: number;
+      title?: string;
+      copy_id?: string;
+      owner?: string;
+    }) =>
+      (await api.post(roleId ? `${base(slug)}defaults/${roleId}/tabs/` : `${base(slug)}tabs/`, payload)).data as {
+        tabs: DashboardTab[];
+        revision: number;
+        tab_id: string;
+      },
+    onSuccess: async (result) => {
+      await client.cancelQueries({ queryKey: ["dashboard", slug] });
+      client.setQueryData<DashboardPayload>(["dashboard", slug, roleId || "personal"], (current) =>
+        current ? { ...current, ...result, default_updated: false } : undefined
+      );
+    },
+  });
+}
+
+export function useResetDashboard() {
+  const slug = useUIStore((state) => state.workspaceSlug) || "";
+  const client = useQueryClient();
+  return useMutation({
+    onMutate: () => client.cancelQueries({ queryKey: ["dashboard", slug] }),
+    mutationFn: async (revision: number) =>
+      (await api.delete(base(slug), { data: { revision } })).data as Pick<DashboardPayload, "tabs" | "revision">,
+    onSuccess: async (result) => {
+      await client.cancelQueries({ queryKey: ["dashboard", slug] });
+      client.setQueryData<DashboardPayload>(["dashboard", slug, "personal"], (current) =>
+        current ? { ...current, ...result, default_updated: false } : undefined
+      );
+    },
   });
 }
 

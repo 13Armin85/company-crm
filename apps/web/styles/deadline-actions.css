@@ -1,0 +1,77 @@
+.overdue-ticket-alert {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--surface);
+}
+.overdue-ticket-alert svg {
+  flex-shrink: 0;
+  color: #d97706;
+}
+.overdue-ticket-alert p {
+  font-size: 12px;
+  margin: 6px 0 0;
+}
+.extension-recipients {
+  display: grid;
+  gap: 8px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+}
+.extension-recipients label {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+}
+.extension-recipients input {
+  width: 16px !important;
+  min-height: 16px !important;
+  height: 16px !important;
+  flex-shrink: 0;
+}
+.extension-review {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.extension-review dl {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13px;
+}
+.extension-review dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.extension-review dt {
+  color: var(--muted);
+}
+.extension-review label {
+  display: grid;
+  gap: 8px;
+}
+.extension-review footer {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.extension-review footer button {
+  flex: 1;
+}
+.extension-full-reason {
+  white-space: pre-wrap;
+}
+@media (max-width: 480px) {
+  .extension-review dl {
+    grid-template-columns: 85px minmax(0, 1fr);
+  }
+}

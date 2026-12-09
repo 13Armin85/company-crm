@@ -76,5 +76,5 @@ def visible_issues(queryset, user, workspace, *, request=None):
         )
     # Queue/approval access is explicit and scoped to that particular record.
     return queryset.filter(
-        granted | (project_ok & (personal_issue_q(user, workspace) | queue | participant_q(user, workspace_row)))
+        granted | managed_issue_q(user, workspace_row, request) | (project_ok & (personal_issue_q(user, workspace) | queue | participant_q(user, workspace_row)))
     ).distinct()

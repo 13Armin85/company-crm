@@ -213,7 +213,10 @@ def validate_layout(entity, layout):
         ).select_related("lookup", "relation_entity")
     }
     root = entity.parent or entity
-    parent_layout = published_layout(root) if entity.parent_id else {"sections": []}
+    independent = layout.get("independent", False)
+    if not isinstance(independent, bool) or independent and (not entity.parent_id or root.adapter != "ticket"):
+        raise ValidationError("فرم مستقل فقط برای نوع تیکت مجاز است.")
+    parent_layout = published_layout(root) if entity.parent_id and not independent else {"sections": []}
     inherited = {b["field"] for b in bindings(parent_layout)}
     seen, section_ids = set(), set()
     sources = {b["source"] for b in bindings(parent_layout) if b.get("source")}
@@ -405,7 +408,10 @@ def effective_layout(entity, subtype=None, draft=False):
             section["columns"] = result["columns"]
     if subtype:
         extra = get_layout(subtype)
-        result["sections"] = result.get("sections", []) + extra.get("sections", [])
+        if extra.get("independent") is True and entity.adapter == "ticket":
+            result = extra
+        else:
+            result["sections"] = result.get("sections", []) + extra.get("sections", [])
         existing = {t["id"] for t in result.get("tabs", [])}
         result["tabs"] = result.get("tabs", []) + [
             t for t in extra.get("tabs", []) if t["id"] not in existing

@@ -9,7 +9,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.response import Response
 
 from plane.app.services.access_control import has_permission
-from plane.app.services.dashboard_layout import WIDGETS, add_widget, default_layout, make_tab, personal_layout, save_layout, shared_tabs, starter_widgets
+from plane.app.services.dashboard_layout import WIDGETS, add_tab, add_widget, default_layout, make_tab, personal_layout, reset_layout, save_layout, shared_tabs, starter_widgets
 from plane.app.services.dashboard_team import settings_for, save_team_settings, subordinate_units, team_cards, validate_rules, color_for
 from plane.app.services.dashboard_widgets import widget_data
 from plane.app.services.work_calendar import calendar_zone
@@ -34,7 +34,7 @@ class DashboardEndpoint(EngineAPIView):
             "can_share": has_permission(request.user, workspace, "Dashboard.Share", request=request),
             "can_team": has_permission(request.user, workspace, "Dashboard.Team.View", request=request),
             "can_manage_defaults": has_permission(request.user, workspace, "Dashboard.Default.Manage", request=request),
-        })
+        }, headers={"Cache-Control": "private, no-store"})
 
     def put(self, request, slug):
         workspace = self.workspace(slug)
@@ -43,11 +43,7 @@ class DashboardEndpoint(EngineAPIView):
 
     def delete(self, request, slug):
         workspace = self.workspace(slug)
-        if not has_permission(request.user, workspace, "Dashboard.Personal.Manage", request=request):
-            raise PermissionDenied()
-        with transaction.atomic():
-            DashboardConfiguration.objects.filter(workspace=workspace, user=request.user).delete()
-            row, _ = personal_layout(workspace, request.user)
+        row = reset_layout(workspace, request.user, request.data.get("revision"), request=request)
         return Response({"tabs": row.tabs, "revision": row.revision})
 
 
@@ -72,6 +68,15 @@ class DashboardRoleEndpoint(EngineAPIView):
         role = get_object_or_404(OrganizationRole, workspace=workspace, id=role_id, is_active=True)
         row = save_layout(workspace, request.user, request.data.get("tabs"), request.data.get("revision"), role=role, request=request)
         return Response({"role": str(role.id), "tabs": row.tabs, "revision": row.revision})
+
+
+class DashboardTabCreateEndpoint(EngineAPIView):
+    def post(self, request, slug, role_id=None):
+        workspace = self.workspace(slug)
+        role = get_object_or_404(OrganizationRole, workspace=workspace, id=role_id, is_active=True) if role_id else None
+        row, tab_id = add_tab(workspace, request.user, request.data.get("tabs"), request.data.get("revision"),
+            title=request.data.get("title", ""), copy_id=request.data.get("copy_id"), owner=request.data.get("owner"), role=role, request=request)
+        return Response({"tabs": row.tabs, "revision": row.revision, "tab_id": tab_id}, status=201)
 
 
 class DashboardWidgetEndpoint(EngineAPIView):

@@ -130,9 +130,10 @@ def apply_filters(rows, filters, exclude=None, request=None, workspace=None):
         elif field == "status":
             states = [v[2:] for v in values if v.startswith("p:")]
             standalone = [v[2:] for v in values if v.startswith("s:")]
-            if len(states) + len(standalone) != len(values) or set(standalone) - set(LABELS):
+            canonical = [v[2:] for v in values if v.startswith("c:")]
+            if len(states) + len(standalone) + len(canonical) != len(values) or (set(standalone) | set(canonical)) - set(LABELS):
                 raise ValidationError({"column_filters": "وضعیت انتخاب‌شده معتبر نیست."})
-            rows = rows.filter(Q(project__isnull=True, status__in=standalone) | Q(project__isnull=False, state_id__in=_uuids(states)))
+            rows = rows.filter(Q(project__isnull=True, status__in=standalone + canonical) | Q(project__isnull=False, state_id__in=_uuids(states)) | Q(project__isnull=False, state__name__in=[LABELS[code] for code in canonical]))
         elif field == "priority":
             rows = rows.filter(priority__in=values)
         elif field == "deadline":
@@ -161,6 +162,17 @@ def apply_filters(rows, filters, exclude=None, request=None, workspace=None):
 def column_options(rows, field, request, workspace=None):
     if field not in FIELDS and not engine_field(field):
         raise ValidationError({"options_for": "این ستون فیلتر ندارد."})
+    if field == "status":
+        # A status is a catalog choice, independent of rows, active tab or page.
+        term = request.query_params.get("options_q", "").strip()[:100]
+        try:
+            page = int(request.query_params.get("options_page", 1))
+            if not 1 <= page <= 100000:
+                raise ValueError()
+        except ValueError:
+            raise ValidationError({"options_page": "صفحهٔ گزینه‌ها معتبر نیست."})
+        options = [{"id": f"c:{code}", "label": title} for code, title, _ in WORK_STATUSES if not term or term.casefold() in title.casefold()]
+        return {"options": options if page == 1 else [], "more": False, "page": page}
     cast = lambda name: Cast(name, output_field=CharField())
     identifier = cast("id")
     label = F("name")
