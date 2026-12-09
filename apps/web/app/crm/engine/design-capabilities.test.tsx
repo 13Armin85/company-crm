@@ -96,14 +96,34 @@ function renderWorkspace(
 }
 
 describe("design workspace capability navigation", () => {
-  it("hides table and workflow for the organization tree, including a forced URL", () => {
-    const html = renderWorkspace(entity("unit"), surface(true, false), "table");
-    expect(html).toContain("<strong>فرم</strong>");
-    expect(html).not.toContain("<strong>جدول</strong>");
-    expect(html).not.toContain("<strong>گردش‌کار</strong>");
-    expect(html).toContain("form-editor");
-    expect(html).not.toContain("table-editor");
+  it.each(["layout", "table", "workflow"])(
+    "hides every primary tab for the organization tree with URL tab=%s",
+    (tab) => {
+      const html = renderWorkspace(entity("unit"), surface(true, false), tab);
+      expect(html).not.toContain("engine-workspace-primary");
+      expect(html).not.toContain("engine-workspace-subnav");
+      expect(html).not.toContain("<strong>فرم</strong>");
+      expect(html).not.toContain("<strong>جدول</strong>");
+      expect(html).not.toContain("<strong>گردش‌کار</strong>");
+      expect(html).toContain("form-editor");
+      expect(html).not.toContain("table-editor");
+      expect(html).not.toContain("workflow-editor");
+      expect(html).toContain("پیش‌نمایش فرم");
+    }
+  );
+  it("opens a form-only ticket subtype directly without workflow or form tabs", () => {
+    const html = renderWorkspace(entity("ticket", "parent"), undefined, "workflow");
+    expect(html).not.toContain("engine-workspace-primary");
+    expect(html).not.toContain("engine-workspace-subnav");
     expect(html).not.toContain("workflow-editor");
+    expect(html).toContain("form-editor");
+  });
+  it("keeps preview reachable without adding tabs to a form-only section", () => {
+    const html = renderWorkspace(entity("unit"), surface(true, false), "preview");
+    expect(html).not.toContain("engine-workspace-primary");
+    expect(html).not.toContain("engine-workspace-subnav");
+    expect(html).toContain("بازگشت به طراحی");
+    expect(html).toContain("form-editor");
   });
   it("keeps actual ticket tables and workflow designers accessible", () => {
     const html = renderWorkspace(entity("ticket"), surface(false, true), "table");

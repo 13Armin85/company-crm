@@ -466,7 +466,7 @@ export function PageEditor({
           </Link>
         </header>
       )}
-      {!tableOnly && (
+      {!tableOnly && hasTable && (
         <div className="page-studio-tabs" role="tablist" aria-label="بخش طراحی">
           {hasForm && (
             <button

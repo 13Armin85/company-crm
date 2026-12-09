@@ -74,7 +74,10 @@ export function DesignWorkspace() {
   const surfaceCode = code === "user" ? "users" : code === "unit" ? "units" : code;
   const surface = surfaces.data?.results.find((item) => item.code === surfaceCode);
   const supported = designCapabilities(entity, surface, parentEntity);
-  const capabilities = { ...supported, workflow: supported.workflow && Boolean(access?.can("Workflow.View")) };
+  const capabilities = {
+    ...supported,
+    workflow: supported.table && supported.workflow && Boolean(access?.can("Workflow.View")),
+  };
   const tab = availableDesignTab(requestedTab, capabilities);
   const allPages = navigation.data?.design_pages ?? [];
   const selectedPages = visibleDesignPages(allPages, sidebarCodes);
@@ -389,43 +392,45 @@ export function DesignWorkspace() {
                 <ArrowUpLeft size={16} aria-hidden="true" />
               </Link>
             </header>
-            <nav className="engine-workspace-primary" aria-label="انتخاب فرم یا جدول">
-              {capabilities.form && (
-                <button
-                  type="button"
-                  className={formTab ? "active" : ""}
-                  aria-current={formTab ? "page" : undefined}
-                  onClick={() => selectTab("layout")}
-                >
-                  <LayoutTemplate size={20} aria-hidden="true" />
-                  <strong>فرم</strong>
-                </button>
-              )}
-              {capabilities.table && (
-                <button
-                  type="button"
-                  className={tab === "table" ? "active" : ""}
-                  aria-current={tab === "table" ? "page" : undefined}
-                  onClick={() => selectTab("table")}
-                >
-                  <Table2 size={20} aria-hidden="true" />
-                  <strong>جدول</strong>
-                </button>
-              )}
-              {capabilities.workflow && (
-                <button
-                  type="button"
-                  className={tab === "workflow" ? "active" : ""}
-                  aria-current={tab === "workflow" ? "page" : undefined}
-                  onClick={() => selectTab("workflow")}
-                >
-                  <GitBranch size={20} aria-hidden="true" />
-                  <strong>گردش‌کار</strong>
-                </button>
-              )}
-            </nav>
+            {capabilities.table && (
+              <nav className="engine-workspace-primary" aria-label="انتخاب فرم یا جدول">
+                {capabilities.form && (
+                  <button
+                    type="button"
+                    className={formTab ? "active" : ""}
+                    aria-current={formTab ? "page" : undefined}
+                    onClick={() => selectTab("layout")}
+                  >
+                    <LayoutTemplate size={20} aria-hidden="true" />
+                    <strong>فرم</strong>
+                  </button>
+                )}
+                {capabilities.table && (
+                  <button
+                    type="button"
+                    className={tab === "table" ? "active" : ""}
+                    aria-current={tab === "table" ? "page" : undefined}
+                    onClick={() => selectTab("table")}
+                  >
+                    <Table2 size={20} aria-hidden="true" />
+                    <strong>جدول</strong>
+                  </button>
+                )}
+                {capabilities.workflow && (
+                  <button
+                    type="button"
+                    className={tab === "workflow" ? "active" : ""}
+                    aria-current={tab === "workflow" ? "page" : undefined}
+                    onClick={() => selectTab("workflow")}
+                  >
+                    <GitBranch size={20} aria-hidden="true" />
+                    <strong>گردش‌کار</strong>
+                  </button>
+                )}
+              </nav>
+            )}
             <div className="design-studio-tools">
-              {formTab && (
+              {formTab && capabilities.table && (
                 <nav className="engine-workspace-subnav" aria-label="کارهای فرم">
                   <button
                     type="button"
@@ -444,6 +449,16 @@ export function DesignWorkspace() {
                     پیش‌نمایش فرم
                   </button>
                 </nav>
+              )}
+              {formTab && !capabilities.table && (
+                <Button variant="secondary" onClick={() => selectTab(tab === "preview" ? "layout" : "preview")}>
+                  {tab === "preview" ? (
+                    <LayoutTemplate size={15} aria-hidden="true" />
+                  ) : (
+                    <Eye size={15} aria-hidden="true" />
+                  )}
+                  {tab === "preview" ? "بازگشت به طراحی" : "پیش‌نمایش فرم"}
+                </Button>
               )}
               <details
                 className="engine-workspace-advanced"
