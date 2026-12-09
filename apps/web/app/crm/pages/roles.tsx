@@ -98,7 +98,6 @@ export default function RolesPage() {
         }
       />
       <ErrorNotice message={error && errorMessage(error, "دریافت فهرست نقش‌های سازمانی انجام نشد")} />
-      <ErrorNotice message={save.error && !editing && errorMessage(save.error, "تغییر وضعیت انجام نشد.")} />
       <section className="table-card roles-table-card" aria-label="فهرست نقش‌های سازمانی" aria-busy={table.isFetching}>
         <div className="roles-toolbar">
           <div className="roles-toolbar-title">
@@ -255,7 +254,6 @@ export default function RolesPage() {
                 onChange={(event) => setEditing({ ...editing, description: event.target.value })}
               />
             </label>
-            <ErrorNotice message={save.error && errorMessage(save.error, "ذخیره نقش انجام نشد.")} />
             <footer>
               <Button variant="secondary" disabled={save.isPending} onClick={() => setEditing(undefined)}>
                 انصراف

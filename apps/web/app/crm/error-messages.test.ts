@@ -4,6 +4,22 @@ import { describeError, localizeError } from "./error-messages";
 describe("Persian error presentation", () => {
   const action = "ذخیرهٔ درخواست انجام نشد";
 
+  it.each([
+    ["permission_ids", "مجوزهای نقش"],
+    ["role_ids", "نقش‌های کاربر"],
+    ["unit_ids", "واحدهای سازمانی"],
+    ["permission", "مجوز"],
+    ["effect", "نوع اثر"],
+  ])("names the access field %s in Persian", (field, label) => {
+    const message = describeError(
+      { response: { status: 400, data: { [field]: ["مقدار انتخاب‌شده معتبر نیست."] } } },
+      action
+    );
+    expect(message).toContain(label);
+    expect(message).toContain("مقدار انتخاب‌شده معتبر نیست.");
+    expect(message).not.toContain(field);
+  });
+
   it("keeps an actionable validation reason and distinguishes duplicates from permission errors", () => {
     expect(
       describeError({ response: { status: 400, data: { name: ["این نام قبلاً ثبت شده است."] } } }, action)

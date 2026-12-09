@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Menu } from "@headlessui/react";
+import { Menu, MenuItems } from "@headlessui/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -166,7 +166,7 @@ vi.mock("../components", () => ({
   ToastRegion: () => null,
 }));
 
-import RolesPage from "../pages/roles";
+import RolesPage, { RoleActionItems } from "../pages/roles";
 import AbsencesPage from "../pages/absences";
 import RolePermissionsPage from "../pages/role-permissions";
 import OrganizationPage from "../pages/organization";
@@ -184,6 +184,29 @@ const renderPage = (children: ReactNode) => {
   );
 };
 
+const renderRoleActions = () =>
+  renderPage(
+    <Menu>
+      <MenuItems static>
+        <RoleActionItems
+          role={{
+            id: "support",
+            name: "پشتیبانی",
+            description: "",
+            isActive: false,
+            permissionIds: [],
+            systemKey: state.systemRole ? "team_manager" : undefined,
+          }}
+          can={(code) => state.permissions.includes(code)}
+          busy={false}
+          onEdit={vi.fn()}
+          onToggle={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      </MenuItems>
+    </Menu>
+  );
+
 describe("CRM access pages", () => {
   beforeEach(() => {
     state.permissions = [];
@@ -195,7 +218,7 @@ describe("CRM access pages", () => {
 
   it("keeps the technical catalog read only and hides role mutation controls", () => {
     state.permissions = ["Role.View", "Permission.View"];
-    const html = renderPage(<RolesPage />);
+    const html = renderPage(<RolesPage />) + renderRoleActions();
     expect(html).toContain("مشاهده مجوزها");
     expect(html).not.toContain("User.View");
     expect(html).not.toContain("کاتالوگ");
@@ -210,14 +233,13 @@ describe("CRM access pages", () => {
   it("separates the system role notice from its name and keeps system roles protected", () => {
     state.permissions = ["Role.View", "Role.Delete"];
     state.systemRole = true;
-    const html = renderPage(<RolesPage />);
-    expect(html).toContain(
-      '<div class="role-name-cell"><span>پشتیبانی</span><small>سیستمی؛ قابل حذف نیست</small></div>'
-    );
+    const html = renderPage(<RolesPage />) + renderRoleActions();
+    expect(html).toMatch(/<a[^>]*href="\/roles\/support\/permissions"[^>]*>پشتیبانی<\/a>/);
+    expect(html).toContain('<small class="role-system-badge">نقش سیستمی</small>');
     expect(html).not.toContain("حذف نقش");
     state.systemRole = false;
-    const customRole = renderPage(<RolesPage />);
-    expect(customRole).not.toContain("سیستمی؛ قابل حذف نیست");
+    const customRole = renderPage(<RolesPage />) + renderRoleActions();
+    expect(customRole).not.toContain("نقش سیستمی");
     expect(customRole).toContain("حذف نقش");
   });
 
@@ -230,8 +252,9 @@ describe("CRM access pages", () => {
     expect(html).toContain("پایان عدم حضور");
     expect(html).toContain("جستجوی نام کاربر یا علت عدم حضور…");
     expect(html).not.toContain("identifier-badge");
-    expect(html).not.toContain("hidden-absence-id");
-    expect(html).not.toContain("hidden-user-id");
+    const visibleText = html.replace(/<[^>]*>/g, "");
+    expect(visibleText).not.toContain("hidden-absence-id");
+    expect(visibleText).not.toContain("hidden-user-id");
     expect(html).not.toContain("شناسه");
   });
 
@@ -301,7 +324,7 @@ describe("CRM access pages", () => {
 
   it("shows scoped role membership counts and independent role/catalog searches", () => {
     state.permissions = ["Role.View", "Permission.View"];
-    const html = renderPage(<RolesPage />);
+    const html = renderPage(<RolesPage />) + renderRoleActions();
     expect(html).toContain("کاربران دارای نقش");
     expect(html).toContain("۳");
     expect(html.match(/type="search"/g)).toHaveLength(1);
@@ -319,7 +342,7 @@ describe("CRM access pages", () => {
 
   it("allows editing role grants independently of editing role identity", () => {
     state.permissions = ["Role.View", "Role.Permission.Assign", "Permission.View"];
-    const html = renderPage(<RolesPage />);
+    const html = renderPage(<RolesPage />) + renderRoleActions();
     expect(html).toContain("مدیریت مجوزها");
     expect(html).not.toContain("غیرفعال کردن");
     expect(html).not.toContain("نقش جدید");

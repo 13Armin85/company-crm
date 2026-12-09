@@ -339,9 +339,7 @@ export function UserAccessPanel({ userId }: { userId: string }) {
               </label>
             </div>
           )}
-          {(formError || mutation.error) && (
-            <ErrorNotice message={formError || errorMessage(mutation.error, "ذخیره دسترسی انجام نشد.")} />
-          )}
+          {formError && <ErrorNotice message={formError} />}
           <footer>
             <Button
               type="submit"

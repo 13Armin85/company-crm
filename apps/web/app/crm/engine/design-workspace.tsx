@@ -30,10 +30,10 @@ import { WorkflowDesigner } from "../workflow/designer";
 import { useEngineCatalog, useEngineDefinitions, useEngineForm, useEngineQuery } from "./api";
 import type { FieldDefinition } from "./api";
 import { visibleDesignPages } from "./design-sidebar";
+import { availableDesignTab, designCapabilities } from "./design-capabilities";
+import type { DesignTab } from "./design-capabilities";
+import type { SurfaceSchema } from "./surface";
 import { useCrmNavigation, useSaveDesignSidebar } from "../navigation";
-
-type DesignTab = "fields" | "layout" | "preview" | "versions" | "table" | "rules" | "relations" | "workflow";
-type Surface = { code: string; path: string; title: string; native_columns: string[] };
 
 export function DesignWorkspace() {
   const [params, setParams] = useSearchParams();
@@ -42,10 +42,10 @@ export function DesignWorkspace() {
   const saveSidebar = useSaveDesignSidebar();
   const tabs = (navigation.data?.design_tabs ?? []) as { id: DesignTab; label: string; hint: string }[];
   const fields = useEngineDefinitions<FieldDefinition>("fields");
-  const surfaces = useEngineQuery<{ results: Surface[] }>("surfaces", "surfaces/");
+  const surfaces = useEngineQuery<{ results: SurfaceSchema[] }>("surfaces", "surfaces/");
   const { data: access } = useWorkspaceAccess();
   const [code, setCode] = useState(params.get("page") || "");
-  const [tab, setTab] = useState<DesignTab>(
+  const [requestedTab, setTab] = useState<DesignTab>(
     (params.get("tab") as DesignTab) || (params.get("mode") === "columns" ? "table" : "layout")
   );
   useEffect(() => {
@@ -73,6 +73,9 @@ export function DesignWorkspace() {
         };
   const surfaceCode = code === "user" ? "users" : code === "unit" ? "units" : code;
   const surface = surfaces.data?.results.find((item) => item.code === surfaceCode);
+  const supported = designCapabilities(entity, surface, parentEntity);
+  const capabilities = { ...supported, workflow: supported.workflow && Boolean(access?.can("Workflow.View")) };
+  const tab = availableDesignTab(requestedTab, capabilities);
   const allPages = navigation.data?.design_pages ?? [];
   const selectedPages = visibleDesignPages(allPages, sidebarCodes);
   useEffect(() => {
@@ -163,7 +166,7 @@ export function DesignWorkspace() {
   const categories = (navigation.data?.categories ?? []).filter((category) =>
     allPages.some((page) => page.category === category.id)
   );
-  const formTab = (["fields", "layout", "preview", "versions"] as DesignTab[]).includes(tab);
+  const formTab = Boolean(tab && (["fields", "layout", "preview", "versions"] as DesignTab[]).includes(tab));
   return (
     <div className="engine-workspace design-studio" dir="rtl">
       <aside className="engine-workspace-sidebar" aria-label="فرم‌ها و جدول‌ها">
@@ -387,25 +390,29 @@ export function DesignWorkspace() {
               </Link>
             </header>
             <nav className="engine-workspace-primary" aria-label="انتخاب فرم یا جدول">
-              <button
-                type="button"
-                className={formTab ? "active" : ""}
-                aria-current={formTab ? "page" : undefined}
-                onClick={() => selectTab("layout")}
-              >
-                <LayoutTemplate size={20} aria-hidden="true" />
-                <strong>فرم</strong>
-              </button>
-              <button
-                type="button"
-                className={tab === "table" ? "active" : ""}
-                aria-current={tab === "table" ? "page" : undefined}
-                onClick={() => selectTab("table")}
-              >
-                <Table2 size={20} aria-hidden="true" />
-                <strong>جدول</strong>
-              </button>
-              {entity && !["user", "unit", "project"].includes(entity.adapter) && access?.can("Workflow.View") && (
+              {capabilities.form && (
+                <button
+                  type="button"
+                  className={formTab ? "active" : ""}
+                  aria-current={formTab ? "page" : undefined}
+                  onClick={() => selectTab("layout")}
+                >
+                  <LayoutTemplate size={20} aria-hidden="true" />
+                  <strong>فرم</strong>
+                </button>
+              )}
+              {capabilities.table && (
+                <button
+                  type="button"
+                  className={tab === "table" ? "active" : ""}
+                  aria-current={tab === "table" ? "page" : undefined}
+                  onClick={() => selectTab("table")}
+                >
+                  <Table2 size={20} aria-hidden="true" />
+                  <strong>جدول</strong>
+                </button>
+              )}
+              {capabilities.workflow && (
                 <button
                   type="button"
                   className={tab === "workflow" ? "active" : ""}
@@ -440,7 +447,7 @@ export function DesignWorkspace() {
               )}
               <details
                 className="engine-workspace-advanced"
-                open={!["layout", "preview", "table"].includes(tab) ? true : undefined}
+                open={tab && !["layout", "preview", "table"].includes(tab) ? true : undefined}
               >
                 <summary>
                   <Settings2 size={15} aria-hidden="true" />
@@ -469,17 +476,19 @@ export function DesignWorkspace() {
                   <p>{currentTab.hint}</p>
                 </div>
               )}
-              <div hidden={!formTab}>
-                {fields.data && (
-                  <FormDesigner
-                    key={entity.id}
-                    entity={entity}
-                    fields={fields.data}
-                    entities={entities}
-                    viewMode={tab === "fields" || tab === "preview" || tab === "versions" ? tab : "layout"}
-                  />
-                )}
-              </div>
+              {capabilities.form && (
+                <div hidden={!formTab}>
+                  {fields.data && (
+                    <FormDesigner
+                      key={entity.id}
+                      entity={entity}
+                      fields={fields.data}
+                      entities={entities}
+                      viewMode={tab === "fields" || tab === "preview" || tab === "versions" ? tab : "layout"}
+                    />
+                  )}
+                </div>
+              )}
               {tab === "table" && (
                 <>
                   {surface?.native_columns.length ? (
@@ -542,13 +551,24 @@ export function DesignWorkspace() {
             </header>
             <section
               className="engine-workspace-panel engine-workspace-surface-panel"
-              aria-label={`طراحی فرم و جدول ${surface.title}`}
+              aria-label={`تنظیمات طراحی ${surface.title}`}
             >
               <div className="engine-workspace-panel-heading">
-                <h3>طراحی فرم و جدول</h3>
-                <p>ورودی‌های فرم و ستون‌های جدول این بخش را تنظیم کنید.</p>
+                <h3>
+                  {capabilities.form && capabilities.table
+                    ? "طراحی فرم و جدول"
+                    : capabilities.form
+                      ? "طراحی فرم"
+                      : capabilities.table
+                        ? "طراحی جدول"
+                        : "تنظیمات طراحی"}
+                </h3>
               </div>
-              <PageEditor key={surfaceCode} code={surfaceCode} embedded />
+              {capabilities.form || capabilities.table ? (
+                <PageEditor key={surfaceCode} code={surfaceCode} embedded />
+              ) : (
+                <p>این بخش فرم، جدول یا گردش‌کار قابل طراحی ندارد.</p>
+              )}
             </section>
           </>
         ) : (

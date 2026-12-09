@@ -110,7 +110,6 @@ export default function RolePermissionsPage() {
               ]}
             />
           </SurfaceFields>
-          <ErrorNotice message={save.error && errorMessage(save.error, "ذخیره مجوزها انجام نشد.")} />
           {canEdit && (
             <footer className="row-actions role-permissions-footer">
               <Button

@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
-  useQueryClient: () => ({ invalidateQueries: state.invalidateQueries }),
+  useQueryClient: () => ({ invalidateQueries: state.invalidateQueries, setQueryData: vi.fn() }),
   useMutation: (options: unknown) => options,
 }));
 vi.mock("./store", () => ({
@@ -31,12 +31,30 @@ vi.mock("@headlessui/react", async (importOriginal) => ({
   ),
 }));
 
-import { useCreateIssue, useUpdateAppearance, useUpdateIssueStatus } from "./api";
+import { useCreateIssue, useUpdateAppearance, useUpdateIssueStatus, useSaveOrganizationRole } from "./api";
+import { useAccessMutation } from "./access/api";
 import { SearchableSelect } from "@plane/ui";
 
 beforeEach(() => vi.clearAllMocks());
 
 describe("user-facing action feedback", () => {
+  it.each([
+    ["role permissions", () => useSaveOrganizationRole("test")],
+    ["individual access", () => useAccessMutation()],
+  ] as const)("reports a rejected %s change once with its Persian validation reason", (_name, hook) => {
+    const mutation = hook() as unknown as { onError: (error: unknown) => void };
+    mutation.onError({ response: { status: 400, data: { permission_ids: ["مجوز انتخاب‌شده معتبر نیست."] } } });
+    expect(state.toast).toHaveBeenCalledTimes(1);
+    expect(state.toast).toHaveBeenCalledWith(expect.stringContaining("مجوز انتخاب‌شده معتبر نیست."), "error");
+    expect(state.toast.mock.calls[0][0]).toContain("مجوزهای نقش");
+  });
+  it("confirms a saved role exactly once and refreshes affected permission caches", () => {
+    const mutation = useSaveOrganizationRole("test") as unknown as { onSuccess: (role: { id: string }) => void };
+    mutation.onSuccess({ id: "role" });
+    expect(state.toast).toHaveBeenCalledExactlyOnceWith("نقش سازمانی ذخیره شد");
+    expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["workspace-access", "test"] });
+    expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["user-effective-access", "test"] });
+  });
   it.each([
     ["create task", () => useCreateIssue("test")],
     ["change status", () => useUpdateIssueStatus("test")],

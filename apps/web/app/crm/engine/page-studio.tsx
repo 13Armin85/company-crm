@@ -31,6 +31,7 @@ import { toFa } from "../utils";
 import { FormColumnPicker } from "./form-column-picker";
 import { formColumnCount, formWithColumns } from "./form-layout";
 import { surfacePreviewSchema } from "./surface-form-layout";
+import { designCapabilities } from "./design-capabilities";
 
 export function reorderColumn(columns: string[], index: number, direction: -1 | 1) {
   const next = [...columns],
@@ -431,9 +432,13 @@ export function PageEditor({
       /* Retain unsaved edits after validation or revision conflict. */
     }
   };
-  const hasForm = Boolean(surface.native_fields.length || bindingList.length || form);
+  const { form: hasForm, table: hasTable } = designCapabilities(undefined, {
+    ...surface,
+    form: form ? { layout: form, revision: formRevision } : surface.form,
+    definition: { ...draft, fields: bindingList },
+  });
   const currentMode =
-    (tableOnly || mode === "columns" || !hasForm) && surface.native_columns.length ? "columns" : "form";
+    (tableOnly || mode === "columns" || !hasForm) && hasTable ? "columns" : hasForm && !tableOnly ? "form" : null;
   const reloadLatest = async () => {
     const result = await query.refetch();
     if (!result.data || result.error) return;
@@ -446,6 +451,7 @@ export function PageEditor({
     mutation.reset();
     setConfirmReload(false);
   };
+  if (!currentMode) return <p>این بخش فرم یا جدول قابل طراحی ندارد.</p>;
   return (
     <div className="page-studio-editor">
       {!embedded && (
