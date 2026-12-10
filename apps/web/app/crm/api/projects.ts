@@ -173,6 +173,10 @@ export const useAddProjectMember = (slug: string, projectId: string) => {
       }),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["members", slug, projectId] });
+      client.invalidateQueries({ queryKey: ["project-responsibles", slug, projectId] });
+      client.invalidateQueries({ queryKey: ["project", slug, projectId] });
+      client.invalidateQueries({ queryKey: ["entity-engine", slug] });
+      client.invalidateQueries({ queryKey: ["workspace-access", slug] });
       client.invalidateQueries({ queryKey: ["projects", slug] });
       toastSuccess("عضو به پروژه اضافه شد");
     },
@@ -186,6 +190,10 @@ export const useRemoveProjectMember = (slug: string, projectId: string) => {
       api.delete(`/api/workspaces/${slug}/projects/${projectId}/members/${membershipId}/`),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["members", slug, projectId] });
+      client.invalidateQueries({ queryKey: ["project-responsibles", slug, projectId] });
+      client.invalidateQueries({ queryKey: ["project", slug, projectId] });
+      client.invalidateQueries({ queryKey: ["entity-engine", slug] });
+      client.invalidateQueries({ queryKey: ["workspace-access", slug] });
       client.invalidateQueries({ queryKey: ["projects", slug] });
       toastSuccess("عضو از پروژه حذف شد");
     },

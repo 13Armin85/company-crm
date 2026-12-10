@@ -6,6 +6,34 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from plane.db.models import Project, ProjectMember, User, WorkspaceMember
 
 
+def eligible_project_managers(workspace, project_id):
+    """Management can only be assigned after active project membership exists."""
+    return User.objects.filter(
+        is_active=True, is_bot=False,
+        member_workspace__workspace=workspace,
+        member_workspace__is_active=True,
+        member_workspace__deleted_at__isnull=True,
+        id__in=ProjectMember.objects.filter(
+            workspace=workspace, project_id=project_id, is_active=True,
+        ).values("member_id"),
+    ).distinct()
+
+
+def validate_project_lead(project, lead):
+    if lead is not None and (project is None or not eligible_project_managers(
+        project.workspace_id, project.pk,
+    ).filter(pk=lead.pk).exists()):
+        raise ValidationError({"project_lead": "ابتدا فرد را به اعضای این پروژه اضافه کنید، سپس مدیر پروژه را انتخاب کنید."})
+
+
+def revoke_project_management(workspace, user_id, project_id=None):
+    projects = Project.objects.filter(workspace=workspace)
+    if project_id is not None:
+        projects = projects.filter(pk=project_id)
+    Project.responsibles.through.objects.filter(project_id__in=projects.values("id"), user_id=user_id).delete()
+    projects.filter(project_lead_id=user_id).update(project_lead=None)
+
+
 def responsible_projects(user, workspace):
     workspace_id = getattr(workspace, "pk", workspace)
     if isinstance(workspace_id, str):
@@ -15,10 +43,13 @@ def responsible_projects(user, workspace):
             pass
     scope = {"workspace__slug": workspace_id} if isinstance(workspace_id, str) else {"workspace_id": workspace_id}
     return Project.objects.filter(
-        **scope, responsibles=user, responsibles__is_active=True, archived_at__isnull=True,
+        **scope, responsibles=user, responsibles__is_active=True, responsibles__is_bot=False, archived_at__isnull=True,
         workspace__workspace_member__member=user,
         workspace__workspace_member__is_active=True,
         workspace__workspace_member__deleted_at__isnull=True,
+        id__in=ProjectMember.objects.filter(
+            member=user, is_active=True, **scope,
+        ).values("project_id"),
     ).distinct()
 
 
@@ -38,25 +69,15 @@ def set_responsibles(workspace, actor, project_id, identifiers, request=None):
         raise ValidationError(error.message_dict)
     if len(ids) > 50:
         raise ValidationError({"responsible_ids": "حداکثر ۵۰ مسئول انتخاب کنید."})
-    users = list(User.objects.filter(pk__in=ids, is_active=True, is_bot=False,
-        member_workspace__workspace=workspace, member_workspace__is_active=True).distinct())
-    if len(users) != len(ids):
-        raise ValidationError({"responsible_ids": "مسئول باید عضو فعال همین شرکت باشد."})
     with transaction.atomic():
         project = get_object_or_404(Project.objects.select_for_update(), workspace=workspace, pk=project_id)
         if project.created_by_id != actor.pk and not is_workspace_administrator(actor, workspace):
             raise PermissionDenied("فقط سازندهٔ پروژه و مدیر سامانه می‌توانند مسئولان پروژه را تعیین کنند.")
+        users = list(eligible_project_managers(workspace, project.pk).filter(pk__in=ids))
+        if len(users) != len(ids):
+            raise ValidationError({"responsible_ids": "ابتدا فرد را به اعضای این پروژه اضافه کنید، سپس مسئول پروژه را انتخاب کنید."})
         before = list(map(str, project.responsibles.values_list("id", flat=True)))
         project.responsibles.set(users)
-        for user in users:
-            memberships = ProjectMember.all_objects.filter(workspace=workspace, project=project, member=user)
-            membership = memberships.filter(deleted_at__isnull=True).first() or memberships.order_by('-updated_at').first()
-            if membership is None:
-                membership = ProjectMember(workspace=workspace, project=project, member=user, role=15)
-            membership.is_active = True
-            membership.deleted_at = None
-            membership.role = max(membership.role, 15)
-            membership.save()
         if request is not None:
             audit_access(request, workspace, "project.responsibles_changed", project.pk,
                 changes={"before": before, "after": list(map(str, ids))})

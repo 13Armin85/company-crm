@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { createMemoryRouter, RouterProvider } from "react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ status: 403 }));
@@ -32,7 +33,12 @@ describe("project membership visibility", () => {
     const router = createMemoryRouter([{ path: "/projects/:id", element: <ProjectDetailPage /> }], {
       initialEntries: ["/projects/revoked"],
     });
-    return renderToStaticMarkup(<RouterProvider router={router} />);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
   };
 
   it("hides previously cached project details after access is revoked", () => {

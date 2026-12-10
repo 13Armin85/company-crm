@@ -154,6 +154,7 @@ export function EngineRecordForm({
   readOnly = false,
   onDirtyChange,
   visibleFields,
+  optionsRevision,
 }: {
   code: string;
   id?: string;
@@ -164,6 +165,7 @@ export function EngineRecordForm({
   readOnly?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   visibleFields?: string[];
+  optionsRevision?: string;
 }) {
   const schemaQuery = useEngineSchema(code, subtype, id),
     recordQuery = useEngineRecord(code, id);
@@ -325,6 +327,7 @@ export function EngineRecordForm({
           </>
         )}
         <SchemaDrivenForm
+          key={optionsRevision}
           schema={entityDisplaySchema(
             visibleFields
               ? {

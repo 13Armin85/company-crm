@@ -30,6 +30,7 @@ def scope(org):
     for p in (project, other):
         ProjectMember.objects.create(project=p, member=user, workspace=w, role=15)
     ProjectMember.objects.create(project=project, member=owner, workspace=w, role=15)
+    ProjectMember.objects.create(project=project, member=lead, workspace=w, role=15)
     state = State.objects.create(project=project, workspace=w, name='باز', group='unstarted')
     other_state = State.objects.create(project=other, workspace=w, name='باز', group='unstarted')
     managed = ticket(org, user, creator=org['delegate'], project=project, state=state)

@@ -514,6 +514,8 @@ class OrganizationUserProfileEndpoint(BaseAPIView):
                     membership.save(update_fields=["is_active", "updated_at"])
                     if not membership.is_active:
                         ProjectMember.objects.filter(workspace=workspace, member=user).update(is_active=False)
+                        from plane.app.services.project_responsibility import revoke_project_management
+                        revoke_project_management(workspace, user.pk)
                 if "role_ids" in request.data:
                     sync_user_roles(workspace, user, request.data.get("role_ids", []))
                 if "unit_ids" in request.data:

@@ -1063,13 +1063,6 @@ def save_native(
             ProjectMember.objects.create(
                 project=native, workspace=entity.workspace, member=user, role=20
             )
-            if native.project_lead_id and native.project_lead_id != user.id:
-                ProjectMember.objects.get_or_create(
-                    project=native,
-                    workspace=entity.workspace,
-                    member_id=native.project_lead_id,
-                    defaults={"role": 20},
-                )
             State.objects.bulk_create(
                 [
                     State(project=native, workspace=entity.workspace, **state)

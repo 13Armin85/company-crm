@@ -115,20 +115,9 @@ class ProjectCreateSerializer(BaseSerializer):
         if project_identifier is not None and re.match(Project.FORBIDDEN_IDENTIFIER_CHARS_PATTERN, project_identifier):
             raise serializers.ValidationError("شناسه‌ی پروژه نمی‌تواند شامل کاراکترهای ویژه باشد")
 
-        project_lead = data.get("project_lead")
-        if (
-            project_lead
-            and not WorkspaceMember.objects.filter(
-                workspace_id=self.context["workspace_id"],
-                member=project_lead,
-                is_active=True,
-            ).exists()
-        ):
-            # Field-shaped error so DRF surfaces it under the specific key
-            # rather than as non_field_errors. Also requires the membership
-            # to be active so that revoked / removed members can't slip
-            # through and trigger the FK error downstream.
-            raise serializers.ValidationError({"project_lead": "کاربر ارائه‌شده در این فضای کاری عضو نیست"})
+        from plane.app.services.project_responsibility import validate_project_lead
+        if "project_lead" in data:
+            validate_project_lead(self.instance, data["project_lead"])
 
         if data.get("default_assignee", None) is not None:
             # Check if the default assignee is a member of the workspace
@@ -242,15 +231,9 @@ class ProjectSerializer(BaseSerializer):
         if project_identifier is not None and re.match(Project.FORBIDDEN_IDENTIFIER_CHARS_PATTERN, project_identifier):
             raise serializers.ValidationError("شناسه‌ی پروژه نمی‌تواند شامل کاراکترهای ویژه باشد")
 
-        # Check project lead should be a member of the workspace
-        if (
-            data.get("project_lead", None) is not None
-            and not WorkspaceMember.objects.filter(
-                workspace_id=self.context["workspace_id"],
-                member_id=data.get("project_lead"),
-            ).exists()
-        ):
-            raise serializers.ValidationError("رهبر پروژه باید یکی از کاربران فضای کاری باشد")
+        from plane.app.services.project_responsibility import validate_project_lead
+        if "project_lead" in data:
+            validate_project_lead(self.instance, data["project_lead"])
 
         # Check default assignee should be a member of the workspace
         if (

@@ -59,6 +59,8 @@ describe("project responsibility and desk controls", () => {
     const editable = render(<ProjectResponsibles projectId="p1" />, seed(true));
     expect(editable).toContain("ذخیرهٔ مسئولان");
     expect(editable).toContain("مسئول اول");
+    expect(editable).toContain("ابتدا فرد را به اعضای پروژه اضافه کنید");
+    expect(readonly).not.toContain("ابتدا فرد را به اعضای پروژه اضافه کنید");
   });
   it("renders only server-loaded shortcuts with their original route and full tab target", () => {
     const to = "/sections/work/projects/p1?desk_tab=members";

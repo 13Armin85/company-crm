@@ -232,6 +232,9 @@ class ProjectMemberViewSet(BaseViewSet):
         serializer = ProjectMemberSerializer(project_member, data=update_data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        if not project_member.is_active:
+            from plane.app.services.project_responsibility import revoke_project_management
+            revoke_project_management(project_member.workspace_id, project_member.member_id, project_id)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @require_permission("Project.Member.Manage")
@@ -244,6 +247,8 @@ class ProjectMemberViewSet(BaseViewSet):
             return Response({"error": "Use the leave-project action to remove your own membership."}, status=400)
         project_member.is_active = False
         project_member.save()
+        from plane.app.services.project_responsibility import revoke_project_management
+        revoke_project_management(project_member.workspace_id, project_member.member_id, project_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
@@ -273,6 +278,8 @@ class ProjectMemberViewSet(BaseViewSet):
         # Deactivate the user
         project_member.is_active = False
         project_member.save()
+        from plane.app.services.project_responsibility import revoke_project_management
+        revoke_project_management(project_member.workspace_id, project_member.member_id, project_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

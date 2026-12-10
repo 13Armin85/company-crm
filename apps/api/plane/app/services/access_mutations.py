@@ -107,8 +107,8 @@ def remove_workspace_user(workspace, user):
     # Retain identity, authored work and historical references. A new membership
     # must never reactivate any of these revoked workspace-scoped relations.
     now = timezone.now()
-    from plane.db.models import Project
-    Project.responsibles.through.objects.filter(project__workspace=workspace, user=user).delete()
+    from .project_responsibility import revoke_project_management
+    revoke_project_management(workspace, user.pk)
     for rows in (
         WorkspaceMember.objects.filter(workspace=workspace, member=user),
         ProjectMember.objects.filter(workspace=workspace, member=user),

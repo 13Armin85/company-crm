@@ -685,8 +685,9 @@ class EngineOptionsEndpoint(EngineAPIView):
         require_action(entity, request.user, "view", request)
         subtype = EntityType.objects.filter(parent=entity, code=request.query_params.get("subtype")).first()
         record = None
+        native_record = None
         if request.query_params.get("record"):
-            record, _ = get_record(entity, request.user, request.query_params["record"], request)
+            record, native_record = get_record(entity, request.user, request.query_params["record"], request)
             subtype = record.subtype if record else subtype
         _, fields = schema_fields(
             entity, subtype,
@@ -870,6 +871,10 @@ class EngineOptionsEndpoint(EngineAPIView):
                     **{("name" if kind == "role" else "title") + "__icontains": query},
                 )
             )
+            if kind == "user" and entity.adapter == "project" and field.get("binding", {}).get("source") == "project_lead_id":
+                from plane.app.services.project_responsibility import eligible_project_managers
+
+                rows = rows.filter(id__in=eligible_project_managers(entity.workspace, native_record.pk).values("id")) if native_record else rows.none()
             if resolving:
                 rows = rows.filter(id__in=selected)
             if (

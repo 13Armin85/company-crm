@@ -38,6 +38,7 @@ export function ProjectResponsibles({ projectId }: { projectId: string }) {
   return (
     <section className="panel project-responsibles" aria-label="مسئولان پروژه">
       <h2>مسئولان پروژه</h2>
+      {query.data.can_manage && <p>ابتدا فرد را به اعضای پروژه اضافه کنید، سپس مسئول پروژه را انتخاب کنید.</p>}
       {query.data.can_manage ? (
         <div className="project-responsibles-editor">
           <CompactMultiSelector

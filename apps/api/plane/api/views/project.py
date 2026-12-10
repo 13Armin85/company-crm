@@ -239,21 +239,6 @@ class ProjectListCreateAPIEndpoint(BaseAPIView):
                     # Add the creator as Administrator of the project.
                     _ = ProjectMember.objects.create(project_id=serializer.instance.id, member=request.user, role=20)
 
-                    # If a different project_lead was provided, add them as
-                    # Administrator too. Use project_lead_id (the FK column)
-                    # rather than project_lead (the related descriptor, which
-                    # would resolve to a User instance and break UUID coercion
-                    # downstream in ProjectMember.objects.create).
-                    if (
-                        serializer.instance.project_lead_id is not None
-                        and serializer.instance.project_lead_id != request.user.id
-                    ):
-                        ProjectMember.objects.create(
-                            project_id=serializer.instance.id,
-                            member_id=serializer.instance.project_lead_id,
-                            role=20,
-                        )
-
                     State.objects.bulk_create(
                         [
                             State(

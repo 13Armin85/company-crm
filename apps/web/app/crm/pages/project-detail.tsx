@@ -568,7 +568,7 @@ function ProjectSettings({
   return (
     <section className="panel project-settings-form">
       <IdentifierBadge value={project.identifier} label="شناسه پروژه" />
-      <EngineRecordForm code="project" id={project.id} />
+      <EngineRecordForm code="project" id={project.id} optionsRevision={members.map((member) => member.id).join(",")} />
       {access?.can("Project.Member.Manage") && (
         <section className="project-member-settings">
           <h3>اعضای پروژه</h3>

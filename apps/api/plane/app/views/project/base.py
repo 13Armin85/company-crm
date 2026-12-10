@@ -295,15 +295,6 @@ class ProjectViewSet(BaseViewSet):
                 role=ROLE.ADMIN.value,
             )
 
-            if serializer.data["project_lead"] is not None and str(serializer.data["project_lead"]) != str(
-                request.user.id
-            ):
-                ProjectMember.objects.create(
-                    project_id=serializer.data["id"],
-                    member_id=serializer.data["project_lead"],
-                    role=ROLE.ADMIN.value,
-                )
-
             from plane.app.services.project_visibility import ensure_administrator_projects
             ensure_administrator_projects(workspace, project=serializer.instance)
             State.objects.bulk_create(

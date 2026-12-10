@@ -23,7 +23,7 @@ def visible_projects(queryset, user, workspace):
     workspace_row = Workspace.objects.get(slug=workspace) if isinstance(workspace, str) else workspace
     team = managed_user_ids(user, workspace_row)
     memberships = memberships.filter(Q(member=user) | Q(member_id__in=team))
-    return queryset.filter(Q(responsibles=user) | Q(Exists(memberships))).distinct()
+    return queryset.filter(Exists(memberships)).distinct()
 
 
 def visible_project_records(queryset, entity, user, request=None):

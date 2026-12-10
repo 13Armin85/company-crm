@@ -56,6 +56,10 @@ class ProjectSerializer(BaseSerializer):
         return name
 
     def validate(self, data):
+        from plane.app.services.project_responsibility import validate_project_lead
+
+        if "project_lead" in data:
+            validate_project_lead(self.instance, data["project_lead"])
         # Validate description content for security
         if "description_html" in data and data["description_html"]:
             is_valid, error_msg, sanitized_html = validate_html_content(str(data["description_html"]))
