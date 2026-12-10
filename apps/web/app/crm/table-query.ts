@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "./api";
+import { api } from "./api/client";
 import { useUIStore } from "./store";
 
 export const PAGE_SIZES = [10, 25, 50, 100] as const;
@@ -14,7 +14,16 @@ export interface PageEnvelope<T> {
 }
 
 /** Waits until typing pauses so every keystroke does not hit the server. */
-export function useDebouncedValue<T>(value: T, delay = 300) {
+export const SEARCH_DELAY = 400;
+
+/** Search may retain results only inside the same authenticated workspace/source. */
+export const canKeepSearchResults = (
+  previousKey: readonly unknown[] | undefined,
+  source: string,
+  slug: string | undefined
+) => Boolean(slug) && previousKey?.[0] === source && previousKey[1] === slug;
+
+export function useDebouncedValue<T>(value: T, delay = SEARCH_DELAY) {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(value), delay);

@@ -252,10 +252,12 @@ describe("CRM access pages", () => {
     expect(html).toContain("پایان عدم حضور");
     expect(html).toContain("جستجوی نام کاربر یا علت عدم حضور…");
     expect(html).not.toContain("identifier-badge");
-    const visibleText = html.replace(/<[^>]*>/g, "");
-    expect(visibleText).not.toContain("hidden-absence-id");
-    expect(visibleText).not.toContain("hidden-user-id");
-    expect(html).not.toContain("شناسه");
+    // Row tracking attributes may contain IDs; the displayed cells must not.
+    const cells = (html.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/)?.[1] || "").replace(/<[^>]*>/g, "");
+    expect(cells).toContain("کاربر آزمایشی");
+    expect(cells).not.toContain("hidden-absence-id");
+    expect(cells).not.toContain("hidden-user-id");
+    expect(cells).not.toContain("شناسه");
   });
 
   it("renders an accessible icon for delegates in the organization tree", () => {

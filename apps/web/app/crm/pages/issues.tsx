@@ -1,9 +1,9 @@
+import { selectedDeskTab } from "../desk-shortcut-paths";
 import type { ContextType } from "react";
 import { useMemo, useState } from "react";
 import { LayoutDashboard, List, Plus } from "lucide-react";
 import { Navigate, useSearchParams } from "react-router";
 import { WORK_LIST_TABS } from "../work-list-tabs";
-import { selectedDeskTab } from "../desk-shortcut-paths";
 import { TableTabPicker, useHiddenTabs } from "../engine/table-tab-picker";
 import { TableColumnFilterContext } from "../engine/table-column-filter";
 import type { ColumnSelections } from "../engine/table-column-filter";
@@ -18,7 +18,7 @@ import {
   useWorkspaceAccess,
   useReassignIssue,
 } from "../api";
-import { Button, EmptyState, PageHeader, SearchBox, Skeleton, TabBar } from "../components";
+import { Button, PageHeader, SearchBox, Skeleton, TabBar } from "../components";
 import { WorkTable } from "../engine/work-table";
 import { useSurface } from "../engine/surface";
 import { DataFilterButton, IssueFilterDialog } from "../filter-controls";
@@ -275,18 +275,6 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
           <Skeleton rows={7} />
         ) : table.error ? (
           <ErrorState message="دریافت کارها انجام نشد." onRetry={() => void table.refetch()} />
-        ) : !filtered.length && view !== "list" ? (
-          <EmptyState
-            title="کاری پیدا نشد"
-            description="جستجو یا انتخاب‌های دکمهٔ فیلتر را تغییر دهید، یا یک کار تازه بسازید."
-            action={
-              canCreate ? (
-                <Button icon={Plus} onClick={() => setCreate(true, "issue")}>
-                  کار جدید
-                </Button>
-              ) : undefined
-            }
-          />
         ) : view === "list" ? (
           <div className="table-card issue-list-card">
             <TableColumnFilterContext.Provider value={columnFilterContext}>

@@ -2,6 +2,7 @@
  * and portal accounts. The server re-checks every permission; the UI only mirrors the `can` flags. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, toastError, toastSuccess, useSlug } from "./client";
+import { canKeepSearchResults } from "../table-query";
 
 export type MessageAccess = "INTERNAL" | "EXTERNAL";
 
@@ -76,9 +77,11 @@ export interface CustomerRequestList {
 }
 export function useCustomerRequests(params: { page: number; stage: string; q: string }, enabled = true) {
   const slug = useSlug();
-  return useQuery({
+  return useQuery<CustomerRequestList>({
     queryKey: ["portal-requests", slug, params],
     enabled: Boolean(slug && enabled),
+    placeholderData: (previous, previousQuery) =>
+      canKeepSearchResults(previousQuery?.queryKey, "portal-requests", slug) ? previous : undefined,
     queryFn: async ({ signal }) =>
       (await api.get<CustomerRequestList>(`/api/workspaces/${slug}/portal/requests/`, { params, signal })).data,
   });

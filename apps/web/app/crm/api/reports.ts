@@ -2,6 +2,7 @@
  * these hooks only carry its decisions to the screen. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, toastError, toastSuccess, useSlug } from "./client";
+import { canKeepSearchResults, useDebouncedValue } from "../table-query";
 
 export type ItemKind = "done" | "in_progress" | "blocker" | "next_step";
 export type DayStatus = "submitted" | "late" | "draft" | "missing" | "not_required" | "off" | "future";
@@ -391,13 +392,16 @@ export const usePrevious = (before: string) => {
 };
 
 export const useWorkOptions = (query: string, enabled: boolean) => {
+  const search = useDebouncedValue(query);
   const slug = useSlug();
-  return useQuery({
-    queryKey: ["daily-options", slug, query],
+  return useQuery<WorkOptions>({
+    queryKey: ["daily-options", slug, search],
+    placeholderData: (previous, previousQuery) =>
+      canKeepSearchResults(previousQuery?.queryKey, "daily-options", slug) ? previous : undefined,
     enabled: Boolean(slug) && enabled,
     staleTime: 30_000,
     queryFn: async ({ signal }): Promise<WorkOptions> =>
-      (await api.get(`${daily(slug)}options/`, { params: { q: query || undefined }, signal })).data,
+      (await api.get(`${daily(slug)}options/`, { params: { q: search || undefined }, signal })).data,
   });
 };
 

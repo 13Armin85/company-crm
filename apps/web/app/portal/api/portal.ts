@@ -140,7 +140,8 @@ export function usePortalRequests(params: { page: number; status?: string; q?: s
   const clean = Object.fromEntries(Object.entries(params).filter(([, value]) => value !== "" && value !== undefined));
   return useQuery({
     queryKey: portalKeys.list(clean as Record<string, string | number>),
-    queryFn: async () => (await portalApi.get<PortalRequestList>("requests/", { params: clean })).data,
+    queryFn: async ({ signal }) =>
+      (await portalApi.get<PortalRequestList>("requests/", { params: clean, signal })).data,
     placeholderData: (previous) => previous,
   });
 }

@@ -1,13 +1,13 @@
+import { projectStateForStatus } from "../issue-status";
 /** Hooks for work items: project issues and workspace tasks share one Issue model. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Issue, Status } from "../types";
 import { api, toastError, toastSuccess, unwrap, useSlug } from "./client";
 import { mapIssue, mapState, mapWorkspaceTask } from "./mappers";
 import { statusFa } from "../utils";
+import { WORK_STATUS_LABELS } from "../work-statuses";
 import { useProjects } from "./projects";
 import { workspaceMembers } from "./workspace";
-import { projectStateForStatus } from "../issue-status";
-import { WORK_STATUS_LABELS } from "../work-statuses";
 
 export const useIssues = (providedSlug?: string, projectId?: string, enabled = true) => {
   const slug = useSlug(providedSlug),
@@ -169,6 +169,8 @@ export const useUpdateIssueStatus = (slug: string) => {
         client.invalidateQueries({ queryKey: ["issues", slug] }),
         client.invalidateQueries({ queryKey: ["entity-engine", slug] }),
         client.invalidateQueries({ queryKey: ["task-history", slug] }),
+        client.invalidateQueries({ queryKey: ["dashboard-team", slug] }),
+        client.invalidateQueries({ queryKey: ["dashboard-team-detail", slug] }),
       ]);
     },
   });

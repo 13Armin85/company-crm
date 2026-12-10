@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { SEARCH_DELAY } from "../table-query";
 import { Link, useParams } from "react-router";
 import { ArrowUpLeft, Inbox, RefreshCw, Search } from "lucide-react";
 import { useCustomerRequests, useTicketPortal } from "../api/portal";
@@ -58,6 +59,13 @@ export function CustomerRequests() {
     [stage, setStage] = useState(""),
     [search, setSearch] = useState(""),
     [q, setQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery(search.trim());
+      setPage(1);
+    }, SEARCH_DELAY);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   const list = useCustomerRequests({ page, stage, q });
   const data = list.data;
   return (

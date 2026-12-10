@@ -19,7 +19,9 @@ export function EntityRecordSummary({
     labels: ViewResult["labels"];
     columns?: number;
   }>("summary", `entities/${code}/records/${id}/summary/`, Boolean(id && id !== "new"));
-  const fields = result.data?.fields.filter((field) => !excludeFields?.has(field.field));
+  const fields = result.data?.fields.filter(
+    ({ field, field_code }) => !excludeFields?.has(field) && (field.includes(".") || !excludeFields?.has(field_code))
+  );
   if (!fields?.length) return null;
   return (
     <section

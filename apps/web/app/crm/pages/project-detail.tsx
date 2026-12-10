@@ -1,4 +1,3 @@
-import { ProjectResponsibles } from "./project-responsibles";
 import { selectedDeskTab } from "../desk-shortcut-paths";
 import { ErrorNotice, ErrorState } from "../error-state";
 import { EngineRecordForm } from "../engine/record-form";
@@ -52,6 +51,7 @@ import { useUIStore } from "../store";
 import { IssueKanbanBoard } from "../kanban";
 import { useDismissMenu } from "../use-dismiss-menu";
 import { persianDate, plainText, toFa } from "../utils";
+import { ProjectResponsibles } from "./project-responsibles";
 
 const tabs = [
   { id: "overview", label: "نمای کلی" },
@@ -88,7 +88,7 @@ export default function ProjectDetailPage() {
   const project = accessRevoked ? undefined : projectQuery.data;
   const issues = issuesQuery.data ?? [];
   const members = membersQuery.data ?? [];
-  const activityQuery = useActivities(id, issues);
+  const activityQuery = useActivities(id, issues, undefined, tab === "activity");
   const updateStatus = useUpdateIssueStatus(slug);
   const reassign = useReassignIssue(slug);
   const archive = useArchiveProject(slug, id);

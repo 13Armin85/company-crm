@@ -57,11 +57,11 @@ export const useCycles = (projectId: string, providedSlug?: string) => {
       })),
   });
 };
-export const useActivities = (projectId: string, issues: Issue[], providedSlug?: string) => {
+export const useActivities = (projectId: string, issues: Issue[], providedSlug?: string, enabled = true) => {
   const slug = useSlug(providedSlug);
   return useQuery({
     queryKey: ["activities", slug, projectId, issues.map((i) => i.id).join(",")],
-    enabled: Boolean(slug && issues.length),
+    enabled: enabled && Boolean(slug && issues.length),
     queryFn: async (): Promise<ActivityItem[]> => {
       const responses = await Promise.allSettled(
         issues

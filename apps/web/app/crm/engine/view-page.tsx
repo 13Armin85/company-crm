@@ -1,6 +1,8 @@
+import { isWorkStatusField, resolveWorkKanbanValue } from "./kanban-statuses";
 import { ErrorNotice, ErrorState } from "../error-state";
 import { FileDownloadButton } from "../components/download-file";
 import { TicketPresetBar } from "../ticket/preset-bar";
+import { SEARCH_DELAY } from "../table-query";
 import type { PresetId } from "../ticket/model";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -23,7 +25,6 @@ import { PageSettingsButton } from "./page-settings-button";
 import { RecordSummaryDrawer } from "./record-drawer";
 import { RecordImport } from "./record-import";
 import { DuplicateFeedback, duplicateDetails } from "./duplicate-feedback";
-import { isWorkStatusField, resolveWorkKanbanValue } from "./kanban-statuses";
 import type {
   ViewDefinition,
   ViewField,
@@ -503,7 +504,7 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(search);
       setPage(1);
-    }, 250);
+    }, SEARCH_DELAY);
     return () => window.clearTimeout(timer);
   }, [search]);
   const fields = [
@@ -521,7 +522,7 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
     return { ...definition, settings: { ...definition.settings, calendar_start: iso(a), calendar_end: iso(b) } };
   }, [definition, calendarDate]);
   const queryDefinition = useMemo(() => (effective ? dataViewDefinition(effective) : null), [effective]);
-  const records = useQuery({
+  const records = useQuery<ViewResult>({
     queryKey: [
       "entity-engine",
       slug,
@@ -530,11 +531,19 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
       queryDefinition,
       debouncedSearch,
       page,
-      selectedView.startsWith("system:") ? selectedView : "",
+      selectedView,
       code === "ticket" ? preset : "",
     ],
     enabled: Boolean(slug && effective),
     staleTime: 5_000,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === slug &&
+      previousQuery.queryKey[3] === code &&
+      previousQuery.queryKey[4] === queryDefinition &&
+      previousQuery.queryKey[7] === selectedView &&
+      previousQuery.queryKey[8] === (code === "ticket" ? preset : "")
+        ? previous
+        : undefined,
     queryFn: async ({ signal }): Promise<ViewResult> =>
       (
         await api.post(

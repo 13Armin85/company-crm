@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { useUIStore } from "../store";
+import { canKeepSearchResults, useDebouncedValue } from "../table-query";
 import type { DashboardPayload, DashboardTab, DashboardWidget, TeamData, WidgetType } from "./types";
 
 const base = (slug: string) => `/api/workspaces/${slug}/dashboard/`;
@@ -113,12 +114,16 @@ export function useWidgetData(widget: DashboardWidget) {
 
 export function useTeamData(options: Record<string, string | boolean>) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
-  return useQuery({
-    queryKey: ["dashboard-team", slug, options],
+  const search = useDebouncedValue(String(options.search || ""));
+  const params = { ...options, search };
+  return useQuery<TeamData>({
+    queryKey: ["dashboard-team", slug, params],
     enabled: Boolean(slug),
+    placeholderData: (previous, query) =>
+      canKeepSearchResults(query?.queryKey, "dashboard-team", slug) ? previous : undefined,
     refetchInterval: 45_000,
     retry: false,
-    queryFn: async (): Promise<TeamData> => (await api.get(`${base(slug)}team/`, { params: options })).data,
+    queryFn: async ({ signal }): Promise<TeamData> => (await api.get(`${base(slug)}team/`, { params, signal })).data,
   });
 }
 

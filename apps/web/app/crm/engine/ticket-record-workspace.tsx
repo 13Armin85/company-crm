@@ -41,6 +41,8 @@ const overviewSources = new Set([
   "work_number",
 ]);
 const overviewFields = [
+  "ticketid",
+  "number",
   "title",
   "rich_description",
   "description",
@@ -48,10 +50,19 @@ const overviewFields = [
   "ticket_assignees",
   "project",
   "ticket_type",
+  "type",
   "ticket_state",
   "task_status",
   "due_date",
+  "target_date",
+  "target_minutes",
+  "duration_days",
+  "status",
   "priority",
+  "ticket_priority",
+  "created_by",
+  "created_at",
+  "updated_at",
   "creator",
   "customer",
   "customers",
@@ -78,7 +89,7 @@ function IncomingLinks({ id }: { id: string }) {
   );
 }
 
-function TicketDescription({ text = "" }: { text?: string }) {
+function TicketDescription({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   const id = useId();
   const limit = 260;
@@ -89,8 +100,8 @@ function TicketDescription({ text = "" }: { text?: string }) {
       <h2>
         <AlignStartHorizontal size={17} aria-hidden="true" /> شرح درخواست
       </h2>
-      <p id={id} className={line ? "ticket-description-text" : "ticket-muted"}>
-        {line || "شرحی ثبت نشده است."}
+      <p id={id} className="ticket-description-text">
+        {line}
       </p>
       {long && (
         <button
@@ -187,7 +198,7 @@ export function TicketRecordWorkspace({
           onEdit: record.can_edit ? () => setEditing(true) : undefined,
           overview: (
             <section className="ticket-overview" aria-label="اطلاعات تیکت">
-              <TicketDescription text={description} />
+              {description && description !== plainText(record.title) && <TicketDescription text={description} />}
               <EntityRecordSummary code="ticket" id={id} excludeFields={omitted} />
             </section>
           ),

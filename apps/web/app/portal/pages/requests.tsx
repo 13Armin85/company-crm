@@ -1,5 +1,5 @@
 /** "My requests": status filter (company labels only), search and paging. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { ArrowUpLeft, FilePlus2, Inbox, MessageCircle, RefreshCw } from "lucide-react";
 import { toFa } from "../../crm/utils";
@@ -44,6 +44,13 @@ export default function PortalRequests() {
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery(search.trim());
+      setPage(1);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   const list = usePortalRequests({ page, status, q: query });
   const data = list.data;
   return (

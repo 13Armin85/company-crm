@@ -57,8 +57,8 @@ def test_self_referral_and_creation_are_allowed(org):
         assert summary.status_code == 200 and summary.data["columns"] == columns, summary.data
 
 
-def test_idle_company_cards_exclude_admins_and_anyone_with_open_work(org):
-    busy = ticket(org, org["employee"], status="todo")
+def test_idle_company_cards_exclude_admins_and_anyone_with_started_work(org):
+    busy = ticket(org, org["employee"], status="in_progress")
     ticket(org, org["colleague"], status="closed")
     grant(org["manager"], "Role.Permission.Assign")
     cards = idle_company_cards(org["workspace"])
@@ -73,7 +73,7 @@ def test_idle_company_cards_exclude_admins_and_anyone_with_open_work(org):
 
 def test_daily_idle_summary_goes_only_to_admins_once_at_eight(org):
     grant(org["manager"], "Role.Permission.Assign")
-    ticket(org, org["employee"])
+    ticket(org, org["employee"], status="in_progress")
     workspace = org["workspace"]
     zone = ZoneInfo("Asia/Tehran")
     assert send_daily_idle_summary(workspace, now=datetime(2026, 12, 2, 7, 59, tzinfo=zone)) == 0
