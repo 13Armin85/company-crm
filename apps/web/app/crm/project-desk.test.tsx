@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { TeamFilterPills } from "./dashboard/team";
 import { ProjectResponsibles } from "./pages/project-responsibles";
-import { DeskShortcuts, PinToDeskButton } from "./desk-shortcuts";
+import { DeskSidebarLinks, PinToDeskButton } from "./desk-shortcuts";
 import { useUIStore } from "./store";
 import { canBrowseAllWork } from "./access/permission-map";
 
@@ -62,14 +62,15 @@ describe("project responsibility and desk controls", () => {
   });
   it("renders only server-loaded shortcuts with their original route and full tab target", () => {
     const to = "/sections/work/projects/p1?desk_tab=members";
-    const html = render(<DeskShortcuts />, [
+    const html = render(<DeskSidebarLinks onNavigate={() => {}} />, [
       { key: ["desk-shortcuts", "desk-test"], data: { items: [{ to, title: "<script>unsafe</script>" }] } },
     ]);
-    expect(html).toContain('href="' + to + '"');
+    expect(html).toContain('href="/sections/home/projects/p1?desk_tab=members"');
     expect(html).toContain("&lt;script&gt;");
     expect(html).not.toContain("<script>");
-    expect(html).toContain("حذف میانبر");
-    expect(render(<DeskShortcuts />)).not.toContain("دسترسی سریع");
+    expect(html).toContain("برداشتن از میز کار");
+    expect(html).not.toContain("دسترسی سریع");
+    expect(render(<DeskSidebarLinks onNavigate={() => {}} />)).toBe("");
     expect(render(<PinToDeskButton />)).toContain('aria-label="افزودن به میز کار"');
   });
   it("allows the work page through a scoped responsibility grant without global view-all", () => {

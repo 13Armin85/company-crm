@@ -1,0 +1,43 @@
+.desk-sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.desk-sidebar-item > .shell-link {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.desk-sidebar-remove {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.desk-sidebar-remove:hover,
+.desk-sidebar-remove:focus-visible {
+  background: var(--surface-hover);
+  color: var(--red);
+}
+.desk-sidebar-remove:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.desk-pin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: 16px;
+}
+.desk-pin-actions > .button {
+  width: auto;
+  height: auto;
+  min-height: 36px;
+}

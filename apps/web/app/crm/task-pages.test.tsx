@@ -38,7 +38,9 @@ vi.mock("./api", async (importOriginal) => ({
             ? state.admin || state.viewAll
             : code === "Issue.ViewUnprojected"
               ? state.admin || state.viewUnprojected
-              : code !== "Issue.Create" || state.canCreate,
+              : code === "Issue.ViewManagedProjects"
+                ? state.admin
+                : code !== "Issue.Create" || state.canCreate,
     },
     isLoading: false,
   }),
@@ -147,6 +149,11 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it("loads a saved desk tab before requesting the first table page", () => {
+    state.admin = true;
+    renderPage(<IssuesPage />, "/sections/home/issues?desk_tab=unreferred&tab=in_progress");
+    expect(state.tableCalls[0]).toEqual({ view: "all", tab: "unreferred" });
+  });
   it("keeps counters enabled during page changes and only counts the filter preview", () => {
     state.admin = true;
     state.placeholder = true;

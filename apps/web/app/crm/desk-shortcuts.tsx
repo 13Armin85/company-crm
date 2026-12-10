@@ -1,58 +1,33 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ModalCore } from "@plane/ui";
 import { DialogTitle } from "@headlessui/react";
-import { BookmarkPlus, ExternalLink, Trash2 } from "lucide-react";
-import { api, errorMessage } from "./api";
+import { BookmarkPlus, Bookmark, X } from "lucide-react";
 import { Button } from "./components";
-import { useUIStore } from "./store";
-
-type Shortcut = { to: string; title: string };
-function useDeskShortcuts() {
-  const slug = useUIStore((state) => state.workspaceSlug);
-  return useQuery({
-    queryKey: ["desk-shortcuts", slug],
-    enabled: Boolean(slug),
-    retry: false,
-    queryFn: async ({ signal }): Promise<{ items: Shortcut[] }> =>
-      (await api.get(`/api/workspaces/${slug}/desk-shortcuts/`, { signal })).data,
-  });
-}
-function useChangeShortcut() {
-  const slug = useUIStore((state) => state.workspaceSlug);
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ item, remove }: { item: Shortcut; remove?: boolean }) =>
-      (
-        await api.request<{ items: Shortcut[] }>({
-          url: `/api/workspaces/${slug}/desk-shortcuts/`,
-          method: remove ? "delete" : "post",
-          data: item,
-        })
-      ).data,
-    onSuccess: (data) => {
-      client.setQueryData(["desk-shortcuts", slug], data);
-      useUIStore.getState().toast("میانبرهای میز کار ذخیره شدند", "success");
-    },
-    onError: (error) => useUIStore.getState().toast(errorMessage(error, "ذخیرهٔ میانبر انجام نشد"), "error"),
-  });
-}
+import { useChangeDeskShortcut, useDeskShortcuts } from "./api/desk-shortcuts";
+import { useNavigationDocument } from "./navigation";
+import { categoryUrl } from "./navigation-paths";
+import { deskShortcutHref, isDeskShortcutActive } from "./desk-shortcut-paths";
+import "../../styles/desk-sidebar.css";
 
 export function PinToDeskButton() {
   const location = useLocation();
+  const navigation = useNavigationDocument();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [target, setTarget] = useState("");
-  const mutation = useChangeShortcut();
+  const mutation = useChangeDeskShortcut();
   const openDialog = () => {
     const heading = (document.querySelector("main h1") || document.querySelector("main h2"))?.textContent?.trim();
     const tab = document.querySelector<HTMLElement>("main .tab-bar .active[data-desk-tab]");
-    const url = new URL(location.pathname + location.search + location.hash, window.location.origin);
+    const url = new URL(
+      categoryUrl(navigation, location.pathname + location.search + location.hash),
+      window.location.origin
+    );
     if (tab?.dataset.deskTab) url.searchParams.set("desk_tab", tab.dataset.deskTab);
     setTarget(url.pathname + url.search + url.hash);
     setTitle(
-      [heading || "میانبر صفحه", tab?.querySelector(".work-tab-label")?.textContent?.trim()]
+      [heading || "تب صفحه", tab?.querySelector(".work-tab-label")?.textContent?.trim()]
         .filter(Boolean)
         .join(" · ")
         .slice(0, 100)
@@ -79,7 +54,7 @@ export function PinToDeskButton() {
         >
           <DialogTitle as="h2">افزودن به میز کار</DialogTitle>
           <label>
-            نام میانبر
+            نام تب در میز کار
             <input
               maxLength={100}
               value={title}
@@ -87,12 +62,12 @@ export function PinToDeskButton() {
               disabled={mutation.isPending}
             />
           </label>
-          <footer className="row-actions">
+          <footer className="desk-pin-actions">
             <Button variant="secondary" disabled={mutation.isPending} onClick={() => setOpen(false)}>
               انصراف
             </Button>
             <Button type="submit" disabled={mutation.isPending || !title.trim()}>
-              افزودن میانبر
+              افزودن به میز کار
             </Button>
           </footer>
         </form>
@@ -101,32 +76,36 @@ export function PinToDeskButton() {
   );
 }
 
-export function DeskShortcuts() {
+export function DeskSidebarLinks({ onNavigate }: { onNavigate: () => void }) {
   const query = useDeskShortcuts();
-  const mutation = useChangeShortcut();
+  const mutation = useChangeDeskShortcut();
+  const location = useLocation();
   if (!query.data?.items?.length) return null;
   return (
-    <section className="panel desk-shortcuts" aria-label="دسترسی سریع میز کار">
-      <h2>دسترسی سریع</h2>
-      <div className="desk-shortcut-list">
-        {query.data.items.map((item) => (
-          <div key={item.to}>
-            <Link to={item.to} data-tooltip={item.title}>
-              <ExternalLink size={16} />
-              <span className="crm-truncate">{item.title}</span>
-            </Link>
-            <button
-              type="button"
-              className="plain-icon"
-              aria-label={`حذف میانبر ${item.title}`}
-              disabled={mutation.isPending}
-              onClick={() => mutation.mutate({ item, remove: true })}
-            >
-              <Trash2 size={15} />
-            </button>
-          </div>
-        ))}
-      </div>
-    </section>
+    <>
+      {query.data.items.map((item) => (
+        <div key={item.to} className="desk-sidebar-item">
+          <Link
+            to={deskShortcutHref(item.to)}
+            data-tooltip={item.title}
+            onClick={onNavigate}
+            className={`shell-link${isDeskShortcutActive(item, location.pathname + location.search) ? " active" : ""}`}
+            aria-current={isDeskShortcutActive(item, location.pathname + location.search) ? "page" : undefined}
+          >
+            <Bookmark size={17} aria-hidden="true" />
+            <span className="crm-truncate">{item.title}</span>
+          </Link>
+          <button
+            type="button"
+            className="desk-sidebar-remove"
+            aria-label={`برداشتن از میز کار: ${item.title}`}
+            disabled={mutation.isPending}
+            onClick={() => mutation.mutate({ item, remove: true })}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      ))}
+    </>
   );
 }

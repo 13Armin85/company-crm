@@ -1,4 +1,5 @@
 import { ProjectResponsibles } from "./project-responsibles";
+import { selectedDeskTab } from "../desk-shortcut-paths";
 import { ErrorNotice, ErrorState } from "../error-state";
 import { EngineRecordForm } from "../engine/record-form";
 import { SurfaceForm } from "../engine/surface";
@@ -68,7 +69,7 @@ export default function ProjectDetailPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const [tab, setTab] = useState(params.get("tab") || "overview");
+  const [tab, setTab] = useState(selectedDeskTab(params, "overview"));
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useDismissMenu(menuOpen, () => setMenuOpen(false));
   const slug = useUIStore((state) => state.workspaceSlug) ?? "";
@@ -99,7 +100,7 @@ export default function ProjectDetailPage() {
     if (access && !canManage && tab === "settings") setTab("overview");
   }, [access, canManage, tab]);
   useEffect(() => {
-    setTab(params.get("tab") || "overview");
+    setTab(selectedDeskTab(params, "overview"));
   }, [params]);
 
   if (projectQuery.isLoading) return <Skeleton rows={5} />;

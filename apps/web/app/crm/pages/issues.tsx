@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { LayoutDashboard, List, Plus } from "lucide-react";
 import { Navigate, useSearchParams } from "react-router";
 import { WORK_LIST_TABS } from "../work-list-tabs";
+import { selectedDeskTab } from "../desk-shortcut-paths";
 import { TableTabPicker, useHiddenTabs } from "../engine/table-tab-picker";
 import { TableColumnFilterContext } from "../engine/table-column-filter";
 import type { ColumnSelections } from "../engine/table-column-filter";
@@ -42,7 +43,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(() => {
-    const requested = searchParams.get("tab") || "in_progress";
+    const requested = selectedDeskTab(searchParams, "in_progress");
     const aliases: Record<string, string> = {
       done: "closed",
       history: "all",

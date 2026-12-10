@@ -34,7 +34,6 @@ import { WidgetContent } from "./widget";
 import { DashboardWidgetSettings } from "./settings";
 import { dashboardPreviewRoles } from "./preview-roles";
 import "../../../styles/dashboard.css";
-import { DeskShortcuts } from "../desk-shortcuts";
 const duplicate = <T,>(value: T): T => structuredClone(value);
 const galleryGroup: Record<WidgetType, string> = {
   counter: "شاخص و نمودار",
@@ -383,7 +382,6 @@ export default function DashboardPage() {
           )}
         </div>
       </header>
-      {!roleId && <DeskShortcuts />}
       <nav className="dashboard-tabbar" role="tablist" aria-label="تب‌های داشبورد">
         {tabs.map((tab) => (
           <div

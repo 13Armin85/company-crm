@@ -4,16 +4,25 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, useSlug } from "./api/client";
 import { categoryUrl, logicalPath } from "./navigation-paths";
 import type { NavigationDocument } from "./navigation-paths";
+import { useDeskShortcuts } from "./api/desk-shortcuts";
+import { isDeskShortcutPath } from "./desk-shortcut-paths";
 
 export const NavigationContext = createContext<NavigationDocument | undefined>(undefined);
 export const useNavigationDocument = () => useContext(NavigationContext);
 export function CategorizedOutlet() {
   const document = useNavigationDocument();
   const location = useLocation();
+  const current = location.pathname + location.search + location.hash;
+  const target = categoryUrl(document, current);
+  const deskAlias = location.pathname.startsWith("/sections/home/") && target !== current;
+  const desk = useDeskShortcuts(deskAlias);
   if (!document) return null;
   const landing = /^\/sections\/([^/]+)\/?$/.exec(location.pathname);
   if (landing && document.categories.some((category) => category.id === landing[1])) return <Outlet />;
-  const target = categoryUrl(document, location.pathname + location.search + location.hash);
+  if (deskAlias) {
+    if (desk.isPending) return <p role="status">در حال دریافت تب‌های میز کار…</p>;
+    if (isDeskShortcutPath(desk.data?.items || [], location.pathname)) return <Outlet />;
+  }
   if (target !== location.pathname + location.search + location.hash) return <Navigate to={target} replace />;
   const prefix = /^\/sections\/([^/]+)/.exec(location.pathname);
   if (prefix && !document.categories.some((category) => category.id === prefix[1]))

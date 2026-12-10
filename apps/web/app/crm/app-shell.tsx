@@ -11,6 +11,7 @@ import { categoryUrl } from "./navigation-paths";
 import type { ShellGroup, ShellItem } from "./shell-nav";
 import { SidebarPages } from "./engine/sidebar-pages";
 import { toFa } from "./utils";
+import { DeskSidebarLinks } from "./desk-shortcuts";
 
 type ShellProps = {
   isAdmin?: boolean;
@@ -169,6 +170,7 @@ export function ShellNavigation({
                   {item.path === "/inbox" && unreadCount > 0 && <b>{toFa(unreadCount)}</b>}
                 </ShellLink>
               ))}
+              {current.id === "home" && <DeskSidebarLinks onNavigate={onCloseMobile} />}
             </nav>
           )}
           {current?.items.some((item) => item.path === "/projects") && (
