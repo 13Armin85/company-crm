@@ -8,6 +8,7 @@ import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { createCrmQueryClient } from "./report-cache";
 import { Navigate, NavLink, useBlocker, useNavigate } from "react-router";
 import { Bell, Menu, Moon, Plus, Search, Sun } from "lucide-react";
+import { PinToDeskButton } from "./desk-shortcuts";
 import {
   useAppearance,
   useCurrentUser,
@@ -214,6 +215,7 @@ function AppLayout() {
                   <span>کار جدید</span>
                 </button>
               )}
+              <PinToDeskButton />
               <IconButton
                 label="اعلان‌ها"
                 className={`notification-button ${unreadCount ? "has-notification" : ""}`}

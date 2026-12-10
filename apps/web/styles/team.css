@@ -529,6 +529,28 @@
     transform: none;
   }
 }
+.team-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+.team-filter-pills button {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: transparent;
+  color: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.team-filter-pills button[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: var(--accent);
+}
 
 /* Keep older dashboard rules (status colors, generic inputs) out of the redesigned widget. */
 .custom-dashboard .team-v2 :is(.team-member, .team-chip) {

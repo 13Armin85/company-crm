@@ -90,6 +90,9 @@ class Project(BaseModel):
         null=True,
         blank=True,
     )
+    responsibles = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, related_name="responsible_projects", blank=True, editable=False,
+    )
     emoji = models.CharField(max_length=255, null=True, blank=True)
     icon_prop = models.JSONField(null=True)
     module_view = models.BooleanField(default=False)

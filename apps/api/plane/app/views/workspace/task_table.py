@@ -142,7 +142,7 @@ class TaskTableEndpoint(BaseAPIView):
         )
         if not flat_tabs:
             rows = rows.exclude(state__group="triage")
-        can_view_all = any(has_permission(user, slug, code, request=request) for code in ("Issue.ViewAll", "Issue.ViewUnprojected"))
+        can_view_all = any(has_permission(user, slug, code, request=request) for code in ("Issue.ViewAll", "Issue.ViewUnprojected", "Issue.ViewManagedProjects"))
         view = request.query_params.get("view", "all") if can_view_all else "mine"
         today = parse_day(request.query_params.get("today")) or timezone.localdate()
         received = assigned & ~Q(created_by=user) & ~DONE & ~ARCHIVED

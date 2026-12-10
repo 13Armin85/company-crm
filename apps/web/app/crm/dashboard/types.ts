@@ -77,6 +77,11 @@ export interface TeamCard {
 }
 
 export interface TeamData {
+  filters?: {
+    projects: { id: string; name: string }[];
+    units: { id: string; name: string }[];
+    roles: { id: string; name: string }[];
+  };
   cards: TeamCard[];
   summary: Record<string, number>;
   settings: { refresh_seconds: number; alert_enabled?: boolean; alert_minutes?: number };

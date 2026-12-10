@@ -128,7 +128,7 @@ export interface TicketCard {
   read_only: boolean;
   contact_channels: { code: string; title: string }[];
   referral_targets?: string[];
-  can: { refer: boolean; contact: boolean };
+  can: { refer: boolean; contact: boolean; reclaim?: boolean };
   /** Ticket 7: submitted through the customer portal. */
   portal?: boolean;
 }
@@ -209,6 +209,12 @@ function useTicketMutation<TBody, TResult = unknown>(
     onError: (error) => toastError(error, messages.error),
   });
 }
+
+export const useReclaimTicket = (id: string) =>
+  useTicketMutation<Record<string, never>, TicketCard>(id, (slug) => `${base(slug, id)}reclaim/`, {
+    success: "تیکت پس گرفته شد",
+    error: "پس گرفتن تیکت انجام نشد",
+  });
 
 export const useSetTicketTarget = (id: string) =>
   useTicketMutation<{

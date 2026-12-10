@@ -27,7 +27,7 @@ DEFINITIONS = (
     (
         "Issue",
         "کارها",
-        ("View", "ViewAll", "ViewUnprojected", "Create", "Edit", "Delete", "Status.Edit", "Assign"),
+        ("View", "ViewAll", "ViewUnprojected", "ViewManagedProjects", "Create", "Edit", "Delete", "Status.Edit", "Assign"),
         ("View", "Create", "Edit", "Status.Edit", "Assign"),
     ),
     (
@@ -47,6 +47,7 @@ DEFINITIONS = (
     ("Export", "خروجی داده", ("Data",), ()),
 )
 ACTION_NAMES = {
+    "ViewManagedProjects": "مشاهدهٔ کارهای پروژه‌های تحت مسئولیت",
     "ViewUnprojected": "مشاهدهٔ تیکت‌های بدون پروژه",
     "Create.Personal": "ساخت نمای شخصی",
     "Create.Shared": "ساخت نمای اشتراکی",

@@ -1,3 +1,4 @@
+import { ProjectResponsibles } from "./project-responsibles";
 import { ErrorNotice, ErrorState } from "../error-state";
 import { EngineRecordForm } from "../engine/record-form";
 import { SurfaceForm } from "../engine/surface";
@@ -191,6 +192,7 @@ export default function ProjectDetailPage() {
         active={tab}
         onChange={setTab}
       />
+      {(tab === "overview" || tab === "members") && <ProjectResponsibles key={id} projectId={id} />}
       {tab === "overview" && (
         <Overview
           project={project}

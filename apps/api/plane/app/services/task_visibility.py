@@ -49,6 +49,9 @@ def visible_issues(queryset, user, workspace, *, request=None):
     if all_projects and unprojected:
         return queryset
     granted = Q(pk__in=[])
+    from .project_responsibility import responsible_projects
+    if has_permission(user, workspace, "Issue.ViewManagedProjects", request=request):
+        granted |= Q(project_id__in=responsible_projects(user, workspace).values("id"))
     if all_projects:
         granted |= Q(project__isnull=False)
     if unprojected:

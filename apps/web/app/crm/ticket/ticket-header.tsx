@@ -5,12 +5,26 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { MoreHorizontal } from "lucide-react";
-import { useChangeTicketStatus } from "../api/ticket";
+import { useChangeTicketStatus, useReclaimTicket } from "../api/ticket";
 import type { TicketCard } from "../api/ticket";
 import { PRIORITY_LABELS } from "./model";
 import { stateNameFa } from "../issue-status";
 
 export type HeaderAction = "refer" | "contact" | "parent" | "target" | "extension" | "delay";
+
+function ReclaimButton({ id }: { id: string }) {
+  const mutation = useReclaimTicket(id);
+  return (
+    <button
+      type="button"
+      className="button button-secondary"
+      disabled={mutation.isPending}
+      onClick={() => mutation.mutate({})}
+    >
+      پس گرفتن تیکت
+    </button>
+  );
+}
 
 export function TicketHeader({ card, onAction }: { card: TicketCard; onAction: (action: HeaderAction) => void }) {
   const d = card.details;
@@ -46,6 +60,7 @@ export function TicketHeader({ card, onAction }: { card: TicketCard; onAction: (
           {card.title}
         </h2>
         <div className="ticket-header-actions">
+          {card.can.reclaim && <ReclaimButton id={card.id} />}
           {status && (
             <label className={`ticket-status-select is-${status.category}`}>
               <span className="sr-only">وضعیت</span>

@@ -5,7 +5,7 @@ from datetime import time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
-from django.db.models import Max, Q
+from django.db.models import BooleanField, Case, Max, Q, Value, When
 from django.utils import timezone
 from django.utils.module_loading import import_string
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -124,20 +124,52 @@ def company_administrators(workspace):
             or has_permission(row.member, workspace, "Role.Permission.Assign")]
 
 
-def idle_company_cards(workspace, *, now=None, admin_ids=None):
+def company_workload(workspace, *, now=None, project_ids=None):
+    """Count current assignments in bulk, using the same deadlines as work lists."""
+    from .ticket_core import open_q, overdue_q
+
+    now = now or timezone.now()
+    queryset = Issue.objects.filter(
+        workspace=workspace, is_draft=False, archived_at__isnull=True,
+        project__archived_at__isnull=True, project__deleted_at__isnull=True,
+    ).filter(open_q())
+    if project_ids is not None:
+        queryset = queryset.filter(project_id__in=project_ids)
+    issues = list(queryset.annotate(
+        late=Case(When(overdue_q(now), then=Value(True)), default=Value(False), output_field=BooleanField()),
+    ).values("id", "assignee_id", "project_id", "status", "state__name", "late"))
+    owners = defaultdict(set)
+    for issue_id, user_id in IssueAssignee.objects.filter(
+        workspace=workspace, issue_id__in=[issue["id"] for issue in issues],
+    ).values_list("issue_id", "assignee_id"):
+        owners[issue_id].add(user_id)
+    result = defaultdict(lambda: {"open_count": 0, "in_progress_count": 0, "overdue_count": 0})
+    for issue in issues:
+        # Active relation rows are authoritative; legacy direct assignment is a fallback.
+        assigned = owners[issue["id"]] or ({issue["assignee_id"]} if issue["assignee_id"] else set())
+        doing = issue["state__name"] == "در حال انجام" if issue["project_id"] else issue["status"] == "in_progress"
+        for user_id in assigned:
+            card = result[user_id]
+            card["open_count"] += 1
+            card["in_progress_count"] += int(doing)
+            card["overdue_count"] += int(issue["late"])
+    return result
+
+
+def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None):
     """Company-wide availability without exposing unrelated task titles."""
 
     now = now or timezone.now()
     admins = admin_ids if admin_ids is not None else {user.id for user in company_administrators(workspace)}
-    open_issues = Issue.objects.filter(
-        workspace=workspace, is_draft=False, archived_at__isnull=True,
-        project__archived_at__isnull=True, project__deleted_at__isnull=True,
-    ).filter(Q(project__isnull=True, status="in_progress") | Q(project__isnull=False, state__name="در حال انجام"))
-    busy = set(IssueAssignee.objects.filter(issue__in=open_issues).values_list("assignee_id", flat=True))
-    busy.update(open_issues.exclude(assignee_id__isnull=True).values_list("assignee_id", flat=True))
-    members = list(WorkspaceMember.objects.filter(
+    workloads = company_workload(workspace, now=now, project_ids=project_ids)
+    busy = {uid for uid, counts in workloads.items() if counts["in_progress_count"]}
+    member_rows = WorkspaceMember.objects.filter(
         workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False,
-    ).exclude(member_id__in=admins | busy).select_related("member").order_by("member__display_name", "member_id"))
+    ).exclude(member_id__in=admins | busy)
+    if project_ids is not None:
+        from plane.db.models import ProjectMember
+        member_rows = member_rows.filter(member_id__in=ProjectMember.objects.filter(project_id__in=project_ids, is_active=True).values("member_id"))
+    members = list(member_rows.select_related("member", "member__avatar_asset").order_by("member__display_name", "member_id"))
     ids = [row.member_id for row in members]
     absences = presence_provider().status(workspace, ids, now)
     roles = defaultdict(list)
@@ -146,7 +178,10 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None):
     units = {row.user_id: row.unit for row in OrganizationUnitMember.objects.filter(
         unit__workspace=workspace, user_id__in=ids, is_active=True, unit__is_active=True,
     ).select_related("unit")}
-    activity = dict(EntityEvent.objects.filter(workspace=workspace, created_by_id__in=ids)
+    events = EntityEvent.objects.filter(workspace=workspace, created_by_id__in=ids)
+    if project_ids is not None:
+        events = events.filter(record_id__in=Issue.objects.filter(workspace=workspace, project_id__in=project_ids).values("id"))
+    activity = dict(events
                     .values("created_by_id").annotate(latest=Max("created_at")).values_list("created_by_id", "latest"))
     capacities = dict(DashboardTeamSettings.objects.filter(workspace=workspace, user_id__in=ids).values_list("user_id", "capacity"))
     cards = []
@@ -155,14 +190,14 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None):
         unit, absence = units.get(uid), absences.get(uid)
         last = activity.get(uid)
         cards.append({
-            "id": str(uid), "name": user.display_name, "avatar": user.avatar or "",
+            "id": str(uid), "name": user.display_name, "avatar": user.avatar_url or "",
             "position": roles[uid][0]["name"] if roles[uid] else "", "roles": roles[uid],
             "unit_id": str(unit.id) if unit else "", "unit": unit.title if unit else "بدون واحد",
             "team": unit.title if unit else "بدون واحد", "unit_depth": 0,
             "unit_path": unit.title if unit else "", "substitute": None,
             "presence": "absent" if absence else "present", "presence_label": "غایب" if absence else "حاضر",
             "reason": absence["reason"] if absence else "", "return_at": absence["return_at"] if absence else None,
-            "active_tasks": [], "in_progress_count": 0, "open_count": 0, "overdue_count": 0,
+            "active_tasks": [], **workloads[uid],
             "capacity": capacities.get(uid, 8), "last_activity": last.isoformat() if last else None,
             "inactive_hours": round((now - last).total_seconds() / 3600, 1) if last else 999, "workload_percent": 0,
             "color": "gray" if absence else "red", "label": "بدون انجام کار",
@@ -174,7 +209,20 @@ def team_cards(workspace, manager, request=None, options=None):
     if not has_permission(manager, workspace, "Dashboard.Team.View", request=request):
         raise PermissionDenied()
     options = options or {}
-    cards = idle_company_cards(workspace)
+    from .project_responsibility import responsible_projects
+    from .task_policy import is_workspace_administrator
+    from plane.db.models import Project
+    admin = is_workspace_administrator(manager, workspace)
+    projects = Project.objects.filter(workspace=workspace, archived_at__isnull=True) if admin else responsible_projects(manager, workspace)
+    project_choices = list(projects.order_by("name").values("id", "name"))
+    selected = options.get("project")
+    if selected and str(selected) not in {str(row["id"]) for row in project_choices}:
+        raise PermissionDenied("به کارت‌های این پروژه دسترسی ندارید.")
+    project_ids = [selected] if selected else None if admin else [row["id"] for row in project_choices]
+    cards = idle_company_cards(workspace, project_ids=project_ids)
+    filters = {"projects": [{"id": str(row["id"]), "name": row["name"]} for row in project_choices],
+        "units": [{"id": key, "name": name} for key, name in sorted({(card["unit_id"], card["unit"]) for card in cards})],
+        "roles": list({role["id"]: role for card in cards for role in card["roles"]}.values())}
     manager_settings = settings_for(workspace, manager)
     for card in cards:
         card.update(color_for(card, manager_settings.rules))
@@ -189,7 +237,7 @@ def team_cards(workspace, manager, request=None, options=None):
     summary = defaultdict(int)
     for card in cards:
         summary[card["color"]] += 1
-    return {"cards": cards, "summary": dict(summary), "settings": {"refresh_seconds": 45},
+    return {"cards": cards, "summary": dict(summary), "filters": filters, "settings": {"refresh_seconds": 45},
             "empty": "فرد بدون کار پیدا نشد." if not cards else None}
 
 

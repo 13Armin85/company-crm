@@ -3,6 +3,8 @@
 # See the LICENSE file for details.
 
 from django.urls import path
+from plane.app.views.workspace.desk_shortcuts import DeskShortcutsEndpoint
+from plane.app.views.workspace.ticket_reclaim import TicketReclaimEndpoint
 from plane.app.views.workspace.ticket import (
     TicketBulkEndpoint,
     TicketActionCenterEndpoint,
@@ -90,6 +92,8 @@ from plane.app.views import (
 
 
 urlpatterns = [
+    path("workspaces/<str:slug>/tickets/<uuid:issue_id>/reclaim/", TicketReclaimEndpoint.as_view()),
+    path("workspaces/<str:slug>/desk-shortcuts/", DeskShortcutsEndpoint.as_view()),
     path("workspaces/<str:slug>/support-activities/", SupportActivityListEndpoint.as_view()),
     path("workspaces/<str:slug>/support-activities/summary/", SupportActivitySummaryEndpoint.as_view()),
     path("workspaces/<str:slug>/support-activities/<uuid:activity_id>/", SupportActivityDetailEndpoint.as_view()),

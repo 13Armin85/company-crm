@@ -1186,7 +1186,7 @@ def can_refer_to(workspace, actor, target, request=None, *, administrator=None):
     return True  # Active workspace/project membership is validated by the caller.
 
 
-def refer(workspace, actor, issue_id, data, request=None, previous=None):
+def refer(workspace, actor, issue_id, data, request=None, previous=None, *, reclaim=False):
     """Manual referral assigns the target immediately without a separate acceptance."""
     if any(key in data for key in ("start_date", "due_date", "days", "target_minutes")):
         raise ValidationError("مهلت انجام را فقط از باکس مهلت انجام تغییر دهید.")
@@ -1205,14 +1205,26 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None):
         visible_ticket(workspace, actor, issue_id, request)
         issue = Issue.objects.select_for_update(of=("self",)).select_related("workspace", "state").get(id=issue_id)
         pending = _active_referral(issue)
+        if reclaim:
+            from .ticket_reclaim import can_reclaim
+            if not can_reclaim(issue, actor, allow_current=True) or str(data.get("user_id")) != str(actor.id):
+                raise PermissionDenied("فقط مدیر سامانه یا مسئول پروژه‌ای که این تیکت را ارجاع داده می‌تواند آن را پس بگیرد.")
+            current = set(IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True))
+            if current == {actor.id} or (not current and issue.assignee_id == actor.id):
+                return pending
+            if pending is not None:
+                pending.response = TicketRoutingDecision.Response.FORWARDED
+                pending.responded_at = timezone.now()
+                pending.details = {**(pending.details or {}), "reclaimed_by": str(actor.id)}
+                pending.save(update_fields=["response", "responded_at", "details", "updated_at"])
         if previous is None:
             assigned = IssueAssignee.objects.filter(issue=issue, assignee=actor, deleted_at__isnull=True).exists()
             manager = has_permission(actor, workspace, "Routing.Route", request=request) and (
                 is_owner(issue, actor, request) or has_permission(actor, workspace, "Routing.Queue.ViewAll", request=request)
             )
-            if not (assigned or manager):
+            if not (assigned or manager or reclaim):
                 raise PermissionDenied("فقط مسئول تیکت یا مدیر دارای مجوز ارجاع می‌تواند تیکت را ارجاع دهد.")
-            if pending is not None:
+            if pending is not None and not reclaim:
                 raise ValidationError("این تیکت یک ارجاع در انتظار پاسخ دارد.")
         target = _member(workspace, data.get("user_id"))
         validate_other_assignees(actor, workspace, [target.id])
@@ -1262,7 +1274,7 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None):
             reason=reason,
             response=TicketRoutingDecision.Response.ACCEPTED,
             responded_at=timezone.now(),
-            details={"previous_assignees": [str(x) for x in before], "progress_percent": progress,
+            details={"previous_assignees": [str(x) for x in before], "progress_percent": progress, "reclaimed": reclaim,
                      "status": status_payload(issue, actor, request),
                      "due_date": str(issue.target_date) if issue.target_date else None},
         )
@@ -1280,6 +1292,8 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None):
             status=status_payload(issue, actor, request),
         )
         _notify(issue, [target.id], actor.id, "تیکت به شما ارجاع شد", f"«{issue.name}»" + (f" — {reason}" if reason else ""), "referral")
+        if reclaim:
+            _notify(issue, before, actor.id, "تیکت توسط فرستنده پس گرفته شد", f"«{issue.name}»", "referral")
     return decision
 
 

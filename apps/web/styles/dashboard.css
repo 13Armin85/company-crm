@@ -1779,3 +1779,30 @@ body:has(.dashboard-overlay) .selector-single-options {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
+.desk-shortcuts {
+  min-width: 0;
+}
+.desk-shortcut-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px;
+}
+.desk-shortcut-list > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--crm-border, #8883);
+  border-radius: 12px;
+}
+.desk-shortcut-list a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.desk-shortcut-list a svg {
+  flex: 0 0 auto;
+}

@@ -34,7 +34,7 @@ class ProjectSerializer(BaseSerializer):
     class Meta:
         model = Project
         fields = "__all__"
-        read_only_fields = ["id", "identifier", "workspace", "deleted_at"]
+        read_only_fields = ["id", "identifier", "workspace", "deleted_at", "responsibles", "created_by", "updated_by"]
 
     def validate_name(self, name):
         project_id = self.instance.id if self.instance else None
@@ -71,7 +71,8 @@ class ProjectSerializer(BaseSerializer):
     def create(self, validated_data):
         workspace_id = self.context["workspace_id"]
 
-        project = Project.objects.create(**validated_data, workspace_id=workspace_id)
+        project = Project(**validated_data, workspace_id=workspace_id)
+        project.save(created_by_id=project.created_by_id)
 
         ProjectIdentifier.objects.create(name=project.identifier, project=project, workspace_id=workspace_id)
 

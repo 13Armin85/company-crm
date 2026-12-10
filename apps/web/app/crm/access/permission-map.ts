@@ -52,7 +52,7 @@ export function canAccessPath(pathname: string, can: (code: string) => boolean, 
 }
 
 export function canBrowseAllWork(can: (code: string) => boolean): boolean {
-  return can("Issue.ViewAll") || can("Issue.ViewUnprojected");
+  return can("Issue.ViewAll") || can("Issue.ViewUnprojected") || can("Issue.ViewManagedProjects");
 }
 
 /** Ticket 6: leave requests. Seeing a request is decided per row on the server (own, approver,

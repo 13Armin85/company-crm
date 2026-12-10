@@ -203,6 +203,17 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
         read_all = sources.get(read_code)
         if read_all and read_all["source"] not in {"user_deny", "admin_only"} and "Issue.View" not in sources:
             sources["Issue.View"] = {**read_all, "implied_by": read_code}
+    from .project_responsibility import responsible_projects
+    managed_projects = list(responsible_projects(user, workspace_id).values_list("id", flat=True))
+    for code in ("Issue.ViewManagedProjects", "Dashboard.Team.View"):
+        if managed_projects and sources.get(code, {}).get("source") != "user_deny":
+            sources[code] = {"source": "project_responsibility", "project_ids": list(map(str, managed_projects))}
+        elif not managed_projects:
+            sources.pop(code, None)
+    if managed_projects:
+        for code in ("Issue.View", "Project.View", "Dashboard.Personal.Manage"):
+            if code not in sources:
+                sources[code] = {"source": "project_responsibility", "project_ids": list(map(str, managed_projects))}
     explanations = [
         {
             **permission,

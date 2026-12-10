@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 
 from django.urls import path
+from plane.app.views.workspace.project_responsibles import ProjectResponsiblesEndpoint
 
 from plane.app.views import (
     ProjectViewSet,
@@ -22,6 +23,7 @@ from plane.app.views import (
 
 
 urlpatterns = [
+    path("workspaces/<str:slug>/projects/<uuid:project_id>/responsibles/", ProjectResponsiblesEndpoint.as_view(), name="project-responsibles"),
     path(
         "workspaces/<str:slug>/projects/",
         ProjectViewSet.as_view({"get": "list", "post": "create"}),

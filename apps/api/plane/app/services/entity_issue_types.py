@@ -26,6 +26,7 @@ DEFAULT_TICKET_TYPES = (
     ("feature", "قابلیت جدید"),
     ("update", "به‌روزرسانی"),
     ("it-service", "خدمات IT"),
+    ("administrative", "اداری"),
     ("other", "سایر"),
     ("phone", "تماس تلفنی"),
 )

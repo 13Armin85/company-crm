@@ -27,12 +27,18 @@ class DashboardEndpoint(EngineAPIView):
         if not has_permission(request.user, workspace, "Dashboard.Personal.Manage", request=request):
             raise PermissionDenied()
         config, added = personal_layout(workspace, request.user)
+        can_team = has_permission(request.user, workspace, "Dashboard.Team.View", request=request)
+        tabs = config.tabs
+        shared = shared_tabs(workspace, request.user)
+        if not can_team:
+            tabs = [{**tab, "widgets": [widget for widget in tab.get("widgets", []) if widget.get("type") != "team-cards"]} for tab in tabs]
+            shared = [{**tab, "widgets": [widget for widget in tab.get("widgets", []) if widget.get("type") != "team-cards"]} for tab in shared]
         return Response({
-            "tabs": config.tabs, "revision": config.revision,
-            "default_updated": added, "shared_tabs": shared_tabs(workspace, request.user),
+            "tabs": tabs, "revision": config.revision,
+            "default_updated": added, "shared_tabs": shared,
             "gallery": [{"type": key, "title": title} for key, title in WIDGETS.items()],
             "can_share": has_permission(request.user, workspace, "Dashboard.Share", request=request),
-            "can_team": has_permission(request.user, workspace, "Dashboard.Team.View", request=request),
+            "can_team": can_team,
             "can_manage_defaults": has_permission(request.user, workspace, "Dashboard.Default.Manage", request=request),
         }, headers={"Cache-Control": "private, no-store"})
 
@@ -150,11 +156,16 @@ class DashboardTeamDetailEndpoint(EngineAPIView):
         workspace = self.workspace(slug)
         # The company-wide card list is the read scope. Management actions below
         # still require their own permissions and organizational target scope.
-        cards = team_cards(workspace, request.user, request, {"descendants": True})["cards"]
+        cards = team_cards(workspace, request.user, request, request.query_params.dict())["cards"]
         card = next((row for row in cards if row["id"] == str(user_id)), None)
         if not card:
             raise NotFound("این عضو دیگر در فهرست کارت‌های تیم نیست؛ فهرست را تازه‌سازی کنید.")
-        events = EntityEvent.objects.filter(workspace=workspace, created_by_id=user_id, created_at__gte=timezone.now()-timedelta(days=7)).values("created_at")
+        events = EntityEvent.objects.filter(workspace=workspace, created_by_id=user_id, created_at__gte=timezone.now()-timedelta(days=7))
+        from plane.app.services.task_policy import is_workspace_administrator
+        from plane.app.services.project_responsibility import responsible_projects
+        if not is_workspace_administrator(request.user, workspace):
+            events = events.filter(record_id__in=Issue.objects.filter(project__in=responsible_projects(request.user, workspace)).values("id"))
+        events = events.values("created_at")
         dates = {}
         for event in events:
             key = event["created_at"].date().isoformat()

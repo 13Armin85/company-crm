@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from plane.app.permissions.crm import require_permission
 from plane.app.services import ticket_core as core
 from plane.app.services.access_control import has_permission
+from plane.app.services.ticket_reclaim import can_reclaim
 from plane.app.services.ticket_routing import TicketRoutingService, shadowed_rules
 from plane.app.services.workflow_engine import contact_channels
 from plane.app.views.base import BaseAPIView
@@ -80,6 +81,7 @@ def _card(workspace, user, issue, request):
         # Ticket 7: a portal request offers "inform the customer" on contact and the correspondence tab.
         "portal": bool(issue.portal_account_id),
         "can": {
+            "reclaim": can_reclaim(issue, user),
             "refer": core.is_owner(issue, user, request)
             and (
                 issue.issue_assignee.filter(assignee=user, deleted_at__isnull=True).exists()

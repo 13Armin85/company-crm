@@ -1,0 +1,23 @@
+.project-responsibles {
+  padding: 16px;
+  margin-block: 12px;
+  min-width: 0;
+}
+.project-responsibles h2 {
+  font-size: 14px;
+  margin: 0 0 12px;
+}
+.project-responsibles-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+.project-responsibles-editor > :first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 600px;
+}
+.project-responsibles-editor > button {
+  flex: 0 0 auto;
+}

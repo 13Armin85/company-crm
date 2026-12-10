@@ -286,7 +286,7 @@ class ProjectViewSet(BaseViewSet):
 
         serializer = ProjectSerializer(data={**request.data}, context={"workspace_id": workspace.id})
         if serializer.is_valid():
-            serializer.save()
+            serializer.save(created_by=request.user, updated_by=request.user)
 
             # Add the user as Administrator to the project
             _ = ProjectMember.objects.create(

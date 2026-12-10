@@ -54,6 +54,30 @@ const elapsed = (value: string) => {
   return minutes < 60 ? `${minutes} دقیقه` : `${Math.floor(minutes / 60)} ساعت`;
 };
 
+export function TeamFilterPills({
+  label,
+  all,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  all: string;
+  value: string;
+  options: { id: string; name: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="team-filter-pills" role="group" aria-label={label}>
+      {[{ id: "", name: all }, ...options].map((option) => (
+        <button key={option.id} type="button" aria-pressed={value === option.id} onClick={() => onChange(option.id)}>
+          {option.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function TeamWidget() {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
   const toast = useUIStore((state) => state.toast);
@@ -62,6 +86,7 @@ export function TeamWidget() {
   const [descendants, setDescendants] = useState(false);
   const [search, setSearch] = useState("");
   const [unit, setUnit] = useState("");
+  const [project, setProject] = useState("");
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("");
   const [sort, setSort] = useState("name");
@@ -71,14 +96,14 @@ export function TeamWidget() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rules, setRules] = useState<TeamRule[]>([]);
   const [rulePreview, setRulePreview] = useState<Record<string, { color: string; label: string }>>({});
-  const data = useTeamData({ descendants, search, unit, role, status, sort });
+  const data = useTeamData({ descendants, search, unit, role, status, sort, project });
   const settings = useQuery({
     queryKey: ["dashboard-team-settings", slug],
     enabled: Boolean(slug),
     queryFn: async (): Promise<TeamSettings> => (await api.get(`${dashboardUrl(slug)}team/settings/`)).data,
   });
   const details = useQuery({
-    queryKey: ["dashboard-team-detail", slug, selected],
+    queryKey: ["dashboard-team-detail", slug, selected, project],
     enabled: Boolean(slug && selected),
     retry: false,
     queryFn: async ({
@@ -87,7 +112,13 @@ export function TeamWidget() {
       card: TeamCard;
       week_activity: Record<string, number>;
       hours_logged: number | null;
-    }> => (await api.get(`${dashboardUrl(slug)}team/members/${selected}/`, { signal })).data,
+    }> =>
+      (
+        await api.get(`${dashboardUrl(slug)}team/members/${selected}/`, {
+          signal,
+          params: { project: project || undefined },
+        })
+      ).data,
   });
   useEffect(() => {
     if (settings.data) setRules(settings.data.rules);
@@ -224,26 +255,34 @@ export function TeamWidget() {
             <span className="sr-only">جستجوی نام</span>
             <input placeholder="جستجوی عضو…" value={search} onChange={(event) => setSearch(event.target.value)} />
           </label>
-          <select aria-label="فیلتر واحد" value={unit} onChange={(event) => setUnit(event.target.value)}>
-            <option value="">همه واحدها</option>
-            {units.map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <select aria-label="فیلتر نقش" value={role} onChange={(event) => setRole(event.target.value)}>
-            <option value="">همه نقش‌ها</option>
-            {roles.map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <select aria-label="مرتب‌سازی" value={sort} onChange={(event) => setSort(event.target.value)}>
-            <option value="name">مرتب‌سازی: نام</option>
-            <option value="workload">مرتب‌سازی: بار کاری</option>
-          </select>
+          <TeamFilterPills
+            label="فیلتر پروژه"
+            all="همه پروژه‌ها"
+            value={project}
+            onChange={setProject}
+            options={data.data?.filters?.projects || []}
+          />
+          <TeamFilterPills
+            label="فیلتر واحد"
+            all="همه واحدها"
+            value={unit}
+            onChange={setUnit}
+            options={data.data?.filters?.units || units.map(([id, name]) => ({ id, name }))}
+          />
+          <TeamFilterPills
+            label="فیلتر نقش"
+            all="همه نقش‌ها"
+            value={role}
+            onChange={setRole}
+            options={data.data?.filters?.roles || roles.map(([id, name]) => ({ id, name }))}
+          />
+          <TeamFilterPills
+            label="مرتب‌سازی"
+            all="نام"
+            value={sort === "name" ? "" : sort}
+            onChange={(value) => setSort(value || "name")}
+            options={[{ id: "workload", name: "بار کاری" }]}
+          />
         </div>
         <div className="team-toolbar-actions">
           <div className="team-segment" role="group" aria-label="نوع نمایش">

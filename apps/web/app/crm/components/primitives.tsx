@@ -1,6 +1,6 @@
 /** Small presentational building blocks shared by every CRM page. */
 import { PersianDatePicker } from "@plane/ui";
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { ChoiceLabelsContext } from "../choice-label-context";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Archive, CircleAlert, Search } from "lucide-react";
@@ -201,13 +201,27 @@ export function TabBar({
   const shown = visible.length ? visible : items.slice(0, 1);
   const activeShown = shown.some((item) => item.id === active);
   const fallbackId = shown[0]?.id;
+  const restoredShortcut = useRef("");
   useEffect(() => {
     if (!activeShown && fallbackId) onChange(fallbackId);
   }, [activeShown, fallbackId, onChange]);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const requested = url.searchParams.get("desk_tab");
+    if (restoredShortcut.current !== url.href && requested && shown.some((item) => item.id === requested)) {
+      restoredShortcut.current = url.href;
+      onChange(requested);
+    }
+  }, [shown, onChange]);
   const bar = (
     <div className="tab-bar">
       {shown.map((item) => (
-        <button key={item.id} className={item.id === active ? "active" : ""} onClick={() => onChange(item.id)}>
+        <button
+          key={item.id}
+          data-desk-tab={item.id}
+          className={item.id === active ? "active" : ""}
+          onClick={() => onChange(item.id)}
+        >
           <span className="work-tab-label">{item.label}</span>
           {item.count !== undefined && <span>{toFa(item.count)}</span>}
         </button>

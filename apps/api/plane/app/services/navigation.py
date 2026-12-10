@@ -34,7 +34,7 @@ PAGE_PERMISSIONS = {
     "/correspondence/history": (),
     "/leave-requests": ("Workflow.View",),
     "/calendar": ("Issue.View",),
-    "/issues": ("Issue.ViewAll", "Issue.ViewUnprojected"),
+    "/issues": ("Issue.ViewAll", "Issue.ViewUnprojected", "Issue.ViewManagedProjects"),
     "/projects": ("Project.View",),
     "/reports": ("Report.View", "Report.ViewAll"),
     "/entities": (),  # Read-only directory; catalog and records enforce their own scope.
@@ -81,7 +81,7 @@ def navigation_payload(request, workspace):
     document = navigation_document(workspace).definition
     can = lambda code: has_permission(request.user, workspace, code, request=request)
     is_admin = is_workspace_administrator(request.user, workspace)
-    can_all_work = can("Issue.ViewAll") or can("Issue.ViewUnprojected")
+    can_all_work = can("Issue.ViewAll") or can("Issue.ViewUnprojected") or can("Issue.ViewManagedProjects")
     categories, routes, seen = [], [], set()
     # Codes and paths are validated against the application route registry. Database
     # titles are plain text; an edited document cannot introduce executable/external URLs.
