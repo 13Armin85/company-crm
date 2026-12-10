@@ -751,6 +751,10 @@ class EngineOptionsEndpoint(EngineAPIView):
             from plane.db.models import Project
 
             project = request.query_params.get("parent")
+            if request.query_params.get("record_scope") == "true":
+                if native_record is None or entity.adapter not in {"ticket", "task"}:
+                    raise ValidationError({"record": "برای انتخاب وضعیت، یک کار قابل مشاهده مشخص کنید."})
+                project = getattr(native_record, "project_id", None)
             if not project and config.get("provider") == "work_states":
                 rows = LookupValue.objects.filter(
                     category__workspace=entity.workspace,

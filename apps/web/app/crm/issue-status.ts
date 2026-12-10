@@ -1,6 +1,19 @@
-import type { Status } from "./types";
+import type { ProjectState, Status } from "./types";
 import { statusFa } from "./utils";
 import { WORK_STATUS_LABELS } from "./work-statuses";
+
+export function projectStateForStatus(states: ProjectState[], status: Status, nativeValue?: string) {
+  if (!nativeValue) return states.find((state) => state.status === status);
+  const exact = states.find((state) => state.id === nativeValue);
+  if (exact) return exact;
+  const title = WORK_STATUS_LABELS[nativeValue];
+  return title ? states.find((state) => stateTitleKey(state.name) === stateTitleKey(title)) : undefined;
+}
+
+export const stateTitleKey = (value: unknown) =>
+  stateNameFa(value)
+    .replace(/[\s\u200c\u200d]+/gu, " ")
+    .trim();
 
 /** Keep persisted state names and group keys intact; translate only their labels. */
 export function stateNameFa(name: unknown): string {

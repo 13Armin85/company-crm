@@ -21,6 +21,7 @@ import { entityDisplaySchema } from "./presentation";
 import { RelatedListPreview } from "./related-records";
 import { DuplicateFeedback, duplicateDetails } from "./duplicate-feedback";
 import { TicketDeadlineBadge } from "../ticket/deadline-badge";
+import { isWorkStatusField, workKanbanColumns } from "./kanban-statuses";
 
 export { ViewValue, appearance, numberText } from "./view-value";
 
@@ -256,6 +257,14 @@ export function ViewRenderer({
       ...data.results.map((row) => String(row.values[axis] ?? "")),
     ]),
   ];
+  const workStatusAxis = isWorkStatusField(fieldByCode.get(axis));
+  const boardColumns = workStatusAxis
+    ? workKanbanColumns(data.labels[axis])
+    : kanbanValues.map((value) => ({
+        value,
+        title: data.labels[axis]?.[value]?.title || value || "بدون مقدار",
+        values: new Set([value]),
+      }));
   const chosen = parseDateOnly(calendarDate)!,
     monthDays = jalaaliMonthLength(chosen.jy, chosen.jm),
     first = toGregorian(chosen.jy, chosen.jm, 1),
@@ -356,19 +365,20 @@ export function ViewRenderer({
       {definition.type === "kanban" &&
         (axis ? (
           <div className="engine-kanban-view">
-            {kanbanValues.map((value) => (
+            {boardColumns.map(({ value, title, values }) => (
               <section
                 key={value}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
                   const moving = dragged.current;
-                  if (moving && !data.labels[axis]?.[value]?.inactive) void onMove(moving, axis, value || null);
+                  if (moving && (workStatusAxis || !data.labels[axis]?.[value]?.inactive))
+                    void onMove(moving, axis, value || null);
                   dragged.current = null;
                 }}
               >
-                <h3>{data.labels[axis]?.[value]?.title || value || "بدون مقدار"}</h3>
-                {data.results.filter((row) => String(row.values[axis] ?? "") === value).map(card)}
+                <h3>{title}</h3>
+                {data.results.filter((row) => values.has(String(row.values[axis] ?? ""))).map(card)}
               </section>
             ))}
           </div>

@@ -315,7 +315,9 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
             </p>
             <IssueKanbanBoard
               issues={filtered}
-              onStatusChange={(issue, nextStatus) => updateStatus.mutate({ issue, status: nextStatus })}
+              onStatusChange={(issue, nextStatus, nativeValue) =>
+                updateStatus.mutate({ issue, status: nextStatus, nativeValue })
+              }
               readOnly={false}
               onCreate={canCreate ? () => setCreate(true, "issue") : undefined}
               transferMembers={members}

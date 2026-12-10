@@ -21,17 +21,18 @@ import { GripVertical, Plus } from "lucide-react";
 import { Avatar, IssueActionsMenu, PriorityBadge } from "./components";
 import type { Issue, Member, Project, ProjectState, Status } from "./types";
 import { statusFa, toFa } from "./utils";
+import { WORK_STATUS_LABELS, WORK_STATUS_UI } from "./work-statuses";
+import { kanbanStatusCode } from "./kanban-statuses";
 
-export const ISSUE_STATUS_COLUMNS: { id: Status; color: string }[] = [
-  { id: "Todo", color: "#9ca3af" },
-  { id: "In Progress", color: "#3b82f6" },
-  { id: "Review", color: "#8b5cf6" },
-  { id: "Done", color: "#10b981" },
-  { id: "Blocked", color: "#ef4444" },
+export const ISSUE_STATUS_COLUMNS = [
+  { id: "todo", color: "#9ca3af" },
+  { id: "queued", color: "#f59e0b" },
+  { id: "in_progress", color: "#3b82f6" },
+  { id: "done", color: "#10b981" },
 ];
 
 export const statusFromDropTarget = (id: UniqueIdentifier | undefined): Status | undefined =>
-  ISSUE_STATUS_COLUMNS.find((column) => column.id === id)?.id;
+  ISSUE_STATUS_COLUMNS.some((column) => column.id === id) ? WORK_STATUS_UI[String(id)] : undefined;
 
 /** Prefer the column under the pointer; fall back to overlap when the pointer sits between columns. */
 export const kanbanCollision: CollisionDetection = (args) => {
@@ -45,23 +46,34 @@ const columnTitle = (id: UniqueIdentifier | undefined, columns: { id: string; ti
   `«${columns.find((column) => column.id === id)?.title || "ستون"}»`;
 
 export const kanbanColumns = (states?: ProjectState[]) =>
-  states?.length
-    ? states.map((state) => ({
-        id: `state:${state.id}`,
-        status: state.status,
-        title: state.name,
-        color: state.color,
-        stateId: state.id,
-        category: workCategory({ group: state.group }),
-      }))
-    : ISSUE_STATUS_COLUMNS.map((column) => ({
-        id: column.id,
-        color: column.color,
-        status: column.id,
-        title: statusFa[column.id],
-        stateId: undefined,
-        category: UI_STATUS_CATEGORY[column.id] ?? ("todo" as WorkCategoryId),
-      }));
+  ISSUE_STATUS_COLUMNS.flatMap((column) => {
+    const title = WORK_STATUS_LABELS[column.id];
+    const state = states?.find((item) => kanbanStatusCode(item.name) === column.id);
+    if (states?.length && !state) return [];
+    const status = WORK_STATUS_UI[column.id];
+    return [
+      {
+        id: state ? `state:${state.id}` : column.id,
+        code: column.id,
+        status,
+        title,
+        color: state?.color || column.color,
+        stateId: state?.id,
+        category: state
+          ? workCategory({ group: state.group })
+          : (UI_STATUS_CATEGORY[status] ?? ("todo" as WorkCategoryId)),
+      },
+    ];
+  });
+
+/** Match exact workflow states; broad UI categories also contain list-only statuses. */
+export function matchesKanbanColumn(issue: Issue, column: ReturnType<typeof kanbanColumns>[number]) {
+  if (column.stateId && issue.stateId === column.stateId) return true;
+  if (issue.statusLabel) return kanbanStatusCode(issue.statusLabel) === column.code;
+  if (column.stateId) return false;
+  if (issue.scope === "workspace" && issue.statusCode) return issue.statusCode === column.code;
+  return statusFa[issue.status] === column.title;
+}
 
 /** Columns grouped by ن۶ category, in board order (empty categories are left out). */
 export const kanbanGroups = (columns: ReturnType<typeof kanbanColumns>) =>
@@ -268,10 +280,10 @@ export function IssueKanbanBoard({
       !readOnly &&
       issue &&
       target &&
-      (target.stateId ? issue.stateId !== target.stateId : issue.status !== target.status) &&
+      !matchesKanbanColumn(issue, target) &&
       canChangeIssueStatus(issue, user?.id, (code) => access?.can(code) === true)
     )
-      onStatusChange(issue, target.status, target.stateId);
+      onStatusChange(issue, target.status, target.stateId || target.code);
   };
 
   return (
@@ -311,11 +323,7 @@ export function IssueKanbanBoard({
               {group.title}{" "}
               <b>
                 {toFa(
-                  issues.filter((issue) =>
-                    group.columns.some((column) =>
-                      column.stateId ? issue.stateId === column.stateId : issue.status === column.status
-                    )
-                  ).length
+                  issues.filter((issue) => group.columns.some((column) => matchesKanbanColumn(issue, column))).length
                 )}
               </b>
             </h3>
@@ -324,9 +332,7 @@ export function IssueKanbanBoard({
                 <KanbanColumn
                   key={column.id}
                   {...column}
-                  issues={issues.filter((issue) =>
-                    column.stateId ? issue.stateId === column.stateId : issue.status === column.status
-                  )}
+                  issues={issues.filter((issue) => matchesKanbanColumn(issue, column))}
                   project={project}
                   transferPresentation={transferPresentation}
                   onCreate={readOnly ? undefined : onCreate}

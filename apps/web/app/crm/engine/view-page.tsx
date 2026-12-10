@@ -23,6 +23,7 @@ import { PageSettingsButton } from "./page-settings-button";
 import { RecordSummaryDrawer } from "./record-drawer";
 import { RecordImport } from "./record-import";
 import { DuplicateFeedback, duplicateDetails } from "./duplicate-feedback";
+import { isWorkStatusField, resolveWorkKanbanValue } from "./kanban-statuses";
 import type {
   ViewDefinition,
   ViewField,
@@ -622,11 +623,32 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
   };
   const move = async (row: ViewRow, field: string, value: FieldValue) => {
     if (field.includes(".")) return;
+    let targetValue = value;
+    const metadata = fields.find((item) => item.code === field);
+    if (definition?.type === "kanban" && metadata && isWorkStatusField(metadata)) {
+      try {
+        targetValue = await resolveWorkKanbanValue(
+          metadata,
+          row.id,
+          String(value),
+          async (optionField, params) =>
+            (
+              await api.get(
+                `${enginePath(slug)}/entities/${optionField.options_entity || code}/options/${optionField.field_code}/`,
+                { params }
+              )
+            ).data
+        );
+      } catch (error) {
+        useUIStore.getState().toast(errorMessage(error, "انتقال کار به ستون مقصد انجام نشد"), "error");
+        return;
+      }
+    }
     try {
       await mutation.mutateAsync({
         path: `entities/${code}/records/${row.id}/`,
         method: "patch",
-        data: { values: { [field]: value }, revision: row.revision },
+        data: { values: { [field]: targetValue }, revision: row.revision },
       });
     } catch {
       /* Mutation presents the server error; query data remains unchanged. */

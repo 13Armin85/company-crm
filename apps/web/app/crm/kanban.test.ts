@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ISSUE_STATUS_COLUMNS, KanbanReference, kanbanColumns, kanbanGroups, statusFromDropTarget } from "./kanban";
+import {
+  ISSUE_STATUS_COLUMNS,
+  KanbanReference,
+  kanbanColumns,
+  kanbanGroups,
+  matchesKanbanColumn,
+  statusFromDropTarget,
+} from "./kanban";
+import { WORK_STATUS_LABELS, WORK_STATUS_UI } from "./work-statuses";
+import type { Issue } from "./types";
 
 describe("kanban ticket numbers", () => {
   const base = { projectIdentifier: "PRJ000007", sequenceId: 12 };
@@ -27,32 +36,29 @@ describe("kanban ticket numbers", () => {
 });
 
 describe("CRM kanban statuses", () => {
-  it("provides every supported workflow status as a drop target", () => {
-    expect(ISSUE_STATUS_COLUMNS.map((column) => column.id)).toEqual([
-      "Todo",
-      "In Progress",
-      "Review",
-      "Done",
-      "Blocked",
-    ]);
+  it("provides only the four requested statuses, in order", () => {
+    expect(ISSUE_STATUS_COLUMNS.map((column) => column.id)).toEqual(["todo", "queued", "in_progress", "done"]);
   });
 
   it("only accepts workflow columns as status drop targets", () => {
-    expect(statusFromDropTarget("Review")).toBe("Review");
+    expect(statusFromDropTarget("queued")).toBe("Todo");
+    expect(statusFromDropTarget("review")).toBeUndefined();
     expect(statusFromDropTarget("issue-id")).toBeUndefined();
     expect(statusFromDropTarget(undefined)).toBeUndefined();
   });
 
   it("uses the project's actual state IDs as drop targets", () => {
     const columns = kanbanColumns([
-      { id: "project-review", name: "منتظر بررسی", group: "started", color: "#456", status: "Review" },
+      { id: "project-doing", name: "در حال انجام", group: "started", color: "#456", status: "In Progress" },
+      { id: "project-review", name: "در دست بررسی", group: "started", color: "#789", status: "Review" },
     ]);
     expect(columns).toEqual([
       {
-        id: "state:project-review",
-        stateId: "project-review",
-        status: "Review",
-        title: "منتظر بررسی",
+        id: "state:project-doing",
+        stateId: "project-doing",
+        code: "in_progress",
+        status: "In Progress",
+        title: "در حال انجام",
         color: "#456",
         category: "in_progress",
       },
@@ -63,7 +69,7 @@ describe("CRM kanban statuses", () => {
     const groups = kanbanGroups(
       kanbanColumns([
         { id: "a", name: "Backlog", group: "backlog", color: "#1", status: "Todo" },
-        { id: "b", name: "Doing", group: "started", color: "#2", status: "In Progress" },
+        { id: "b", name: "در حال انجام", group: "started", color: "#2", status: "In Progress" },
         { id: "c", name: "Done", group: "completed", color: "#3", status: "Done" },
         { id: "d", name: "لغو", group: "cancelled", color: "#4", status: "Done" },
       ])
@@ -71,13 +77,36 @@ describe("CRM kanban statuses", () => {
     expect(groups.map((group) => [group.title, group.columns.map((column) => column.id)])).toEqual([
       ["انجام‌نشده", ["state:a"]],
       ["در حال انجام", ["state:b"]],
-      ["انجام‌شده", ["state:c", "state:d"]],
+      ["انجام‌شده", ["state:c"]],
     ]);
     const plain = kanbanGroups(kanbanColumns());
     expect(plain.find((group) => group.category === "in_progress")?.columns.map((column) => column.id)).toEqual([
-      "In Progress",
-      "Review",
-      "Blocked",
+      "in_progress",
     ]);
+  });
+
+  it("keeps list-only statuses out of broad todo, started and completed columns", () => {
+    const columns = kanbanColumns();
+    expect(columns.map((column) => column.title)).toEqual(["باز", "در صف انجام", "در حال انجام", "انجام شده"]);
+    for (const [code, label] of Object.entries(WORK_STATUS_LABELS)) {
+      const issue = { scope: "workspace", statusCode: code, statusLabel: label, status: WORK_STATUS_UI[code] } as Issue;
+      const matches = columns.filter((column) => matchesKanbanColumn(issue, column));
+      expect(matches.map((column) => column.code)).toEqual(
+        ["todo", "queued", "in_progress", "done"].includes(code) ? [code] : []
+      );
+      expect(
+        columns.filter((column) =>
+          matchesKanbanColumn({ ...issue, scope: "project", statusCode: "state-uuid" }, column)
+        )
+      ).toEqual(matches);
+    }
+  });
+  it("keeps equivalent legacy project states in the same column without including other statuses", () => {
+    const [queued] = kanbanColumns([
+      { id: "legacy-backlog", name: "Backlog", group: "backlog", color: "#1", status: "Todo" },
+      { id: "current-queued", name: "در صف انجام", group: "backlog", color: "#2", status: "Todo" },
+    ]);
+    expect(matchesKanbanColumn({ stateId: "current-queued", statusLabel: "در صف انجام" } as Issue, queued)).toBe(true);
+    expect(matchesKanbanColumn({ stateId: "analysis", statusLabel: "در انتظار تحلیل" } as Issue, queued)).toBe(false);
   });
 });

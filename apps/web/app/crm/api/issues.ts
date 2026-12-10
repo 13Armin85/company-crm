@@ -6,6 +6,8 @@ import { mapIssue, mapState, mapWorkspaceTask } from "./mappers";
 import { statusFa } from "../utils";
 import { useProjects } from "./projects";
 import { workspaceMembers } from "./workspace";
+import { projectStateForStatus } from "../issue-status";
+import { WORK_STATUS_LABELS } from "../work-statuses";
 
 export const useIssues = (providedSlug?: string, projectId?: string, enabled = true) => {
   const slug = useSlug(providedSlug),
@@ -125,7 +127,7 @@ export const useUpdateIssueStatus = (slug: string) => {
       const states = unwrap<Record<string, unknown>[]>(
         (await api.get(`/api/workspaces/${slug}/projects/${issue.projectId}/states/`)).data
       ).map(mapState);
-      const target = states.find((state) => (nativeValue ? state.id === nativeValue : state.status === status));
+      const target = projectStateForStatus(states, status, nativeValue);
       if (!target)
         throw new Error(
           `پروژهٔ «${issue.projectName || issue.projectIdentifier}» وضعیتی از نوع «${statusFa[status]}» ندارد؛ در تنظیمات پروژه، بخش وضعیت‌ها، آن را اضافه کنید یا کار را به ستون دیگری ببرید.`
@@ -139,7 +141,18 @@ export const useUpdateIssueStatus = (slug: string) => {
       await client.cancelQueries({ queryKey: ["issues", slug] });
       const snapshots = client.getQueriesData<Issue[]>({ queryKey: ["issues", slug] });
       // Project boards group cards by state id, so move that too or the card snaps back until refetch.
-      const moved = issue.scope === "project" && nativeValue ? { status, stateId: nativeValue } : { status };
+      const moved =
+        issue.scope === "project" && nativeValue
+          ? {
+              status,
+              ...(WORK_STATUS_LABELS[nativeValue] ? {} : { stateId: nativeValue, statusCode: nativeValue }),
+              statusLabel:
+                WORK_STATUS_LABELS[nativeValue] ||
+                issue.statusOptions?.find((option) => option.id === nativeValue)?.title,
+            }
+          : issue.scope === "workspace" && nativeValue
+            ? { status, statusCode: nativeValue, statusLabel: WORK_STATUS_LABELS[nativeValue] }
+            : { status };
       client.setQueriesData<Issue[]>({ queryKey: ["issues", slug] }, (old) =>
         Array.isArray(old) ? old.map((item) => (item.id === issue.id ? { ...item, ...moved } : item)) : old
       );
