@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { AlignStartHorizontal } from "lucide-react";
@@ -78,6 +78,35 @@ function IncomingLinks({ id }: { id: string }) {
   );
 }
 
+function TicketDescription({ text = "" }: { text?: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  const limit = 260;
+  const long = text.length > limit;
+  const line = long && !expanded ? `${text.slice(0, limit).trimEnd()}…` : text;
+  return (
+    <>
+      <h2>
+        <AlignStartHorizontal size={17} aria-hidden="true" /> شرح درخواست
+      </h2>
+      <p id={id} className={line ? "ticket-description-text" : "ticket-muted"}>
+        {line || "شرحی ثبت نشده است."}
+      </p>
+      {long && (
+        <button
+          type="button"
+          className="ticket-description-toggle"
+          aria-expanded={expanded}
+          aria-controls={id}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "خلاصهٔ شرح" : "نمایش کامل شرح"}
+        </button>
+      )}
+    </>
+  );
+}
+
 export function TicketRecordWorkspace({
   record,
   actions,
@@ -126,6 +155,9 @@ export function TicketRecordWorkspace({
     setEditing(false);
   };
   const facts: [string, ReactNode][] = [];
+  const dateOptions = { year: "numeric", hour: "2-digit", minute: "2-digit" } as const;
+  const createdLabel = record.created_at ? persianDate(record.created_at, dateOptions) : "";
+  const updatedLabel = record.updated_at ? persianDate(record.updated_at, dateOptions) : "";
   if (assignee && !assignees.length) facts.push(["مسئول", "بدون مسئول"]);
   if (people.data?.length) facts.push(["مسئول", people.data.map((person) => person.title).join("، ")]);
   if (!record.is_active) facts.push(["فعالیت رکورد", "غیرفعال"]);
@@ -133,14 +165,14 @@ export function TicketRecordWorkspace({
     facts.push([
       "ایجاد",
       <time key="created" dateTime={record.created_at}>
-        {persianDate(record.created_at, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
+        {createdLabel}
       </time>,
     ]);
-  if (record.updated_at && record.updated_at !== record.created_at)
+  if (updatedLabel && updatedLabel !== createdLabel)
     facts.push([
       "آخرین تغییر",
       <time key="updated" dateTime={record.updated_at}>
-        {persianDate(record.updated_at, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
+        {updatedLabel}
       </time>,
     ]);
   return (
@@ -155,12 +187,7 @@ export function TicketRecordWorkspace({
           onEdit: record.can_edit ? () => setEditing(true) : undefined,
           overview: (
             <section className="ticket-overview" aria-label="اطلاعات تیکت">
-              <h2>
-                <AlignStartHorizontal size={17} aria-hidden="true" /> شرح درخواست
-              </h2>
-              <p className={description ? "ticket-description-text" : "ticket-muted"}>
-                {description || "شرحی ثبت نشده است."}
-              </p>
+              <TicketDescription text={description} />
               <EntityRecordSummary code="ticket" id={id} excludeFields={omitted} />
             </section>
           ),

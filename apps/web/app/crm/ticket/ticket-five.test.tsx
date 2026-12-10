@@ -524,7 +524,7 @@ describe("summary helpers and permissions", () => {
 });
 
 describe("ticket detail workspace", () => {
-  it("renders a single heading and keeps configured fields beyond the core facts", () => {
+  it("groups title, description and deadline above activity without repeating core facts", () => {
     const record = {
       id: "t1",
       entity: "ticket",
@@ -551,17 +551,50 @@ describe("ticket detail workspace", () => {
         labels: {},
       });
     });
+    const overview = html.slice(html.indexOf('class="ticket-at-a-glance"'), html.indexOf('class="ticket-activity"'));
+    expect(overview).toContain("خطای درگاه نمونه");
+    expect(overview).toContain("شرح کامل و قابل مشاهده");
+    expect(overview).toContain("مهلت انجام");
+    expect(overview).toContain("زمان باقی‌مانده");
+    expect(overview).not.toContain("در جریان");
     expect(html.match(/خطای درگاه نمونه/g)).toHaveLength(1);
     expect(html.match(/TKT-00042/g)).toHaveLength(1);
     expect(html.match(/فوری/g)).toHaveLength(1);
-    expect(html).toContain("شرح کامل و قابل مشاهده");
     expect(html).toContain("درگاه پرداخت");
-    expect(html).toContain("مهلت انجام");
     expect(html).toContain("آخرین تغییر");
     expect(html).toContain("گردش کار");
     expect(html).toContain("یادداشت‌های داخلی");
     expect(html).not.toContain("مسیر کوتاه");
     expect(html).not.toContain("مشخصات تیکت");
+  });
+
+  it("previews a long description and avoids repeating identical visible timestamps", () => {
+    const html = withClient(
+      <TicketRecordWorkspace
+        record={{
+          id: "t1",
+          entity: "ticket",
+          subtype: null,
+          title: "درخواست طولانی",
+          number: "TKT-42",
+          values: { description: `${"شرح درخواست ".repeat(45)}ادامهٔ شرح درخواست` },
+          revision: 1,
+          is_active: true,
+          created_at: "2026-12-10T09:00:00Z",
+          updated_at: "2026-12-10T09:00:30Z",
+          can_edit: false,
+          can_delete: false,
+          native_url: null,
+        }}
+        actions={[]}
+      />,
+      (client) => client.setQueryData(["ticket-core", "", "t1"], card({ can: { ...base.can, set_target: true } }))
+    );
+    expect(html).toContain("نمایش کامل شرح");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain("ادامهٔ شرح درخواست");
+    expect(html).not.toContain("آخرین تغییر");
+    expect(html).toContain("تنظیم مهلت");
   });
 });
 

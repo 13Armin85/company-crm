@@ -4,12 +4,25 @@
 }
 .ticket-workspace .ticket-core-page {
   margin: 0;
-  gap: 14px;
+  gap: 12px;
+}
+.ticket-at-a-glance,
+.ticket-core-page .ticket-activity {
+  min-inline-size: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.ticket-at-a-glance {
+  border-block-start: 3px solid var(--accent);
+  --ticket-inset: clamp(12px, 2cqi, 20px);
 }
 .ticket-core-page .ticket-header {
-  gap: 14px;
-  padding: clamp(14px, 2.4cqi, 25px);
-  border-block-start: 3px solid var(--accent);
+  gap: 8px;
+  padding: 12px var(--ticket-inset);
+  border: 0;
+  border-radius: 0;
+  background: none;
 }
 .ticket-heading {
   min-inline-size: 0;
@@ -39,16 +52,11 @@
   min-block-size: 38px;
 }
 .ticket-core-page .ticket-header-facts {
-  border-block-start: 1px solid var(--border);
-  padding-block-start: 12px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
-  gap: 10px 18px;
+  gap: 4px 16px;
 }
 .ticket-core-page .ticket-header-facts > div {
-  display: grid;
-  align-content: start;
-  gap: 3px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
@@ -58,19 +66,16 @@
 .ticket-priority.is-important {
   color: var(--red);
 }
-.ticket-core-page .ticket-core-grid {
+.ticket-overview-body {
+  display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(290px, 340px);
-  gap: 14px;
-}
-.ticket-overview,
-.ticket-core-page .ticket-activity {
-  min-inline-size: 0;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  margin-inline: var(--ticket-inset);
+  border-block-start: 1px solid var(--border);
 }
 .ticket-overview {
-  padding: 14px 16px;
+  min-inline-size: 0;
+  padding-block: 10px 12px;
+  padding-inline: 0 var(--ticket-inset);
   overflow-wrap: anywhere;
 }
 .ticket-overview > h2 {
@@ -85,8 +90,18 @@
 }
 .ticket-description-text {
   margin: 0;
-  line-height: 1.85;
+  line-height: 1.75;
   white-space: pre-wrap;
+}
+.ticket-description-toggle {
+  border: 0;
+  padding: 5px 0 0;
+  background: none;
+  color: var(--engine-link-color, var(--accent));
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-decoration: underline;
+  cursor: pointer;
 }
 .ticket-overview .engine-record-summary {
   margin-block: 12px 0;
@@ -123,20 +138,65 @@
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
-.ticket-core-page .ticket-target {
-  padding: 14px;
-  gap: 10px;
+.ticket-core-page .ticket-target-inline {
+  min-inline-size: 0;
+  padding: 10px 0 12px;
+  padding-inline-start: var(--ticket-inset);
+  gap: 6px;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+}
+.ticket-target-inline .ticket-target-overview {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.ticket-target-inline .ticket-target-overview > div {
+  gap: 2px;
+}
+.ticket-target-inline .ticket-target-budget strong {
+  font-size: 0.95rem;
+}
+.ticket-target-inline .ticket-target-clock {
+  padding: 0;
+  border: 0;
+}
+.ticket-target-inline .ticket-target-dates {
+  gap: 3px;
+}
+.ticket-target-inline .ticket-target-dates > div {
+  grid-template-columns: max-content minmax(0, 1fr);
 }
 .ticket-core-page .ticket-target-dates time {
   font-size: var(--fs-sm);
+  white-space: normal;
 }
-@container (max-width: 760px) {
-  .ticket-core-page .ticket-core-grid {
+.ticket-target-inline .ticket-card-footer {
+  margin: 0;
+  padding-block-start: 3px;
+  border: 0;
+}
+.ticket-target-inline .ticket-card-footer .button {
+  min-block-size: 32px;
+  padding-block: 4px;
+}
+@container (max-width: 680px) {
+  .ticket-overview-body {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ticket-core-page .ticket-target-overview,
-  .ticket-core-page .ticket-target-dates {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .ticket-overview {
+    padding-inline: 0;
+  }
+  .ticket-core-page .ticket-target-inline {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border);
   }
 }
 

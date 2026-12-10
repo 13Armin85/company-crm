@@ -168,6 +168,7 @@ function ActionButton({
 export function TargetCard({
   deadline,
   readOnly,
+  inline = false,
   onSetTarget,
   onExtension,
   onDecide,
@@ -175,6 +176,7 @@ export function TargetCard({
 }: {
   deadline: TicketDeadline;
   readOnly?: boolean;
+  inline?: boolean;
   onSetTarget: () => void;
   onExtension: () => void;
   onDecide: (approve: boolean) => void;
@@ -188,51 +190,66 @@ export function TargetCard({
   const end = ticketEndAt(deadline);
   const budget = deadline.target_minutes ?? (deadline.duration_days ? deadline.duration_days * 1440 : null);
   const running = Boolean(deadline.started_at);
+  const showClock = running && (deadline.state !== "closed" || Boolean(deadline.stopped_at));
+  const showBadge = !inline || deadline.state === "near_due" || deadline.state === "overdue";
   return (
-    <section className={`ticket-card ticket-target ticket-tone-${presentation.tone}`} aria-labelledby={headingId}>
+    <section
+      className={`ticket-card ticket-target ticket-tone-${presentation.tone}${inline ? " ticket-target-inline" : ""}`}
+      aria-labelledby={headingId}
+    >
       <header className="ticket-target-heading">
         <h3 id={headingId}>
           <CalendarClock size={17} aria-hidden />
           مهلت انجام
         </h3>
-        <span className={`ticket-pill ticket-pill-${presentation.tone}`}>
-          <Icon size={13} aria-hidden />
-          {presentation.label}
-        </span>
+        {showBadge && (
+          <span className={`ticket-pill ticket-pill-${presentation.tone}`}>
+            <Icon size={13} aria-hidden />
+            {presentation.label}
+          </span>
+        )}
       </header>
       <div className="ticket-target-overview">
-        <div className="ticket-target-budget">
-          <span>مهلت کل</span>
-          <strong>{durationLabel(budget)}</strong>
-        </div>
-        <div className="ticket-target-clock">
-          <span>
-            {deadline.state === "closed"
-              ? "زمان ثبت‌شده"
-              : deadline.state === "overdue"
-                ? "تأخیر از مهلت"
-                : deadline.target_at
-                  ? "زمان باقی‌مانده"
-                  : "زمان سپری‌شده"}
-          </span>
-          {running ? (
-            <TicketCountdown
-              target={deadline.target_at}
-              started={deadline.started_at}
-              stopped={deadline.stopped_at}
-              active={deadline.state !== "closed"}
-            />
-          ) : (
-            <strong className="ticket-target-awaiting">هنوز شروع نشده</strong>
-          )}
-        </div>
+        {(!inline || budget !== null || !showClock) && (
+          <div className="ticket-target-budget">
+            {(!inline || budget !== null) && <span>مهلت کل</span>}
+            <strong>{durationLabel(budget)}</strong>
+          </div>
+        )}
+        {(!inline || showClock || (budget !== null && deadline.state !== "closed")) && (
+          <div className="ticket-target-clock">
+            {(!inline || showClock) && (
+              <span>
+                {deadline.state === "closed"
+                  ? "زمان ثبت‌شده"
+                  : deadline.state === "overdue"
+                    ? "تأخیر از مهلت"
+                    : deadline.target_at
+                      ? "زمان باقی‌مانده"
+                      : "زمان سپری‌شده"}
+              </span>
+            )}
+            {running ? (
+              <TicketCountdown
+                target={deadline.target_at}
+                started={deadline.started_at}
+                stopped={deadline.stopped_at}
+                active={deadline.state !== "closed"}
+              />
+            ) : (
+              <strong className="ticket-target-awaiting">هنوز شروع نشده</strong>
+            )}
+          </div>
+        )}
       </div>
       {percent !== null && (
         <div className="ticket-target-progress">
-          <div>
-            <span>مصرف مهلت</span>
-            <span>{faDigits(Math.round(percent))}٪</span>
-          </div>
+          {!inline && (
+            <div>
+              <span>مصرف مهلت</span>
+              <span>{faDigits(Math.round(percent))}٪</span>
+            </div>
+          )}
           <div
             className="ticket-track-bar"
             role="progressbar"
@@ -248,28 +265,34 @@ export function TargetCard({
       )}
       {running || end ? (
         <dl className="ticket-target-dates">
-          <div>
-            <dt>شروع انجام</dt>
-            <dd>
-              {deadline.started_at ? (
-                <time dateTime={deadline.started_at}>
-                  {persianDate(deadline.started_at, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                </time>
-              ) : (
-                "—"
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>تاریخ پایان تیکت</dt>
-            <dd>
-              {end ? (
-                <time dateTime={end}>{persianDate(end, { year: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
-              ) : (
-                "—"
-              )}
-            </dd>
-          </div>
+          {(!inline || deadline.started_at) && (
+            <div>
+              <dt>شروع انجام</dt>
+              <dd>
+                {deadline.started_at ? (
+                  <time dateTime={deadline.started_at}>
+                    {persianDate(deadline.started_at, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  </time>
+                ) : (
+                  "—"
+                )}
+              </dd>
+            </div>
+          )}
+          {(!inline || end) && (
+            <div>
+              <dt>تاریخ پایان تیکت</dt>
+              <dd>
+                {end ? (
+                  <time dateTime={end}>
+                    {persianDate(end, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  </time>
+                ) : (
+                  "—"
+                )}
+              </dd>
+            </div>
+          )}
         </dl>
       ) : null}
       {deadline.state === "overdue" && deadline.last_delay_report && (
@@ -282,7 +305,8 @@ export function TargetCard({
         <div className="ticket-pending" role="status">
           <strong>تمدید در انتظار تأیید {pending.approver}</strong>
           <span>
-            موعد فعلی همچنان {pending.previous_target_text} است؛ موعد پیشنهادی {pending.requested_target_text}.
+            {!inline && `موعد فعلی همچنان ${pending.previous_target_text} است. `}
+            موعد پیشنهادی {pending.requested_target_text}.
           </span>
           <span className="ticket-muted">دلیل: {pending.reason}</span>
           {deadline.can.decide_extension && (
@@ -1277,72 +1301,92 @@ export function TicketCorePanel({
   const close = () => setOpen(null);
   const selectAction = (action: HeaderAction) =>
     setOpen(action === "refer" ? { kind: "refer", mode: "refer" } : { kind: action });
+  const header = (
+    <TicketHeader
+      card={page ? { ...data, title: page.title, number: page.number || data.number } : data}
+      page={Boolean(page)}
+      onAction={selectAction}
+      onEdit={page?.onEdit}
+      extraActions={page?.actions}
+      extraFacts={page?.facts}
+    />
+  );
+  const deadline = (
+    <TargetCard
+      deadline={data.deadline}
+      readOnly={data.read_only}
+      inline={Boolean(page)}
+      onSetTarget={() => setOpen({ kind: "target" })}
+      onExtension={() => setOpen({ kind: "extension" })}
+      onDecide={(approve) => setOpen({ kind: "decide", approve })}
+      onReport={() => setOpen({ kind: "delay" })}
+    />
+  );
+  const activity = (
+    <div className="ticket-activity">
+      <TicketTabs
+        active={tab}
+        onChange={setTab}
+        prefix={prefix}
+        extraTabs={
+          page
+            ? [
+                ["workflow", "گردش کار"],
+                ["notes", "یادداشت‌های داخلی"],
+              ]
+            : undefined
+        }
+        counts={{
+          referrals: data.referrals.length,
+          children: data.details.children.length,
+        }}
+      />
+      <div role="tabpanel" id={`${prefix}-tabpanel-${tab}`} aria-labelledby={`${prefix}-tab-${tab}`} tabIndex={0}>
+        {tab === "history" && <TicketHistory id={id} inTab />}
+        {tab === "portal" && <PortalTab id={id} />}
+        {tab === "referrals" && (
+          <section className="ticket-history" aria-label="ارجاع‌ها">
+            <ReferralList card={data} />
+          </section>
+        )}
+        {tab === "related" && (
+          <>
+            <RelatedRecords code="ticket" id={id} />
+            {page?.inverseRelations}
+          </>
+        )}
+        {tab === "workflow" && page?.workflow}
+        {tab === "notes" && page?.notes}
+        {tab === "children" && (
+          <section className="ticket-history" aria-label="زیرتیکت‌ها">
+            <ChildrenList card={data} onParent={() => setOpen({ kind: "parent" })} />
+          </section>
+        )}
+      </div>
+    </div>
+  );
   return (
     <div className={`ticket-core${page ? " ticket-core-page" : ""}`}>
-      <TicketHeader
-        card={page ? { ...data, title: page.title, number: page.number || data.number } : data}
-        page={Boolean(page)}
-        onAction={selectAction}
-        onEdit={page?.onEdit}
-        extraActions={page?.actions}
-        extraFacts={page?.facts}
-      />
-      <div className="ticket-core-grid">
-        <div className="ticket-core-main">
-          {page?.overview}
-          <div className="ticket-activity">
-            <TicketTabs
-              active={tab}
-              onChange={setTab}
-              prefix={prefix}
-              extraTabs={
-                page
-                  ? [
-                      ["workflow", "گردش کار"],
-                      ["notes", "یادداشت‌های داخلی"],
-                    ]
-                  : undefined
-              }
-              counts={{
-                referrals: data.referrals.length,
-                children: data.details.children.length,
-              }}
-            />
-            <div role="tabpanel" id={`${prefix}-tabpanel-${tab}`} aria-labelledby={`${prefix}-tab-${tab}`} tabIndex={0}>
-              {tab === "history" && <TicketHistory id={id} inTab />}
-              {tab === "portal" && <PortalTab id={id} />}
-              {tab === "referrals" && (
-                <section className="ticket-history" aria-label="ارجاع‌ها">
-                  <ReferralList card={data} />
-                </section>
-              )}
-              {tab === "related" && (
-                <>
-                  <RelatedRecords code="ticket" id={id} />
-                  {page?.inverseRelations}
-                </>
-              )}
-              {tab === "workflow" && page?.workflow}
-              {tab === "notes" && page?.notes}
-              {tab === "children" && (
-                <section className="ticket-history" aria-label="زیرتیکت‌ها">
-                  <ChildrenList card={data} onParent={() => setOpen({ kind: "parent" })} />
-                </section>
-              )}
+      {page ? (
+        <>
+          <section className="ticket-at-a-glance" aria-label="خلاصه تیکت">
+            {header}
+            <div className="ticket-overview-body">
+              {page.overview}
+              {deadline}
             </div>
+          </section>
+          {activity}
+        </>
+      ) : (
+        <>
+          {header}
+          <div className="ticket-core-grid">
+            <div className="ticket-core-main">{activity}</div>
+            <aside className="ticket-core-side">{deadline}</aside>
           </div>
-        </div>
-        <aside className="ticket-core-side">
-          <TargetCard
-            deadline={data.deadline}
-            readOnly={data.read_only}
-            onSetTarget={() => setOpen({ kind: "target" })}
-            onExtension={() => setOpen({ kind: "extension" })}
-            onDecide={(approve) => setOpen({ kind: "decide", approve })}
-            onReport={() => setOpen({ kind: "delay" })}
-          />
-        </aside>
-      </div>
+        </>
+      )}
       {open?.kind === "target" && <TargetDialog id={id} deadline={data.deadline} onClose={close} />}
       {open?.kind === "extension" && <ExtensionDialog id={id} onClose={close} />}
       {open?.kind === "decide" && <DecideDialog id={id} card={data} approve={open.approve} onClose={close} />}

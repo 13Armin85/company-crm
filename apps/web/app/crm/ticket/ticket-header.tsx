@@ -49,7 +49,7 @@ export function TicketHeader({
   const change = useChangeTicketStatus(card.id);
   const facts: [string, ReactNode][] = [
     ...extraFacts,
-    ["نوع", d.type || "—"],
+    ["نوع", d.type || (page ? null : "—")],
     [
       "اولویت",
       <span
@@ -68,10 +68,12 @@ export function TicketHeader({
               <Link to={`/entities/${row.entity || "customer"}/${row.id}`}>{row.title}</Link>
             </span>
           ))
-        : "—",
+        : page
+          ? null
+          : "—",
     ],
     ["پروژه", d.project || "بدون پروژه"],
-    ["ثبت‌کننده", d.creator || "—"],
+    ["ثبت‌کننده", d.creator || (page ? null : "—")],
   ];
   const menu: [HeaderAction, string, boolean][] = [["contact", "حل در تماس", !card.read_only && card.can.contact]];
   const Heading = page ? "h1" : "h2";
@@ -175,12 +177,14 @@ export function TicketHeader({
         </small>
       )}
       <dl className="ticket-header-facts">
-        {facts.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
+        {facts
+          .filter(([, value]) => value !== null)
+          .map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
       </dl>
     </header>
   );
