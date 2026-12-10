@@ -26,9 +26,9 @@ import {
   OverdueBanner,
   ReferralCard,
   TargetCard,
-  TicketDetailsCard,
   TicketHistory,
 } from "./ticket-panel";
+import { TicketRecordWorkspace } from "../engine/ticket-record-workspace";
 import { isUnassignedEntry } from "../role-queue-model";
 import { ticketActionPermissions } from "../access/permission-map";
 
@@ -175,9 +175,9 @@ describe("target card states (section 6.2)", () => {
       can: { ...base.can, request_extension: false },
     });
     expect(html).toContain("تعیین نشده");
-    expect(html).not.toContain("تعیین مهلت و مدت انجام");
+    expect(html).not.toContain("تنظیم مهلت");
     const manager = target({ state: "none", target_minutes: null, can: { ...base.can, set_target: true } });
-    expect(manager).toContain("تعیین مهلت و مدت انجام");
+    expect(manager).toContain("تنظیم مهلت");
   });
 
   it("explains that the clock starts with the first start", () => {
@@ -245,8 +245,7 @@ describe("target card states (section 6.2)", () => {
     });
     expect(html).toContain("تمدید در انتظار تأیید manager");
     expect(html).toContain("موعد فعلی همچنان دوشنبه ۱۱:۰۰ است");
-    expect(html).toContain("disabled");
-    expect(html).toContain("یک درخواست تمدید در انتظار تأیید است.");
+    expect(html).not.toContain("درخواست تمدید</button>");
     expect(html).not.toContain("تأیید تمدید");
   });
 
@@ -524,30 +523,45 @@ describe("summary helpers and permissions", () => {
   });
 });
 
-describe("core fields (ن۱)", () => {
-  it("shows creator, type, priority, parent and children with links", () => {
-    const html = renderToStaticMarkup(
-      <MemoryRouter>
-        <TicketDetailsCard card={card()} onParent={noop} />
-      </MemoryRouter>
-    );
-    expect(html).toContain("ثبت‌کننده");
-    expect(html).toContain("colleague");
-    expect(html).toContain("پشتیبانی");
-    expect(html).toContain("فوری");
-    expect(html).not.toContain('href="/entities/ticket/p1"');
-    expect(html).not.toContain("زیرتیکت‌ها");
-    expect(html).not.toContain("تغییر تیکت والد");
-    const hidden = renderToStaticMarkup(
-      <MemoryRouter>
-        <TicketDetailsCard
-          card={card({}, { details: { ...details, parent: null, parent_hidden: true }, read_only: true })}
-          onParent={noop}
-        />
-      </MemoryRouter>
-    );
-    expect(hidden).not.toContain("تیکت والد خارج از دسترسی شماست");
-    expect(hidden).not.toContain("تعیین تیکت والد");
+describe("ticket detail workspace", () => {
+  it("renders a single heading and keeps configured fields beyond the core facts", () => {
+    const record = {
+      id: "t1",
+      entity: "ticket",
+      subtype: null,
+      title: "خطای درگاه نمونه",
+      number: "TKT-00042",
+      values: { rich_description: "<p>شرح کامل و قابل مشاهده</p>" },
+      revision: 1,
+      is_active: true,
+      created_at: "2026-12-10T09:00:00Z",
+      updated_at: "2026-12-10T10:00:00Z",
+      can_edit: true,
+      can_delete: false,
+      native_url: null,
+    };
+    const html = withClient(<TicketRecordWorkspace record={record} actions={[]} />, (client) => {
+      client.setQueryData(["ticket-core", "", "t1"], card());
+      client.setQueryData(["entity-engine", "", "summary", "entities/ticket/records/t1/summary/"], {
+        fields: [
+          { field: "title", value: record.title, title: "عنوان", kind: "short_text" },
+          { field: "priority", value: "فوری", title: "اولویت", kind: "short_text" },
+          { field: "subsystem", value: "درگاه پرداخت", title: "زیرسیستم", kind: "short_text" },
+        ],
+        labels: {},
+      });
+    });
+    expect(html.match(/خطای درگاه نمونه/g)).toHaveLength(1);
+    expect(html.match(/TKT-00042/g)).toHaveLength(1);
+    expect(html.match(/فوری/g)).toHaveLength(1);
+    expect(html).toContain("شرح کامل و قابل مشاهده");
+    expect(html).toContain("درگاه پرداخت");
+    expect(html).toContain("مهلت انجام");
+    expect(html).toContain("آخرین تغییر");
+    expect(html).toContain("گردش کار");
+    expect(html).toContain("یادداشت‌های داخلی");
+    expect(html).not.toContain("مسیر کوتاه");
+    expect(html).not.toContain("مشخصات تیکت");
   });
 });
 

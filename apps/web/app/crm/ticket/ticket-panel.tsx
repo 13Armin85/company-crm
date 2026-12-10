@@ -1,7 +1,7 @@
 import { useTicketActionCenter } from "../api/ticket-actions";
 /** Ticket core panel (ticket 5): target-time card, overdue banner, extension / delay / contact dialogs,
  * referral card and the unified history. Every action is re-checked by the server. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { DurationInput } from "./duration-input";
 import { durationParts, durationLabel, durationError } from "./duration";
 import { TicketCountdown } from "./countdown";
@@ -15,16 +15,12 @@ import {
   CheckCircle2,
   CircleDot,
   Clock,
-  Flag,
-  FolderKanban,
   Minus,
   PauseCircle,
   PenLine,
   Phone,
   RefreshCw,
-  Shapes,
   Share2,
-  UserRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -49,7 +45,7 @@ import { Button, Skeleton } from "../components";
 import { RelatedRecords } from "../engine/related-records";
 import { TicketHeader, TicketTabs } from "./ticket-header";
 import { PortalTab } from "./portal-tab";
-import type { TicketTab } from "./ticket-header";
+import type { HeaderAction, TicketMenuAction, TicketTab } from "./ticket-header";
 import { api, useSlug } from "../api/client";
 import { Link } from "react-router";
 import { formatWorkingMinutes } from "../workflow/model";
@@ -58,7 +54,6 @@ import {
   isTicketTimelineEvent,
   HISTORY_KINDS,
   eventTitle,
-  PRIORITY_LABELS,
   contactErrors,
   deadlineSummary,
   delayErrors,
@@ -176,14 +171,17 @@ export function TargetCard({
   onSetTarget,
   onExtension,
   onDecide,
+  onReport,
 }: {
   deadline: TicketDeadline;
   readOnly?: boolean;
   onSetTarget: () => void;
   onExtension: () => void;
   onDecide: (approve: boolean) => void;
+  onReport?: () => void;
 }) {
   const presentation = DEADLINE_STATES[deadline.state];
+  const headingId = useId();
   const Icon = ICONS[presentation.icon];
   const percent = progressPercent(deadline);
   const pending = deadline.pending_extension;
@@ -191,12 +189,9 @@ export function TargetCard({
   const budget = deadline.target_minutes ?? (deadline.duration_days ? deadline.duration_days * 1440 : null);
   const running = Boolean(deadline.started_at);
   return (
-    <section
-      className={`ticket-card ticket-target ticket-tone-${presentation.tone}`}
-      aria-labelledby="ticket-target-title"
-    >
+    <section className={`ticket-card ticket-target ticket-tone-${presentation.tone}`} aria-labelledby={headingId}>
       <header className="ticket-target-heading">
-        <h3 id="ticket-target-title">
+        <h3 id={headingId}>
           <CalendarClock size={17} aria-hidden />
           مهلت انجام
         </h3>
@@ -251,35 +246,32 @@ export function TargetCard({
           </div>
         </div>
       )}
-      <dl className="ticket-target-dates">
-        <div>
-          <dt>شروع انجام</dt>
-          <dd>
-            {deadline.started_at ? (
-              <time dateTime={deadline.started_at}>
-                {persianDate(deadline.started_at, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
-              </time>
-            ) : (
-              "پس از انتخاب «در حال انجام»"
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>تاریخ پایان تیکت</dt>
-          <dd>
-            {end ? (
-              <time dateTime={end}>{persianDate(end, { year: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
-            ) : (
-              "پس از شروع و تعیین مهلت"
-            )}
-          </dd>
-        </div>
-      </dl>
-      {!running && (
-        <p className="ticket-target-start-hint">
-          با شروع «در حال انجام»، تاریخ پایان بر اساس تعداد روز و ساعت مهلت محاسبه می‌شود.
-        </p>
-      )}
+      {running || end ? (
+        <dl className="ticket-target-dates">
+          <div>
+            <dt>شروع انجام</dt>
+            <dd>
+              {deadline.started_at ? (
+                <time dateTime={deadline.started_at}>
+                  {persianDate(deadline.started_at, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                </time>
+              ) : (
+                "—"
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>تاریخ پایان تیکت</dt>
+            <dd>
+              {end ? (
+                <time dateTime={end}>{persianDate(end, { year: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
+              ) : (
+                "—"
+              )}
+            </dd>
+          </div>
+        </dl>
+      ) : null}
       {deadline.state === "overdue" && deadline.last_delay_report && (
         <blockquote className="ticket-quote">
           <small>آخرین گزارش تأخیر</small>
@@ -303,17 +295,18 @@ export function TargetCard({
           )}
         </div>
       )}
-      {!readOnly && (
-        <div className="ticket-actions ticket-card-footer">
-          <ActionButton
-            label="درخواست تمدید"
-            enabled={deadline.can.request_extension}
-            why={deadline.why.request_extension}
-            onClick={onExtension}
-          />
-          {deadline.can.set_target && <ActionButton label="تعیین مهلت و مدت انجام" enabled onClick={onSetTarget} />}
-        </div>
-      )}
+      {!readOnly &&
+        (deadline.can.set_target || deadline.can.request_extension || (onReport && deadline.can.report_delay)) && (
+          <div className="ticket-actions ticket-card-footer">
+            {deadline.can.set_target && <ActionButton label="تنظیم مهلت" enabled onClick={onSetTarget} />}
+            {deadline.can.request_extension && <ActionButton label="درخواست تمدید" enabled onClick={onExtension} />}
+            {onReport && deadline.can.report_delay && (
+              <Button variant="danger" onClick={onReport}>
+                ثبت گزارش تأخیر
+              </Button>
+            )}
+          </div>
+        )}
     </section>
   );
 }
@@ -996,36 +989,6 @@ export function ReferralCard({
 
 // ---------------------------------------------------------------- core fields (ن۱)
 
-export function TicketDetailsCard({ card }: { card: TicketCard; onParent: () => void }) {
-  const d = card.details;
-  const rows: [string, LucideIcon, ReactNode][] = [
-    ["ثبت‌کننده", UserRound, d.creator || "—"],
-    ["نوع", Shapes, d.type || "—"],
-    ["پروژه", FolderKanban, d.project || "بدون پروژه"],
-    ["اولویت", Flag, PRIORITY_LABELS[d.priority] || d.priority || "—"],
-  ];
-  return (
-    <section className="ticket-card" aria-labelledby="ticket-details-title">
-      <header>
-        <h3 id="ticket-details-title">مشخصات تیکت</h3>
-      </header>
-      <dl className="ticket-details">
-        {rows
-          .filter(([, , value]) => value !== "—" && value !== "بدون پروژه")
-          .map(([label, Glyph, value]) => (
-            <div key={label} className={value === "—" ? "is-empty" : undefined}>
-              <dt>
-                <Glyph size={14} aria-hidden />
-                {label}
-              </dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-      </dl>
-    </section>
-  );
-}
-
 export function ParentDialog({
   id,
   card,
@@ -1102,7 +1065,7 @@ const EVENT_GLYPHS: Record<string, LucideIcon> = {
   fields: PenLine,
 };
 
-export function TicketHistory({ id }: { id: string }) {
+export function TicketHistory({ id, inTab = false }: { id: string; inTab?: boolean }) {
   const [kind, setKind] = useState("");
   const history = useTicketHistory(id, kind);
   const visibleEvents =
@@ -1116,9 +1079,9 @@ export function TicketHistory({ id }: { id: string }) {
             !(event.before_label && event.after_label && event.before_label === event.after_label)))
     ) || [];
   return (
-    <section className="ticket-history" aria-labelledby="ticket-history-title">
+    <section className="ticket-history" aria-label="رویدادهای تیکت">
       <header>
-        <h3 id="ticket-history-title">سابقه</h3>
+        {!inTab && <h3>سابقه</h3>}
         <div className="ticket-chips" role="tablist" aria-label="فیلتر نوع رویداد">
           {HISTORY_KINDS.map((item) => (
             <button
@@ -1279,8 +1242,25 @@ function ChildrenList({ card, onParent }: { card: TicketCard; onParent: () => vo
   );
 }
 
-export function TicketCorePanel({ id }: { id: string }) {
+export function TicketCorePanel({
+  id,
+  page,
+}: {
+  id: string;
+  page?: {
+    title: string;
+    number: string;
+    overview: ReactNode;
+    facts: [string, ReactNode][];
+    onEdit?: () => void;
+    actions: TicketMenuAction[];
+    workflow: ReactNode;
+    notes: ReactNode;
+    inverseRelations: ReactNode;
+  };
+}) {
   const card = useTicketCard(id);
+  const prefix = useId();
   const [open, setOpen] = useState<Open>(null);
   const [tab, setTab] = useState<TicketTab>("history");
   if (card.isLoading) return <Skeleton rows={4} />;
@@ -1295,63 +1275,61 @@ export function TicketCorePanel({ id }: { id: string }) {
     );
   const data = card.data;
   const close = () => setOpen(null);
+  const selectAction = (action: HeaderAction) =>
+    setOpen(action === "refer" ? { kind: "refer", mode: "refer" } : { kind: action });
   return (
-    <div className="ticket-core">
+    <div className={`ticket-core${page ? " ticket-core-page" : ""}`}>
       <TicketHeader
-        card={data}
-        onAction={(action) =>
-          setOpen(
-            action === "refer"
-              ? { kind: "refer", mode: "refer" }
-              : action === "contact"
-                ? { kind: "contact" }
-                : action === "parent"
-                  ? { kind: "parent" }
-                  : action === "target"
-                    ? { kind: "target" }
-                    : action === "extension"
-                      ? { kind: "extension" }
-                      : { kind: "delay" }
-          )
-        }
+        card={page ? { ...data, title: page.title, number: page.number || data.number } : data}
+        page={Boolean(page)}
+        onAction={selectAction}
+        onEdit={page?.onEdit}
+        extraActions={page?.actions}
+        extraFacts={page?.facts}
       />
-      {data.read_only && <p className="ticket-hint">دسترسی شما به این تیکت فقط‌خواندنی است.</p>}
-      <OverdueBanner deadline={data.deadline} onReport={() => setOpen({ kind: "delay" })} />
       <div className="ticket-core-grid">
         <div className="ticket-core-main">
-          {!data.read_only && (
-            <div className="ticket-shortcut">
-              <span className="ticket-muted">مسیر کوتاه</span>
-              <ActionButton
-                label="حل در تماس"
-                enabled={data.can.contact}
-                why="تیکت بسته است یا دسترسی ثبت تماس ندارید."
-                onClick={() => setOpen({ kind: "contact" })}
-              />
+          {page?.overview}
+          <div className="ticket-activity">
+            <TicketTabs
+              active={tab}
+              onChange={setTab}
+              prefix={prefix}
+              extraTabs={
+                page
+                  ? [
+                      ["workflow", "گردش کار"],
+                      ["notes", "یادداشت‌های داخلی"],
+                    ]
+                  : undefined
+              }
+              counts={{
+                referrals: data.referrals.length,
+                children: data.details.children.length,
+              }}
+            />
+            <div role="tabpanel" id={`${prefix}-tabpanel-${tab}`} aria-labelledby={`${prefix}-tab-${tab}`} tabIndex={0}>
+              {tab === "history" && <TicketHistory id={id} inTab />}
+              {tab === "portal" && <PortalTab id={id} />}
+              {tab === "referrals" && (
+                <section className="ticket-history" aria-label="ارجاع‌ها">
+                  <ReferralList card={data} />
+                </section>
+              )}
+              {tab === "related" && (
+                <>
+                  <RelatedRecords code="ticket" id={id} />
+                  {page?.inverseRelations}
+                </>
+              )}
+              {tab === "workflow" && page?.workflow}
+              {tab === "notes" && page?.notes}
+              {tab === "children" && (
+                <section className="ticket-history" aria-label="زیرتیکت‌ها">
+                  <ChildrenList card={data} onParent={() => setOpen({ kind: "parent" })} />
+                </section>
+              )}
             </div>
-          )}
-          <TicketTabs
-            active={tab}
-            onChange={setTab}
-            counts={{
-              referrals: data.referrals.length,
-              children: data.details.children.length,
-            }}
-          />
-          <div role="tabpanel" id={`ticket-tabpanel-${tab}`} aria-labelledby={`ticket-tab-${tab}`}>
-            {tab === "history" && <TicketHistory id={id} />}
-            {tab === "portal" && <PortalTab id={id} />}
-            {tab === "referrals" && (
-              <section className="ticket-history" aria-label="ارجاع‌ها">
-                <ReferralList card={data} />
-              </section>
-            )}
-            {tab === "related" && <RelatedRecords code="ticket" id={id} />}
-            {tab === "children" && (
-              <section className="ticket-history" aria-label="زیرتیکت‌ها">
-                <ChildrenList card={data} onParent={() => setOpen({ kind: "parent" })} />
-              </section>
-            )}
           </div>
         </div>
         <aside className="ticket-core-side">
@@ -1361,8 +1339,8 @@ export function TicketCorePanel({ id }: { id: string }) {
             onSetTarget={() => setOpen({ kind: "target" })}
             onExtension={() => setOpen({ kind: "extension" })}
             onDecide={(approve) => setOpen({ kind: "decide", approve })}
+            onReport={() => setOpen({ kind: "delay" })}
           />
-          <TicketDetailsCard card={data} onParent={() => setOpen({ kind: "parent" })} />
         </aside>
       </div>
       {open?.kind === "target" && <TargetDialog id={id} deadline={data.deadline} onClose={close} />}

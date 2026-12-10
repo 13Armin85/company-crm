@@ -4,11 +4,12 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, Pencil, Share2 } from "lucide-react";
 import { useChangeTicketStatus, useReclaimTicket } from "../api/ticket";
 import type { TicketCard } from "../api/ticket";
 import { PRIORITY_LABELS } from "./model";
 import { stateNameFa } from "../issue-status";
+import { Button } from "../components";
 
 export type HeaderAction = "refer" | "contact" | "parent" | "target" | "extension" | "delay";
 
@@ -26,13 +27,38 @@ function ReclaimButton({ id }: { id: string }) {
   );
 }
 
-export function TicketHeader({ card, onAction }: { card: TicketCard; onAction: (action: HeaderAction) => void }) {
+export type TicketMenuAction = { label: string; onClick: () => void; danger?: boolean; disabled?: boolean };
+
+export function TicketHeader({
+  card,
+  onAction,
+  onEdit,
+  extraActions = [],
+  extraFacts = [],
+  page = false,
+}: {
+  card: TicketCard;
+  onAction: (action: HeaderAction) => void;
+  onEdit?: () => void;
+  extraActions?: TicketMenuAction[];
+  extraFacts?: [string, ReactNode][];
+  page?: boolean;
+}) {
   const d = card.details;
   const status = card.status;
   const change = useChangeTicketStatus(card.id);
   const facts: [string, ReactNode][] = [
+    ...extraFacts,
     ["نوع", d.type || "—"],
-    ["اولویت", PRIORITY_LABELS[d.priority] || d.priority || "—"],
+    [
+      "اولویت",
+      <span
+        key="priority"
+        className={`ticket-priority${d.priority === "urgent" || d.priority === "high" ? " is-important" : ""}`}
+      >
+        {PRIORITY_LABELS[d.priority] || d.priority || "—"}
+      </span>,
+    ],
     [
       "مشتری",
       d.customers?.length
@@ -47,20 +73,16 @@ export function TicketHeader({ card, onAction }: { card: TicketCard; onAction: (
     ["پروژه", d.project || "بدون پروژه"],
     ["ثبت‌کننده", d.creator || "—"],
   ];
-  const menu: [HeaderAction, string, boolean][] = [
-    ["contact", "حل در تماس", !card.read_only && card.can.contact],
-    ["parent", d.parent ? "تغییر تیکت والد" : "تعیین تیکت والد", !card.read_only],
-    ["delay", "ثبت گزارش تأخیر", !card.read_only && card.deadline.can.report_delay],
-  ];
+  const menu: [HeaderAction, string, boolean][] = [["contact", "حل در تماس", !card.read_only && card.can.contact]];
+  const Heading = page ? "h1" : "h2";
   return (
     <header className="ticket-header">
       <div className="ticket-header-top">
-        <h2 className="ticket-header-title">
+        <div className="ticket-heading">
           {card.number && <span className="ticket-header-number">{card.number}</span>}
-          {card.title}
-        </h2>
+          <Heading className="ticket-header-title">{card.title}</Heading>
+        </div>
         <div className="ticket-header-actions">
-          {card.can.reclaim && <ReclaimButton id={card.id} />}
           {status && (
             <label className={`ticket-status-select is-${status.category}`}>
               <span className="sr-only">وضعیت</span>
@@ -84,7 +106,18 @@ export function TicketHeader({ card, onAction }: { card: TicketCard; onAction: (
               )}
             </label>
           )}
-          {menu.some(([, , enabled]) => enabled) && (
+          {!card.read_only && card.can.refer && !card.active_referral && (
+            <Button icon={Share2} onClick={() => onAction("refer")}>
+              ارجاع
+            </Button>
+          )}
+          {card.can.reclaim && <ReclaimButton id={card.id} />}
+          {onEdit && (
+            <Button icon={Pencil} variant="secondary" onClick={onEdit}>
+              ویرایش
+            </Button>
+          )}
+          {(extraActions.length > 0 || menu.some(([, , enabled]) => enabled)) && (
             <Popover className="issue-actions">
               {({ close }) => (
                 <>
@@ -114,6 +147,21 @@ export function TicketHeader({ card, onAction }: { card: TicketCard; onAction: (
                           {label}
                         </button>
                       ))}
+                    {extraActions.map(({ label, onClick, danger, disabled }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        role="menuitem"
+                        disabled={disabled}
+                        className={`issue-action-item${danger ? " danger-action" : ""}`}
+                        onClick={() => {
+                          close();
+                          onClick();
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </PopoverPanel>
                 </>
               )}
@@ -138,16 +186,20 @@ export function TicketHeader({ card, onAction }: { card: TicketCard; onAction: (
   );
 }
 
-export type TicketTab = "history" | "portal" | "referrals" | "related" | "children";
+export type TicketTab = "history" | "portal" | "referrals" | "related" | "children" | "workflow" | "notes";
 
 export function TicketTabs({
   active,
   onChange,
   counts,
+  extraTabs = [],
+  prefix = "ticket",
 }: {
   active: TicketTab;
   onChange: (tab: TicketTab) => void;
   counts: Partial<Record<TicketTab, number>>;
+  extraTabs?: [TicketTab, string][];
+  prefix?: string;
 }) {
   const tabs: [TicketTab, string][] = [
     ["history", "سابقه"],
@@ -155,6 +207,7 @@ export function TicketTabs({
     ["referrals", "ارجاع‌ها"],
     ["related", "مرتبط‌ها"],
     ["children", "زیرتیکت‌ها"],
+    ...extraTabs,
   ];
   return (
     <div className="ticket-tabs" role="tablist" aria-label="بخش‌های تیکت">
@@ -163,11 +216,29 @@ export function TicketTabs({
           key={id}
           type="button"
           role="tab"
-          id={`ticket-tab-${id}`}
+          id={`${prefix}-tab-${id}`}
           aria-selected={active === id}
-          aria-controls={`ticket-tabpanel-${id}`}
+          aria-controls={`${prefix}-tabpanel-${id}`}
+          tabIndex={active === id ? 0 : -1}
           className={`ticket-tab ${active === id ? "is-active" : ""}`}
           onClick={() => onChange(id)}
+          onKeyDown={(event) => {
+            const index = tabs.findIndex(([key]) => key === id);
+            const step = event.key === "ArrowLeft" ? 1 : event.key === "ArrowRight" ? -1 : 0;
+            const next =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? tabs.length - 1
+                  : step
+                    ? (index + step + tabs.length) % tabs.length
+                    : null;
+            if (next === null) return;
+            event.preventDefault();
+            const target = tabs[next][0];
+            onChange(target);
+            document.getElementById(`${prefix}-tab-${target}`)?.focus();
+          }}
         >
           {label}
           {counts[id] !== undefined && <span className="ticket-chip-count">{counts[id]}</span>}
