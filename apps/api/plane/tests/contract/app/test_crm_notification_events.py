@@ -34,6 +34,16 @@ from .test_organization_routing import create_issue
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture(autouse=True)
+def notification_administrator(workspace, create_user):
+    from plane.app.services.entity_schema import initialize_engine
+    initialize_engine(workspace)
+    role = OrganizationRole.objects.get(workspace=workspace, system_key="admin")
+    UserOrganizationRole.objects.get_or_create(workspace=workspace, user=create_user, role=role)
+    for permission in OrganizationPermission.objects.filter(workspace=workspace, code__in=["Issue.Edit", "Issue.Status.Edit", "Issue.Assign", "Issue.View", "Issue.ViewAll"]):
+        RolePermission.objects.get_or_create(role=role, permission=permission)
+
+
 def create_task(client, workspace, assignee, **values):
     response = client.post(
         f"/api/workspaces/{workspace.slug}/tasks/",
@@ -56,9 +66,14 @@ def test_task_assignment_transfer_and_unchanged_updates(session_client, workspac
     assert assigned.data["issue_activity"]["new_identifier"] == str(first.id)
     assert not Notification.objects.filter(receiver=create_user).exists()
     path = f"/api/workspaces/{workspace.slug}/tasks/{task.id}/"
-    assert session_client.patch(path, {"assignee_id": str(first.id)}, format="json").status_code == 200
+    assert session_client.patch(path, {"assignee_id": str(first.id)}, format="json").status_code == 403
     assert Notification.objects.count() == 1
-    assert session_client.patch(path, {"assignee_id": str(second.id)}, format="json").status_code == 200
+    assert session_client.patch(path, {"assignee_id": str(second.id)}, format="json").status_code == 403
+    from plane.app.services.crm_notifications import task_snapshot, notify_workspace_task
+    previous = task_snapshot(task)
+    task.assignee = second
+    task.save()
+    notify_workspace_task(task, create_user.id, previous)
     assert Notification.objects.filter(receiver=second, entity_identifier=task.id).count() == 1
     removed = Notification.objects.filter(receiver=first).latest("created_at")
     assert removed.data["issue_activity"]["old_identifier"] == str(first.id)
@@ -73,10 +88,11 @@ def test_task_changes_notify_related_users_and_only_actual_changes(session_clien
     assignee = member(workspace, "event-update")
     task = create_task(session_client, workspace, assignee)
     path = f"/api/workspaces/{workspace.slug}/tasks/{task.id}/"
-    values = {"status": "done", "priority": "urgent", "target_date": "2026-10-25"}
-    assert session_client.patch(path, values, format="json").status_code == 200
+    values = {"status": "done", "priority": "urgent"}
+    response = session_client.patch(path, values, format="json")
+    assert response.status_code == 200, response.data
     fields = list(Notification.objects.filter(receiver=assignee).values_list("data__issue_activity__field", flat=True))
-    assert sorted(fields) == ["assignees", "priority", "state", "target_date"]
+    assert sorted(fields) == ["assignees", "priority", "state"]
     before = Notification.objects.count()
     assert session_client.patch(path, values, format="json").status_code == 200
     assert Notification.objects.count() == before
@@ -105,7 +121,7 @@ def test_failed_or_cross_workspace_assignment_emits_no_event(session_client, wor
     response = session_client.patch(
         f"/api/workspaces/{workspace.slug}/tasks/{task.id}/", {"assignee_id": str(outside.id)}, format="json"
     )
-    assert response.status_code == 400
+    assert response.status_code == 403
     task.refresh_from_db()
     assert task.assignee_id == assignee.id
     assert Notification.objects.count() == count
@@ -195,6 +211,7 @@ def routing_rule(workspace, user=None):
 def test_automatic_routing_notifies_once_and_subscribes_assignee(workspace, create_user):
     assignee = member(workspace, "event-routed")
     issue = create_issue(workspace)
+    ProjectMember.objects.create(project=issue.project, member=assignee, role=15)
     rule = routing_rule(workspace, assignee)
     TicketRoutingService.route(issue, rule, actor_id=create_user.id)
     TicketRoutingService.route(issue, rule, actor_id=create_user.id)

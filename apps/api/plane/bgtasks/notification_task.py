@@ -325,7 +325,7 @@ def notifications(
                 else:
                     sender = "in_app:issue_activities:subscribed"
 
-                preference = UserNotificationPreference.objects.get(user_id=subscriber)
+                preference, _ = UserNotificationPreference.objects.get_or_create(user_id=subscriber, workspace=None, project=None)
 
                 for issue_activity in issue_activities_created:
                     # If activity done in blocking then blocked by email should not go
@@ -336,26 +336,13 @@ def notifications(
                     if issue_activity.get("field") == "description":
                         continue
 
-                    # Check if the value should be sent or not
-                    send_email = False
-                    if issue_activity.get("field") == "state" and preference.state_change:
-                        send_email = True
-                    elif (
-                        issue_activity.get("field") == "state"
-                        and preference.issue_completed
-                        and State.objects.filter(
-                            project_id=project_id,
-                            pk=issue_activity.get("new_identifier"),
-                            group="completed",
-                        ).exists()
-                    ):
-                        send_email = True
-                    elif issue_activity.get("field") == "comment" and preference.comment:
-                        send_email = True
-                    elif preference.property_change:
-                        send_email = True
-                    else:
-                        send_email = False
+                    from plane.app.services.crm_notifications import issue_activity_enabled
+                    completed = issue_activity.get("field") == "state" and State.objects.filter(
+                        project_id=project_id, pk=issue_activity.get("new_identifier"), group__in=["completed", "cancelled"]
+                    ).exists()
+                    if not issue_activity_enabled(preference, issue_activity.get("field"), completed):
+                        continue
+                    send_email = True
 
                     # If activity is of issue comment fetch the comment
                     issue_comment = (
@@ -473,7 +460,9 @@ def notifications(
 
             for mention_id in comment_mentions:
                 if mention_id != actor_id:
-                    preference = UserNotificationPreference.objects.get(user_id=mention_id)
+                    preference, _ = UserNotificationPreference.objects.get_or_create(user_id=mention_id, workspace=None, project=None)
+                    if not preference.mention:
+                        continue
                     for issue_activity in issue_activities_created:
                         notification = create_mention_notification(
                             project=project,
@@ -530,7 +519,9 @@ def notifications(
 
             for mention_id in new_mentions:
                 if mention_id != actor_id:
-                    preference = UserNotificationPreference.objects.get(user_id=mention_id)
+                    preference, _ = UserNotificationPreference.objects.get_or_create(user_id=mention_id, workspace=None, project=None)
+                    if not preference.mention:
+                        continue
                     if (
                         last_activity is not None
                         and last_activity.field == "description"

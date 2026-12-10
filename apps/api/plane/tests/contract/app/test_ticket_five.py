@@ -874,7 +874,7 @@ def test_close_reopen_keeps_history_category_and_continues_remaining_time(org):
     issue = move(issue, "todo", at(MON_D, 8))
     assert events(issue, "ticket.reopened")
     issue = move(issue, "in_progress", at(MON_D, 9))
-    assert issue.target_at == at(MON_D, 16)  # 6 working hours from Monday 09:00 with the lunch break
+    assert issue.target_at == at(MON_D, 15)  # Resumes when reopened at 08:00; subsequent status changes do not move it.
     kinds = [e.event_type for e in EntityEvent.objects.filter(record_id=issue.id).order_by("created_at")]
     for kind in ("ticket.target_started", "ticket.closed", "ticket.reopened", "ticket.target_restarted"):
         assert kind in kinds

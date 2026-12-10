@@ -51,6 +51,7 @@ GROUP_CATEGORY = {
 # task-status codes (tickets without a project) → category; review/blocked are still in progress.
 from plane.utils.work_statuses import STATUS_CATEGORIES
 STATUS_CATEGORY = STATUS_CATEGORIES
+CLOCK_STOP_STATUSES = frozenset(code for code, category in STATUS_CATEGORY.items() if category == DONE)
 NEAR_DUE_PERCENT = 20  # decision 9
 CALENDAR_LABELS = {
     "person": "برنامهٔ فرد",
@@ -83,6 +84,15 @@ def category_of(issue):
     return work_category(status=issue.status, project=False)
 
 
+def clock_finished(issue):
+    """All existing completed/cancelled statuses stop the clock."""
+    return category_of(issue) == DONE
+
+
+def clock_open_q():
+    return open_q()
+
+
 def category_expression():
     """SQL twin of :func:`category_of` for filters, counters and kanban grouping."""
     whens = [
@@ -107,7 +117,7 @@ def open_q(prefix=""):
 
 def overdue_q(now=None):
     now = now or timezone.now()
-    return open_q() & (Q(target_minutes__isnull=True, target_date__lt=now.astimezone(calendar_zone(None)).date()) | Q(target_anchor_at__isnull=False, target_at__isnull=False, target_at__lt=now))
+    return clock_open_q() & (Q(target_minutes__isnull=True, target_date__lt=now.astimezone(calendar_zone(None)).date()) | Q(target_anchor_at__isnull=False, target_at__isnull=False, target_at__lt=now))
 
 
 def unassigned_q():
@@ -351,11 +361,7 @@ def on_saved(issue, old_category, created, now=None):
     actor = issue.updated_by_id or issue.created_by_id
     starting = (new_category == IN_PROGRESS and issue.state.name not in {"در دست بررسی", "در حال تست", "تست شده با خطا", "منتظر جواب"}
                 if issue.project_id and issue.state_id else issue.status == "in_progress")
-    if old_category == new_category and not created:
-        if starting:
-            _start(issue, actor, now)
-        return
-    if not created and old_category is not None:
+    if not created and old_category is not None and old_category != new_category:
         record(
             issue,
             actor,
@@ -366,15 +372,21 @@ def on_saved(issue, old_category, created, now=None):
             category_before=old_category,
             category_after=new_category,
         )
-    if new_category == DONE and old_category != DONE:
-        _close(issue, actor, now, created)
-    elif old_category == DONE and new_category != DONE and not created:
+    if old_category == DONE and new_category != DONE and not created:
         record(issue, actor, "ticket.reopened", before=CATEGORY_TITLES[DONE], after=CATEGORY_TITLES[new_category])
-    if starting:
+    stopped = (issue.target_calendar or {}).get("stopped_at")
+    if clock_finished(issue):
+        if issue.target_anchor_at is not None or (issue.target_started_at and not stopped) or old_category != new_category:
+            _close(issue, actor, now, created)
+    elif starting or (issue.target_started_at and stopped):
         _start(issue, actor, now)
 
 
 def _start(issue, actor, now):
+    if (issue.target_calendar or {}).get("stopped_at"):
+        calendar = dict(issue.target_calendar)
+        calendar.pop("stopped_at", None)
+        _store(issue, target_calendar=calendar)
     if issue.target_anchor_at is not None:
         return  # moving between "in progress" statuses never moves the start (ن۲)
     first = issue.target_started_at is None
@@ -424,6 +436,29 @@ def _start(issue, actor, now):
     )
 
 
+def resume_nonterminal_clocks(workspace=None, now=None):
+    """Idempotently repair stale stopped markers on reopened, unfinished work."""
+    now = now or timezone.now()
+    candidates = Issue.objects.filter(
+        clock_open_q(), target_started_at__isnull=False,
+        target_calendar__has_key="stopped_at", is_draft=False,
+    )
+    if workspace is not None:
+        candidates = candidates.filter(workspace=workspace)
+    identifiers = list(candidates.values_list("id", flat=True))
+    resumed = 0
+    for identifier in identifiers:
+        with transaction.atomic():
+            issue = candidates.select_for_update(skip_locked=True, of=("self",)).select_related(
+                "state", "workspace"
+            ).filter(pk=identifier).first()
+            if issue is None or not (issue.target_calendar or {}).get("stopped_at"):
+                continue
+            _start(issue, None, now)
+            resumed += 1
+    return resumed
+
+
 def _remaining(issue, now):
     """Signed working minutes until the deadline (negative = overdue)."""
     if not issue.target_at:
@@ -458,7 +493,7 @@ def planned_end(issue):
 
 def planned_state(issue, now):
     today = now.astimezone(calendar_zone(issue.workspace)).date()
-    if category_of(issue) == DONE:
+    if clock_finished(issue):
         return "closed"
     if issue.target_date < today:
         return "overdue"
@@ -576,7 +611,7 @@ def _retarget(issue, before_minutes, after_minutes, origin, now):
         user = user or company_calendar_user()
         calendar = {**calendar, **_calendar_info(user, issue.target_started_at, issue.workspace), "total": after_minutes}
         values = {"target_anchor_minutes": after_minutes, "target_calendar": {**calendar, "origin": origin}}
-        if category_of(issue) != DONE:
+        if not clock_finished(issue):
             values.update(
                 target_anchor_at=issue.target_started_at,
                 target_at=_deadline(issue, user, issue.target_started_at, after_minutes),
@@ -666,7 +701,7 @@ def _extension_base(issue, actor, now):
     role, owner = requester_role(issue, actor, now)
     if role is None:
         raise PermissionDenied("درخواست تمدید فقط از سوی مسئول تیکت یا جانشین فعال او ممکن است.")
-    if category_of(issue) == DONE:
+    if clock_finished(issue):
         raise ValidationError("تیکت بسته است و موعدی برای تمدید ندارد.")
     if not issue.target_at or issue.target_anchor_at is None:
         raise ValidationError("برای این تیکت موعدی محاسبه نشده که تمدید شود.")
@@ -807,7 +842,7 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
         extension.save()
         before = issue.target_at
         if approve:
-            if category_of(issue) == DONE or not issue.target_at:
+            if clock_finished(issue) or not issue.target_at:
                 raise ValidationError("تیکت بسته است یا موعد ندارد؛ تمدید قابل اعمال نیست.")
             if "minutes" in data:
                 extension.minutes = ensure_minutes(data["minutes"])
@@ -867,7 +902,7 @@ def is_overdue(issue, now=None):
     if issue.target_date and not effective_minutes(issue)[0]:
         return planned_state(issue, now) == "overdue"
     return bool(
-        issue.target_at and issue.target_anchor_at is not None and category_of(issue) != DONE and now > issue.target_at
+        issue.target_at and issue.target_anchor_at is not None and not clock_finished(issue) and now > issue.target_at
     )
 
 
@@ -979,7 +1014,7 @@ def deadline_payload(issue, viewer, request=None, now=None):
     last_report = WorkflowDelayReport.objects.filter(issue=issue).select_related("reporter").order_by("-created_at").first()
     remaining = _remaining(issue, now) if issue.target_anchor_at is not None else None
     total = calendar.get("total")
-    if category == DONE and issue.target_started_at:
+    if clock_finished(issue) and issue.target_started_at:
         state = "closed"
     elif not minutes and not issue.target_at:
         state = "none"
@@ -1569,7 +1604,7 @@ def deadline_states(issues, workspace, now=None):
             continue
         if not issue.target_at and not (issue.target_minutes or type_minutes_map.get(issue.type_id)):
             continue
-        if category_of(issue) == DONE and issue.target_started_at:
+        if clock_finished(issue) and issue.target_started_at:
             result[issue.id] = "closed"
         elif issue.target_anchor_at is None or issue.target_at is None:
             result[issue.id] = "not_started"
@@ -1632,13 +1667,13 @@ def deadline_badges(issue_ids, workspace, now=None):
     states = deadline_states(rows, workspace, now)
     return {
         str(issue.id): {
-            "state": states.get(issue.id, "closed" if category_of(issue) == DONE else "running"),
+            "state": states.get(issue.id, "closed" if clock_finished(issue) else "running"),
             "target_at": iso(planned_end(issue), workspace),
             "target_text": fa_moment(planned_end(issue), workspace),
             "target_minutes": issue.target_minutes or (issue.type.target_minutes if issue.type_id else None),
             "started_at": iso(issue.target_started_at, workspace),
-            "clock_target": iso(issue.target_at, workspace) if issue.target_anchor_at else None,
-            "stopped_at": (issue.target_calendar or {}).get("stopped_at"),
+            "clock_target": iso(issue.target_at, workspace) if issue.target_started_at else None,
+            "stopped_at": (issue.target_calendar or {}).get("stopped_at") if clock_finished(issue) else None,
         }
         for issue in rows
         if issue.id in states or issue.target_started_at

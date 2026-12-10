@@ -17,10 +17,13 @@ def administrator_candidates(workspace):
 
 def action_center(workspace, actor, request):
     from .task_visibility import visible_issues
+    from plane.db.models import UserNotificationPreference
     assigned = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=actor)
     pending = WorkflowExtension.objects.filter(issue_id=OuterRef("pk"), status="pending")
     rows = visible_issues(Issue.objects.filter(workspace=workspace, is_draft=False), actor, workspace.slug, request=request)
     rows = rows.filter(Q(Exists(assigned)) | Q(assignee=actor)).filter(core.overdue_q(), target_at__isnull=False, target_anchor_at__isnull=False).filter(~Exists(pending)).select_related("state").order_by("target_at", "id")
+    if UserNotificationPreference.objects.filter(user=actor, workspace=None, project=None, crm_deadline=False).exists():
+        rows = rows.none()
     return {
         "admins": [{"id": str(u.id), "title": core.user_name(u)} for u in administrator_candidates(workspace).exclude(id=actor.id)],
         "overdue": [{"id": str(row.id), "title": row.name, "target_at": row.target_at.isoformat() if row.target_at else None} for row in rows[:20] if core.is_overdue(row)],

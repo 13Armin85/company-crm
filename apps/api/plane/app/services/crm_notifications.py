@@ -5,11 +5,14 @@ from django.db import transaction
 from plane.db.models import IssueSubscriber, Notification, User, UserNotificationPreference, UserOrganizationRole, WorkspaceMember
 
 
-def preference_field(sender):
+def preference_field(sender, data=None):
     """Map a CRM event to the one optional inbox switch that controls it."""
+    if sender == "crm:workspace_task":
+        field = ((data or {}).get("issue_activity") or {}).get("field")
+        return "crm_routing" if field == "assignees" else "crm_ticket_status" if field == "state" else "property_change"
     if sender.startswith("crm:routing:") or sender == "crm:ticket:referral":
         return "crm_routing"
-    if sender in {"crm:ticket:extension", "crm:ticket:overdue"}:
+    if sender.startswith(("crm:ticket:extension", "crm:ticket:overdue")):
         return "crm_deadline"
     if sender.startswith("crm:ticket:"):
         return "crm_ticket_status"
@@ -26,6 +29,16 @@ def preference_field(sender):
     if sender.startswith("crm:portal:"):
         return "crm_portal"
     return None
+
+
+def issue_activity_enabled(preference, field, completed=False):
+    if field == "state":
+        return preference.crm_ticket_status and (preference.issue_completed if completed else preference.state_change)
+    if field == "comment":
+        return preference.comment
+    if field == "assignees":
+        return preference.property_change and preference.crm_routing
+    return preference.property_change
 
 
 def _may_view_notification(user, workspace_id, entity_name, entity_id):
@@ -87,12 +100,20 @@ def notify_members(
     if actor_id and not include_actor:
         receivers = receivers.exclude(member_id=actor_id)
     receiver_ids = list(receivers)
-    field = preference_field(sender)
+    field = preference_field(sender, data)
     if field:
         disabled = set(
-            UserNotificationPreference.objects.filter(user_id__in=receiver_ids, **{field: False}).values_list("user_id", flat=True)
+            UserNotificationPreference.objects.filter(user_id__in=receiver_ids, workspace__isnull=True, project__isnull=True, **{field: False}).values_list("user_id", flat=True)
         )
         receiver_ids = [user_id for user_id in receiver_ids if user_id not in disabled]
+    if sender == "crm:workspace_task":
+        activity = (data or {}).get("issue_activity") or {}
+        completed = activity.get("new_value") in {"done", "closed", "impossible", "test_passed", "not_bug", "duplicate"}
+        preferences = UserNotificationPreference.objects.filter(
+            user_id__in=receiver_ids, workspace__isnull=True, project__isnull=True,
+        )
+        disabled = {p.user_id for p in preferences if not issue_activity_enabled(p, activity.get("field"), completed)}
+        receiver_ids = [identifier for identifier in receiver_ids if identifier not in disabled]
     if sender.startswith("crm:") and entity_name in {"issue", "leave_request", "workflow"}:
         users = User.objects.in_bulk(receiver_ids)
         receiver_ids = [
