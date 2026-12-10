@@ -1,6 +1,7 @@
 """Workspace organization administration endpoints."""
 
 import re
+from plane.app.services.access_audit import capture_access_change
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -202,6 +203,7 @@ class OrganizationRoleDetailEndpoint(BaseAPIView):
         return Response(OrganizationRoleSerializer(role).data)
 
     @require_any_permission("Role.Edit", "Role.Disable", "Role.Permission.Assign")
+    @capture_access_change('role', 'role_id')
     def patch(self, request, slug, role_id):
         role = get_object_or_404(OrganizationRole, workspace__slug=slug, id=role_id)
         for field in ("name", "description"):
@@ -246,6 +248,7 @@ class OrganizationRoleDetailEndpoint(BaseAPIView):
         return Response(OrganizationRoleSerializer(_role_with_permissions(role)).data)
 
     @require_permission("Role.Delete")
+    @capture_access_change('role', 'role_id')
     def delete(self, request, slug, role_id):
         role = get_object_or_404(OrganizationRole, workspace__slug=slug, id=role_id)
         try:
@@ -354,6 +357,7 @@ class OrganizationUnitDetailEndpoint(BaseAPIView):
         "OrganizationUnit.Member.Manage",
         "OrganizationUnit.Disable",
     )
+    @capture_access_change('unit', 'unit_id')
     def patch(self, request, slug, unit_id):
         unit = get_object_or_404(OrganizationUnit, workspace__slug=slug, id=unit_id)
         for field in ("title", "parent_id"):
@@ -394,6 +398,7 @@ class OrganizationUnitDetailEndpoint(BaseAPIView):
         return Response(OrganizationUnitSerializer(unit).data)
 
     @require_permission("OrganizationUnit.Delete")
+    @capture_access_change('unit', 'unit_id')
     def delete(self, request, slug, unit_id):
         unit = get_object_or_404(OrganizationUnit, workspace__slug=slug, id=unit_id)
         try:
@@ -437,6 +442,7 @@ class OrganizationUserProfileEndpoint(BaseAPIView):
         return Response(_user_profile_data(workspace, user))
 
     @require_any_permission("User.Edit", "User.Role.Assign", "OrganizationUnit.Member.Manage")
+    @capture_access_change('user', 'user_id')
     def patch(self, request, slug, user_id):
         workspace = get_object_or_404(Workspace, slug=slug)
         user = get_object_or_404(

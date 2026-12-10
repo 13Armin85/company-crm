@@ -115,6 +115,8 @@ class UserNotificationPreference(BaseModel):
     crm_deadline = models.BooleanField(default=True)
     crm_daily_report = models.BooleanField(default=True)
     crm_portal = models.BooleanField(default=True)
+    crm_security = models.BooleanField(default=True, db_default=True)
+    crm_team = models.BooleanField(default=True, db_default=True)
 
     class Meta:
         verbose_name = "UserNotificationPreference"

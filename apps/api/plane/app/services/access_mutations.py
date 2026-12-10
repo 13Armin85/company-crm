@@ -36,14 +36,16 @@ def access_transaction(workspace):
 
 def audit_access(request, workspace, action, object_id, *, changes=None):
     # Reuse Plane's persistent audit model; never store raw request bodies or secrets.
-    APIActivityLog.objects.create(
+    from .access_audit import audit_payload
+    row = APIActivityLog(
         token_identifier=f"crm:{workspace.id}:{request.user.id}",
         path=request.path,
         method=request.method,
         response_code=200,
-        body=json.dumps({"action": action, "object_id": str(object_id), "changes": changes}, default=str),
+        body=json.dumps(audit_payload(request, workspace, action, object_id, changes), default=str, ensure_ascii=False),
         created_by_id=request.user.id,
     )
+    row.save(created_by_id=request.user.id)
 
 
 def require_field_permission(request, workspace, field, code):

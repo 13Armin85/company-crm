@@ -151,6 +151,16 @@ def process_html_content(content):
 
 @shared_task
 def send_email_notification(issue_id, notification_data, receiver_id, email_notification_ids):
+    # Preferences may have changed while this payload was queued.
+    from plane.app.services.crm_notifications import required_preferences
+    from plane.db.models import UserNotificationPreference
+    disabled = set()
+    for preference in UserNotificationPreference.objects.filter(user_id=receiver_id, workspace__isnull=True, project__isnull=True):
+        disabled.update(field.name for field in preference._meta.fields if field.get_internal_type() == 'BooleanField' and not getattr(preference, field.name))
+    notification_data = {actor: [item for item in items if not required_preferences('in_app:issue_activities:subscribed', item).intersection(disabled)] for actor, items in notification_data.items()}
+    notification_data = {actor: items for actor, items in notification_data.items() if items}
+    if not notification_data:
+        return
     # Convert UUIDs to a sorted, concatenated string
     sorted_ids = sorted(email_notification_ids)
     ids_str = "_".join(str(id) for id in sorted_ids)

@@ -18,6 +18,7 @@ from plane.app.serializers import (
 
 from plane.app.permissions import WorkspaceUserPermission
 from plane.app.permissions.crm import require_permission, ProjectScopePermission
+from plane.app.services.access_audit import capture_access_change
 
 from plane.db.models import Project, ProjectMember, ProjectUserProperty, WorkspaceMember
 from plane.bgtasks.project_add_user_email_task import project_add_user_email
@@ -46,6 +47,7 @@ class ProjectMemberViewSet(BaseViewSet):
         )
 
     @require_permission("Project.Member.Manage")
+    @capture_access_change('project', 'project_id', action='project.members')
     def create(self, request, slug, project_id):
         # Get the list of members to be added to the project and their roles i.e. the user_id and the role
         members = request.data.get("members", [])
@@ -211,6 +213,7 @@ class ProjectMemberViewSet(BaseViewSet):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @require_permission("Project.Member.Manage")
+    @capture_access_change('project', 'project_id', action='project.members')
     def partial_update(self, request, slug, project_id, pk):
         project_member = ProjectMember.objects.get(pk=pk, workspace__slug=slug, project_id=project_id, is_active=True)
         target_membership = WorkspaceMember.objects.get(
@@ -232,6 +235,7 @@ class ProjectMemberViewSet(BaseViewSet):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @require_permission("Project.Member.Manage")
+    @capture_access_change('project', 'project_id', action='project.members')
     def destroy(self, request, slug, project_id, pk):
         project_member = ProjectMember.objects.get(
             workspace__slug=slug, project_id=project_id, pk=pk, member__is_bot=False, is_active=True
@@ -243,6 +247,7 @@ class ProjectMemberViewSet(BaseViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @capture_access_change('project', 'project_id', action='project.members')
     def leave(self, request, slug, project_id):
         project_member = ProjectMember.objects.get(
             workspace__slug=slug,

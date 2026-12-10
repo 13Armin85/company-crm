@@ -56,5 +56,5 @@ class UserNotificationPreferenceSerializer(BaseSerializer):
             "property_change", "state_change", "comment", "mention", "issue_completed",
             "crm_routing", "crm_ticket_status", "crm_workflow_action", "crm_correspondence_action",
             "crm_correspondence_result", "crm_leave_result",
-            "crm_deadline", "crm_daily_report", "crm_portal",
+            "crm_deadline", "crm_daily_report", "crm_portal", "crm_security", "crm_team",
         )

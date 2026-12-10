@@ -17,6 +17,7 @@ from plane.app.services.access_control import (
     has_permission,
 )
 from plane.app.services.access_mutations import access_transaction, audit_access, remove_workspace_user
+from plane.app.services.access_audit import capture_access_change
 from plane.app.services.table_page import paginate, search_q, search_terms, wants_page
 from plane.app.views.base import BaseAPIView
 from plane.db.models import (
@@ -93,6 +94,7 @@ class OrganizationPasswordEndpoint(BaseAPIView):
 
 class OrganizationRemoveUserEndpoint(BaseAPIView):
     @require_permission("User.Delete")
+    @capture_access_change('user', 'user_id')
     def delete(self, request, slug, user_id):
         workspace, user = workspace_user(slug, user_id)
         try:
@@ -171,6 +173,7 @@ class UserExceptionListEndpoint(BaseAPIView):
 
 class UserExceptionDetailEndpoint(BaseAPIView):
     @require_permission("Access.UserException.Manage")
+    @capture_access_change('exception', 'exception_id')
     def patch(self, request, slug, user_id, exception_id):
         workspace, user = workspace_user(slug, user_id)
         row = get_object_or_404(UserPermissionException, workspace=workspace, user=user, id=exception_id)
@@ -201,13 +204,14 @@ class UserExceptionDetailEndpoint(BaseAPIView):
         return Response(ExceptionSerializer(row).data)
 
     @require_permission("Access.UserException.Manage")
+    @capture_access_change('exception', 'exception_id')
     def delete(self, request, slug, user_id, exception_id):
         workspace, user = workspace_user(slug, user_id)
         row = get_object_or_404(UserPermissionException, workspace=workspace, user=user, id=exception_id)
         try:
             with access_transaction(workspace):
                 row.delete(soft=False)
-                audit_access(request, workspace, "user.exception_remove", row.id)
+                audit_access(request, workspace, "user.exception_remove", exception_id)
         except (ValidationError, IntegrityError) as exc:
             return bad_request(exc)
         return Response(status=204)
@@ -240,6 +244,7 @@ class UnitDelegateEndpoint(BaseAPIView):
         return self.response(unit)
 
     @require_permission("OrganizationUnit.Delegate.Manage")
+    @capture_access_change('unit', 'unit_id')
     def put(self, request, slug, unit_id):
         unit = get_object_or_404(OrganizationUnit, id=unit_id, workspace__slug=slug)
         serializer = DelegateListSerializer(data=request.data)

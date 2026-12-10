@@ -215,9 +215,10 @@ class DashboardTeamRemindEndpoint(EngineAPIView):
         target = _target(workspace, request.user, user_id, request)
         if not has_permission(request.user, workspace, "Dashboard.Team.Remind", request=request):
             raise PermissionDenied()
-        Notification.objects.create(workspace=workspace, receiver=target, triggered_by=request.user,
-            sender="crm:dashboard-team", entity_name="team_reminder", entity_identifier=target.id,
-            title="یادآوری مدیر", message={"manager": str(request.user.id)},
-            message_stripped=str(request.data.get("message", "لطفاً وضعیت کارهای خود را بررسی کنید."))[:500],
+        from plane.app.services.crm_notifications import notify_members
+        notify_members(workspace.id, [target.id], actor_id=request.user.id,
+            sender="crm:dashboard-team", entity_name="team_reminder", entity_id=target.id,
+            title="یادآوری مدیر",
+            message=str(request.data.get("message", "لطفاً وضعیت کارهای خود را بررسی کنید."))[:500],
             data={"manager": str(request.user.id)})
         return Response({"sent": True}, status=201)

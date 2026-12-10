@@ -7,9 +7,13 @@ from plane.db.models import IssueSubscriber, Notification, User, UserNotificatio
 
 def preference_field(sender, data=None):
     """Map a CRM event to the one optional inbox switch that controls it."""
+    if sender == "crm:login":
+        return "crm_security"
+    if sender in {"crm:daily-idle-summary", "crm:dashboard-team"}:
+        return "crm_team"
     if sender == "crm:workspace_task":
         field = ((data or {}).get("issue_activity") or {}).get("field")
-        return "crm_routing" if field == "assignees" else "crm_ticket_status" if field == "state" else "property_change"
+        return {"assignees": "crm_routing", "state": "crm_ticket_status", "comment": "comment", "mention": "mention"}.get(field, "property_change")
     if sender.startswith("crm:routing:") or sender == "crm:ticket:referral":
         return "crm_routing"
     if sender.startswith(("crm:ticket:extension", "crm:ticket:overdue")):
@@ -32,13 +36,52 @@ def preference_field(sender, data=None):
 
 
 def issue_activity_enabled(preference, field, completed=False):
+    if field == "mention":
+        return preference.mention
     if field == "state":
-        return preference.crm_ticket_status and (preference.issue_completed if completed else preference.state_change)
+        return preference.crm_ticket_status and preference.state_change and (not completed or preference.issue_completed)
     if field == "comment":
         return preference.comment
     if field == "assignees":
-        return preference.property_change and preference.crm_routing
+        return preference.crm_routing
     return preference.property_change
+
+
+def required_preferences(sender, data=None):
+    """One event policy for producers and queued deliveries."""
+    data = data or {}
+    if sender.endswith(":mentioned"):
+        return {"mention"}
+    field = preference_field(sender, data)
+    required = {field} if field else set()
+    activity = data.get("issue_activity") or {}
+    if sender == "crm:workspace_task" or sender.startswith("in_app:issue_activities:"):
+        key = activity.get("field")
+        if key == "state":
+            required.update({"state_change", "crm_ticket_status"})
+            from plane.utils.work_statuses import WORK_STATUSES
+            terminal_values = {value for code, name, group in WORK_STATUSES if group in {"completed", "cancelled"} for value in (code, name)}
+            terminal = activity.get("new_value") in terminal_values or (data.get("issue") or {}).get("state_group") in {"completed", "cancelled"}
+            if terminal:
+                required.add("issue_completed")
+        elif key == "assignees":
+            required.add("crm_routing")
+        elif key == 'mention':
+            required.add('mention')
+        else:
+            required.add("comment" if key == "comment" else "property_change")
+    elif field == "crm_ticket_status":
+        required.add("state_change")
+    return required
+
+
+def filter_notification_batch(rows):
+    """Re-read switches at the final write, including long-running Celery batches."""
+    rows = list(rows)
+    disabled = {}
+    for pref in UserNotificationPreference.objects.filter(user_id__in={r.receiver_id for r in rows}, workspace__isnull=True, project__isnull=True):
+        disabled.setdefault(str(pref.user_id), set()).update(field.name for field in pref._meta.fields if field.get_internal_type() == "BooleanField" and not getattr(pref, field.name))
+    return [row for row in rows if not required_preferences(row.sender, row.data).intersection(disabled.get(str(row.receiver_id), set()))]
 
 
 def _may_view_notification(user, workspace_id, entity_name, entity_id):
@@ -100,10 +143,14 @@ def notify_members(
     if actor_id and not include_actor:
         receivers = receivers.exclude(member_id=actor_id)
     receiver_ids = list(receivers)
-    field = preference_field(sender, data)
-    if field:
+    fields = required_preferences(sender, data)
+    if fields:
+        from django.db.models import Q
+        veto = Q(pk__in=[])
+        for field in fields:
+            veto |= Q(**{field: False})
         disabled = set(
-            UserNotificationPreference.objects.filter(user_id__in=receiver_ids, workspace__isnull=True, project__isnull=True, **{field: False}).values_list("user_id", flat=True)
+            UserNotificationPreference.objects.filter(user_id__in=receiver_ids, workspace__isnull=True, project__isnull=True).filter(veto).values_list("user_id", flat=True)
         )
         receiver_ids = [user_id for user_id in receiver_ids if user_id not in disabled]
     if sender == "crm:workspace_task":

@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 
 from django.urls import path
+from plane.app.views.workspace.access_audit import AccessAuditEndpoint
 from plane.app.views.workspace.desk_shortcuts import DeskShortcutsEndpoint
 from plane.app.views.workspace.ticket_reclaim import TicketReclaimEndpoint
 from plane.app.views.workspace.ticket import (
@@ -92,6 +93,7 @@ from plane.app.views import (
 
 
 urlpatterns = [
+    path("workspaces/<str:slug>/organization/access-log/", AccessAuditEndpoint.as_view(), name="access-audit-log"),
     path("workspaces/<str:slug>/tickets/<uuid:issue_id>/reclaim/", TicketReclaimEndpoint.as_view()),
     path("workspaces/<str:slug>/desk-shortcuts/", DeskShortcutsEndpoint.as_view()),
     path("workspaces/<str:slug>/support-activities/", SupportActivityListEndpoint.as_view()),

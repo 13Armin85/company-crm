@@ -15,7 +15,7 @@ DEFINITIONS = (
         ("View", "Create", "Edit", "Delete", "Disable", "Member.Manage", "Manager.Assign", "Delegate.Manage"),
         ("View",),
     ),
-    ("Access", "دسترسی کاربران", ("UserException.View", "UserException.Manage", "EffectivePermission.View"), ()),
+    ("Access", "دسترسی کاربران", ("UserException.View", "UserException.Manage", "EffectivePermission.View", "Audit.View"), ()),
     ("Absence", "عدم حضور", ("View", "Create", "Edit", "End", "ManageAll"), ("View", "Create", "Edit", "End")),
     (
         "Referral",
@@ -47,6 +47,7 @@ DEFINITIONS = (
     ("Export", "خروجی داده", ("Data",), ()),
 )
 ACTION_NAMES = {
+    "Audit.View": "مشاهدهٔ لاگ تغییرات دسترسی",
     "ViewManagedProjects": "مشاهدهٔ کارهای پروژه‌های تحت مسئولیت",
     "ViewUnprojected": "مشاهدهٔ تیکت‌های بدون پروژه",
     "Create.Personal": "ساخت نمای شخصی",

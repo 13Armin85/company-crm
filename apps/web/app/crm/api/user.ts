@@ -215,6 +215,8 @@ export interface NotificationPreferences {
   crm_deadline: boolean;
   crm_daily_report: boolean;
   crm_portal: boolean;
+  crm_security: boolean;
+  crm_team: boolean;
 }
 export const useNotificationPreferences = () =>
   useQuery({
@@ -226,10 +228,17 @@ export const useUpdateNotificationPreferences = () => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (payload: Partial<NotificationPreferences> & { custom_values?: FormValues }) =>
-      api.patch("/api/users/me/notification-preferences/", payload, workspaceHeaders()),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["notification-preferences"] });
-      client.invalidateQueries({ queryKey: ["entity-engine"] });
+      api.patch<NotificationPreferences>("/api/users/me/notification-preferences/", payload, workspaceHeaders()),
+    onMutate: async () => {
+      await client.cancelQueries({ queryKey: ["notification-preferences"] });
+    },
+    onSuccess: async (response) => {
+      client.setQueryData(["notification-preferences"], response.data);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["notification-preferences"] }),
+        client.invalidateQueries({ queryKey: ["notifications"] }),
+        client.invalidateQueries({ queryKey: ["entity-engine"] }),
+      ]);
       toastSuccess("تنظیمات اعلان ذخیره شد");
     },
     onError: (error) => toastError(error, "ذخیره اعلان‌ها انجام نشد"),

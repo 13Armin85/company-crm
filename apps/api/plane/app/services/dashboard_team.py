@@ -260,15 +260,15 @@ def send_daily_idle_summary(workspace, *, now=None):
                     sender="crm:daily-idle-summary", data__date=local.date().isoformat()).exists():
                 continue
             names = "، ".join(card["name"] for card in cards)
-            Notification.objects.create(
-                workspace=workspace, receiver=admin, sender="crm:daily-idle-summary",
-                entity_name="team_idle_summary", entity_identifier=str(workspace.id),
+            from .crm_notifications import notify_members
+            sent = notify_members(
+                workspace.id, [admin.id], actor_id=None, sender="crm:daily-idle-summary",
+                entity_name="team_idle_summary", entity_id=str(workspace.id),
                 title="گزارش افراد بدون کار ساعت ۸",
-                message={"users": [{"id": card["id"], "name": card["name"]} for card in cards]},
-                message_stripped=f"افراد بدون کار: {names}" if names else "همهٔ کارکنان کار دارند.",
+                message=f"افراد بدون کار: {names}" if names else "همهٔ کارکنان کار دارند.",
                 data={"date": local.date().isoformat(), "users": [{"id": card["id"], "name": card["name"]} for card in cards]},
             )
-            count += 1
+            count += len(sent)
         return count
 
 

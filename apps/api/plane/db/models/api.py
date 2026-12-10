@@ -71,6 +71,10 @@ class APIActivityLog(BaseModel):
         verbose_name_plural = "API Activity Logs"
         db_table = "api_activity_logs"
         ordering = ("-created_at",)
+        indexes = [
+            models.Index(fields=["token_identifier"], name="api_log_token_prefix_idx", opclasses=["varchar_pattern_ops"]),
+            models.Index(fields=["-created_at", "-id"], name="api_log_time_id_idx"),
+        ]
 
     def __str__(self):
         return str(self.token_identifier)

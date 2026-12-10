@@ -40,6 +40,7 @@ import {
 } from "../api";
 import { useUIStore } from "../store";
 import { AccessModal } from "../access/components";
+import { AccessAuditPanel } from "../access/audit";
 import type { ThemeMode } from "../store";
 import type { FormValues } from "@plane/ui";
 import { useNoAutofill } from "@plane/ui";
@@ -49,6 +50,7 @@ const settingsNav = [
   { id: "profile", label: "پروفایل من", icon: UserCircle },
   { id: "general", label: "عمومی", icon: Building2 },
   { id: "members", label: "اعضا و دسترسی", icon: Users },
+  { id: "access-log", label: "لاگ دسترسی‌ها", icon: Shield },
   { id: "notifications", label: "اعلان‌ها", icon: Bell },
   { id: "sms", label: "پنل پیامکی", icon: MessageSquareText },
   { id: "security", label: "امنیت", icon: Shield },
@@ -60,7 +62,7 @@ const themes: { id: ThemeMode; label: string; description: string; icon: typeof 
 ];
 const accents = ["#2A4BD0", "#0E7490", "#0F766E", "#6D4BD6", "#BE185D"];
 export default function SettingsPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [section, setSection] = useState(params.get("section") || "general");
   const theme = useUIStore((state) => state.theme);
   const setTheme = useUIStore((state) => state.setTheme);
@@ -138,10 +140,27 @@ export default function SettingsPage() {
             )}
           {settingsNav
             .filter(
-              (item) => (item.id !== "members" || canManage) && (item.id !== "sms" || access?.can("Workspace.Edit"))
+              (item) =>
+                (item.id !== "members" || canManage) &&
+                (item.id !== "access-log" || access?.can("Access.Audit.View")) &&
+                (item.id !== "sms" || access?.can("Workspace.Edit"))
             )
             .map(({ id, label, icon: Icon }) => (
-              <button key={id} className={section === id ? "active" : ""} onClick={() => setSection(id)}>
+              <button
+                key={id}
+                className={section === id ? "active" : ""}
+                onClick={() => {
+                  setSection(id);
+                  setParams(
+                    (current) => {
+                      const next = new URLSearchParams(current);
+                      next.set("section", id);
+                      return next;
+                    },
+                    { replace: true }
+                  );
+                }}
+              >
                 <Icon size={18} />
                 <span>{label}</span>
                 <ChevronLeft size={15} />
@@ -149,7 +168,9 @@ export default function SettingsPage() {
             ))}
         </aside>
         <main className="settings-main">
-          {section === "profile" ? (
+          {section === "access-log" ? (
+            <AccessAuditPanel />
+          ) : section === "profile" ? (
             <ProfileSettings />
           ) : section === "members" && canManage ? (
             <section className="settings-section settings-connected">
@@ -179,7 +200,7 @@ export default function SettingsPage() {
               <header>
                 <div>
                   <h2>اعلان‌ها</h2>
-                  <p>این انتخاب‌ها در پایگاه داده حساب شما ذخیره می‌شوند.</p>
+                  <p>انتخاب‌های شما برای اعلان‌های بعدی در همهٔ دستگاه‌ها اعمال می‌شوند. اعلان‌های قبلی در صندوق حفظ می‌شوند.</p>
                   <p>کانال درون‌برنامه‌ای فعال است. پیامک تا انتخاب و اتصال پنل پیامکی در دسترس نیست.</p>
                 </div>
               </header>
@@ -194,12 +215,16 @@ export default function SettingsPage() {
                     (
                       [
                         ["property_change", "تغییر مشخصات کار", "وقتی مشخصات کاری که دنبال می‌کنید تغییر کند."],
-                        ["state_change", "تغییر وضعیت", "وقتی وضعیت کار مرتبط با شما عوض شود."],
+                        ["state_change", "تغییر وضعیت", "تغییر وضعیت کار مرتبط با شما، شامل پایان یافتن کار."],
                         ["comment", "دیدگاه‌ها", "وقتی برای کار مرتبط با شما دیدگاهی ثبت شود."],
                         ["mention", "اشاره به شما", "وقتی در دیدگاهی به شما اشاره شود."],
-                        ["issue_completed", "تکمیل کار", "وقتی کار مرتبط با شما انجام شود."],
+                        ["issue_completed", "تکمیل کار", "برای دریافت اعلان پایان کار، تغییر وضعیت هم باید روشن باشد."],
                         ["crm_routing", "ارجاع تیکت و کار", "وقتی تیکت یا کاری به شما یا صف نقش شما ارجاع شود."],
-                        ["crm_ticket_status", "تغییر وضعیت تیکت", "وقتی وضعیت تیکتی که در آن نقش دارید تغییر کند."],
+                        [
+                          "crm_ticket_status",
+                          "تغییر وضعیت تیکت",
+                          "اعلان وضعیت تیکت؛ گزینهٔ تغییر وضعیت هم باید روشن باشد.",
+                        ],
                         [
                           "crm_workflow_action",
                           "درخواست اقدام در گردش کار",
@@ -227,6 +252,8 @@ export default function SettingsPage() {
                         ],
                         ["crm_daily_report", "یادآوری گزارش روزانه", "وقتی زمان ثبت گزارش روزانهٔ شما برسد."],
                         ["crm_portal", "درخواست پورتال مشتری", "وقتی درخواست مشتری برای بررسی به تیم شما برسد."],
+                        ["crm_security", "ورود به حساب", "وقتی ورود جدیدی به حساب شما ثبت شود."],
+                        ["crm_team", "اعلان‌های تیم", "گزارش افراد بدون کار و یادآوری‌های تیم."],
                       ] as const
                     ).map(([key, label, detail]) => (
                       <label key={key}>

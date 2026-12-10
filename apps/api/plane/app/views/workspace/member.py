@@ -23,6 +23,7 @@ from plane.app.services.user_identity import can_release_username, reserve_usern
 from plane.app.services.table_page import paginate, search_q, search_terms, wants_page
 from plane.app.services.project_visibility import visible_projects
 from plane.app.services.access_mutations import access_transaction, audit_access, remove_workspace_user, sync_user_roles
+from plane.app.services.access_audit import capture_access_change
 from .organization import _sync_user_units
 from plane.db.models import OrganizationRole, UserOrganizationRole
 from django.contrib.auth.password_validation import validate_password
@@ -269,6 +270,7 @@ class WorkSpaceMemberViewSet(BaseViewSet):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @require_permission("User.Role.Assign")
+    @capture_access_change('membership', 'pk')
     def partial_update(self, request, slug, pk):
         membership = self.get_queryset().get(pk=pk)
         workspace = membership.workspace
@@ -303,6 +305,7 @@ class WorkSpaceMemberViewSet(BaseViewSet):
         return Response(WorkspaceMemberAdminSerializer(membership).data)
 
     @require_permission("User.Delete")
+    @capture_access_change('membership', 'pk')
     def destroy(self, request, slug, pk):
         membership = self.get_queryset().get(pk=pk)
         try:

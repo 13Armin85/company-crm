@@ -666,7 +666,8 @@ def notifications(
                 removed_mention=removed_mention,
             )
             # Bulk create notifications
-            Notification.objects.bulk_create(bulk_notifications, batch_size=100)
+            from plane.app.services.crm_notifications import filter_notification_batch
+            Notification.objects.bulk_create(filter_notification_batch(bulk_notifications), batch_size=100)
             EmailNotificationLog.objects.bulk_create(bulk_email_logs, batch_size=100, ignore_conflicts=True)
         return
     except Exception as e:

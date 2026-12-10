@@ -4,6 +4,7 @@ from plane.app.views.base import BaseAPIView
 from plane.db.models import Workspace, Project, WorkspaceMember, User
 from rest_framework.exceptions import PermissionDenied
 from plane.app.services.project_responsibility import set_responsibles
+from plane.app.services.access_audit import capture_access_change
 from plane.app.services.project_visibility import visible_projects
 
 
@@ -21,6 +22,7 @@ class ProjectResponsiblesEndpoint(BaseAPIView):
         return Response({"responsible_ids": list(map(str, project.responsibles.values_list("id", flat=True))),
             "can_manage": can_manage, "options": [{"id": str(u.id), "name": u.display_name or u.username} for u in users.order_by("display_name", "id")]})
 
+    @capture_access_change('project', 'project_id')
     def put(self, request, slug, project_id):
         workspace = get_object_or_404(Workspace, slug=slug)
         return Response(set_responsibles(workspace, request.user, project_id, request.data.get("responsible_ids"), request))

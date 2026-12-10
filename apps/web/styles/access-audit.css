@@ -1,0 +1,112 @@
+.access-audit {
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+}
+.access-audit > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.access-audit h2 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  font-size: 18px;
+}
+.access-audit p {
+  margin: 6px 0;
+}
+.access-audit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.access-audit-toolbar > .search-box {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.access-audit-toolbar > label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+}
+.access-audit-toolbar select {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  padding: 8px;
+  border-radius: 10px;
+}
+.access-audit-status,
+.access-audit-note {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.access-audit-list {
+  display: grid;
+  gap: 10px;
+}
+.access-audit-event {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.access-audit-event-head {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.access-audit-event-head > svg {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+.access-audit-event time {
+  margin-inline-start: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.access-audit-event summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding-block: 6px;
+}
+.access-audit-event ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.access-audit-event li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 8px;
+  font-size: 12px;
+}
+.access-audit-event li > span {
+  border-radius: 999px;
+  padding: 2px 8px;
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 10%, transparent);
+}
+.access-audit-event li.is-removed > span {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+.access-audit-empty {
+  padding: 32px 12px;
+  text-align: center;
+  color: var(--text-muted);
+}
