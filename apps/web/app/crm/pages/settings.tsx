@@ -142,7 +142,7 @@ export default function SettingsPage() {
             .filter(
               (item) =>
                 (item.id !== "members" || canManage) &&
-                (item.id !== "access-log" || access?.can("Access.Audit.View")) &&
+                (item.id !== "access-log" || access?.is_admin) &&
                 (item.id !== "sms" || access?.can("Workspace.Edit"))
             )
             .map(({ id, label, icon: Icon }) => (

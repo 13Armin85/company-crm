@@ -141,11 +141,17 @@ export function AccessAuditPanel() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [previous, setPrevious] = useState<(string | null)[]>([]);
   const [live, setLive] = useState(true);
-  const data = useQuery({
+  const data = useQuery<AuditPage>({
     queryKey: ["access-audit", slug, q, action, cursor],
-    enabled: Boolean(slug && access?.can("Access.Audit.View")),
+    enabled: Boolean(slug && access?.is_admin),
     retry: false,
-    refetchInterval: live && !cursor ? 3000 : false,
+    refetchInterval: (auditQuery) =>
+      live &&
+      !cursor &&
+      access?.is_admin &&
+      (auditQuery.state.error as { response?: { status?: number } } | null)?.response?.status !== 403
+        ? 3000
+        : false,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }): Promise<AuditPage> =>
@@ -157,11 +163,8 @@ export function AccessAuditPanel() {
       ).data,
   });
   if (accessLoading) return <Skeleton rows={4} />;
-  if (
-    !access?.can("Access.Audit.View") ||
-    (data.error as { response?: { status?: number } } | null)?.response?.status === 403
-  )
-    return <ErrorNotice message="دسترسی مشاهدهٔ لاگ تغییرات را ندارید." />;
+  if (!access?.is_admin || (data.error as { response?: { status?: number } } | null)?.response?.status === 403)
+    return <ErrorNotice message="مشاهدهٔ لاگ دسترسی‌ها فقط برای ادمین سامانه مجاز است." />;
   const reset = () => {
     setCursor(null);
     setPrevious([]);
