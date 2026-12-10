@@ -3,6 +3,19 @@
   display: grid;
   gap: 16px;
 }
+.access-audit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.access-audit-actions > .button {
+  max-width: 100%;
+  min-height: 36px;
+  height: auto;
+  white-space: normal;
+}
 .access-audit > header {
   display: flex;
   flex-wrap: wrap;

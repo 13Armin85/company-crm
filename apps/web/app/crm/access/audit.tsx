@@ -176,7 +176,7 @@ export function AccessAuditPanel() {
           </h2>
           <p>ثبت شخص انجام‌دهنده، گیرنده و تاریخ و ساعت تغییر</p>
         </div>
-        <div className="row-actions">
+        <div className="access-audit-actions">
           <Button
             variant="secondary"
             onClick={() => {
@@ -231,7 +231,7 @@ export function AccessAuditPanel() {
       ) : (
         !data.error && <p className="access-audit-empty">تغییر دسترسی‌ای برای این جستجو ثبت نشده است.</p>
       )}
-      <footer className="row-actions">
+      <footer className="access-audit-actions">
         <Button
           variant="secondary"
           disabled={!previous.length || data.isFetching}
