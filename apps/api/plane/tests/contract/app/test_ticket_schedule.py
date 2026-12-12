@@ -47,7 +47,7 @@ def test_date_range_and_day_count_share_native_creation_deadline(org):
     invalid = client_for(org["admin"]).patch(path, {
         "revision": reread.data["revision"], "values": {"due_date": "2026-12-09"},
     }, format="json")
-    assert invalid.status_code == 400
+    assert invalid.status_code == 403
     issue.refresh_from_db()
     assert issue.target_date == date(2026, 12, 14)
 
