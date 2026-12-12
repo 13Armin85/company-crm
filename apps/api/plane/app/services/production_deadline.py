@@ -1,6 +1,7 @@
 """Deadline policy follows active production units, including their descendants."""
 
 import re
+from uuid import UUID
 
 from django.db.models import Q
 from rest_framework.exceptions import ValidationError
@@ -12,7 +13,11 @@ MESSAGE = "برای افراد بخش تولید حتماً مهلت انجام 
 
 
 def production_recipients(workspace, recipients=None):
-    scope = {"workspace__slug": workspace} if isinstance(workspace, str) else {"workspace_id": getattr(workspace, "id", workspace)}
+    identifier = getattr(workspace, "id", workspace)
+    try:
+        scope = {"workspace_id": UUID(str(identifier))}
+    except (ValueError, TypeError, AttributeError):
+        scope = {"workspace__slug": identifier}
     units = list(OrganizationUnit.objects.filter(is_active=True, **scope).values("id", "title", "parent_id"))
     production = {
         unit["id"] for unit in units

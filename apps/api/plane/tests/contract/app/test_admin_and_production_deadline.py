@@ -25,12 +25,15 @@ def unit_for(org, user=None):
     return unit
 
 
-def test_production_scope_includes_descendants_and_managers_but_not_inactive_members(org):
+@pytest.mark.parametrize('scope_kind', ['object', 'uuid', 'string_id', 'slug'])
+def test_production_scope_includes_descendants_and_managers_but_not_inactive_members(org, scope_kind):
     unit = unit_for(org)
     child = OrganizationUnit.objects.create(workspace=org['workspace'], title='تیم نرم افزار', parent=unit, manager=org['manager'])
     OrganizationUnitMember.objects.create(unit=child, user=org['delegate'])
     OrganizationUnitMember.objects.create(unit=child, user=org['outsider'], is_active=False)
-    ids = set(production_recipients(org['workspace']))
+    workspace = org['workspace']
+    scope = {'object': workspace, 'uuid': workspace.id, 'string_id': str(workspace.id), 'slug': workspace.slug}[scope_kind]
+    ids = set(production_recipients(scope))
     assert ids == {org['employee'].id, org['manager'].id, org['delegate'].id}
     unit.is_active = False
     unit.save(update_fields=['is_active'])
