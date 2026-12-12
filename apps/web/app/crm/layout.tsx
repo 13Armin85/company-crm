@@ -143,8 +143,16 @@ function AppLayout() {
           []),
       ].filter((element) => element.getClientRects().length);
     let focusFrame = 0;
+    let focusAttempts = 0;
+    const focusPanel = () => {
+      if (panel?.contains(document.activeElement)) return;
+      const first = controls()[0];
+      if (first && getComputedStyle(first).visibility === "visible") first.focus({ preventScroll: true });
+      if (!panel?.contains(document.activeElement) && ++focusAttempts < 30)
+        focusFrame = requestAnimationFrame(focusPanel);
+    };
     const paintFrame = requestAnimationFrame(() => {
-      focusFrame = requestAnimationFrame(() => controls()[0]?.focus({ preventScroll: true }));
+      focusFrame = requestAnimationFrame(focusPanel);
     });
     const trap = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
