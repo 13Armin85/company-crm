@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PwaProvider } from "./pwa/provider";
 import { useEffect } from "react";
 import { localizeError } from "./crm/error-messages";
 import { clearFieldValidation, localizeInvalidField } from "./crm/form-validation";
@@ -46,12 +47,19 @@ export function Layout({ children }: { children: ReactNode }) {
     <html lang="fa" dir="rtl" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+        />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="هم‌کار" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <Meta />
         <Links />
       </head>
       <body>
-        {children}
+        <PwaProvider>{children}</PwaProvider>
         <OverflowTooltip />
         <ScrollRestoration />
         <Scripts />

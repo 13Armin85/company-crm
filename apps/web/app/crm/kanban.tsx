@@ -126,18 +126,34 @@ function KanbanCard({
     <article
       ref={setNodeRef}
       className={`kanban-card ${isDragging ? "is-drag-source" : ""} ${canChangeStatus ? "" : "is-locked"}`}
+      onPointerDown={(event) => {
+        if (
+          event.pointerType === "mouse" &&
+          event.target instanceof Element &&
+          !event.target.closest("button,a,input,select,textarea")
+        ) {
+          listeners?.onPointerDown?.(event);
+        }
+      }}
       title={
         readOnly || canChangeStatus
           ? undefined
           : "فقط مسئول این کار یا کاربری با دسترسی ویرایش کارها می‌تواند وضعیت آن را با کشیدن تغییر دهد."
       }
-      {...listeners}
-      {...cardAttributes}
     >
       <div className="kanban-card-top">
         <KanbanReference issue={issue} />
         <div className="issue-actions">
-          <GripVertical size={16} />
+          <button
+            type="button"
+            className="kanban-drag-handle"
+            aria-label={`جابجایی ${issue.name}`}
+            disabled={!canChangeStatus}
+            {...listeners}
+            {...cardAttributes}
+          >
+            <GripVertical size={18} aria-hidden="true" />
+          </button>
           {
             <IssueActionsMenu
               issue={issue}

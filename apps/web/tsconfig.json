@@ -26,8 +26,11 @@
     "app/crm/**/*.tsx",
     "app/portal/**/*.ts",
     "app/portal/**/*.tsx",
+    "app/pwa/**/*.ts",
+    "app/pwa/**/*.tsx",
     "vite.config.ts",
     "local-origin.ts",
+    "pwa-plugin.ts",
     "react-router.config.ts",
     ".react-router/types/**/*",
     "**/*.d.ts"

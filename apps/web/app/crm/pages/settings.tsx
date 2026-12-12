@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { PwaInstallPanel } from "../../pwa/provider";
 import {
   Bell,
   Building2,
@@ -8,6 +9,7 @@ import {
   Camera,
   LoaderCircle,
   LogOut,
+  Download,
   Monitor,
   MessageSquareText,
   Moon,
@@ -47,6 +49,7 @@ import { useNoAutofill } from "@plane/ui";
 import { SurfaceForm, SurfaceFields } from "../engine/surface";
 
 const settingsNav = [
+  { id: "application", label: "نصب برنامه", icon: Download },
   { id: "profile", label: "پروفایل من", icon: UserCircle },
   { id: "general", label: "عمومی", icon: Building2 },
   { id: "members", label: "اعضا و دسترسی", icon: Users },
@@ -168,7 +171,9 @@ export default function SettingsPage() {
             ))}
         </aside>
         <main className="settings-main">
-          {section === "access-log" ? (
+          {section === "application" ? (
+            <PwaInstallPanel />
+          ) : section === "access-log" ? (
             <AccessAuditPanel />
           ) : section === "profile" ? (
             <ProfileSettings />

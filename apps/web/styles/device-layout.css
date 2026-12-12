@@ -1,0 +1,376 @@
+/* Final device layer: the application scrolls vertically; wide data stays in its own scroller. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  min-width: 0;
+}
+.app-shell {
+  min-height: 100dvh;
+}
+.shell-main,
+.page-content,
+.settings-main {
+  min-width: 0;
+  max-width: 100%;
+}
+.page-content {
+  min-height: calc(100dvh - var(--header-height));
+}
+:root .shell-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+:root .page-content {
+  flex: 1;
+  min-height: 0;
+}
+:root :is(.modal-layer, .designer-modal-position) {
+  inset-block-start: var(--app-visible-top, 0px);
+  inset-block-end: auto;
+  height: var(--app-visible-height, 100dvh);
+}
+:root :is(.create-modal, .access-modal, .ticket-modal, .engine-definition-editor) {
+  max-height: calc(var(--app-visible-height, 100dvh) - 48px);
+}
+:root .kanban-card {
+  touch-action: pan-x pan-y;
+  cursor: default;
+}
+.kanban-drag-handle {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 6px;
+  touch-action: none;
+  cursor: grab;
+}
+.kanban-drag-handle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pwa-notice {
+  position: fixed;
+  z-index: 3100;
+  inset-inline: max(12px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: fit-content;
+  max-width: min(520px, calc(100% - 24px));
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  line-height: 1.8;
+}
+.pwa-notice > svg {
+  flex: 0 0 20px;
+  color: var(--accent);
+}
+.pwa-notice button {
+  min-height: 44px;
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--text-on-accent);
+  cursor: pointer;
+}
+.pwa-notice button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pwa-install-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.pwa-install-heading > svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.pwa-install-panel {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+.pwa-install-panel :is(p, small) {
+  margin: 0;
+  line-height: 2;
+}
+.pwa-install-panel small {
+  color: var(--text-secondary);
+}
+.pwa-install-panel > .button {
+  justify-self: start;
+}
+.shell-mobile-tools-panel {
+  z-index: 1300;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  max-width: calc(100vw - 24px);
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  --anchor-gap: 8px;
+}
+@media (max-width: 760px) {
+  :root .page-content .table-card {
+    min-width: 0;
+    max-width: 100%;
+    margin-inline: 0;
+  }
+  :root .portal-header {
+    flex-wrap: wrap;
+    padding-top: max(12px, env(safe-area-inset-top));
+    gap: 10px;
+  }
+  :root .portal-header nav {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  :root .portal-main {
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: max(12px, env(safe-area-inset-left));
+  }
+  :root .page-content {
+    padding: 16px max(12px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
+  :root .shell-header {
+    padding-inline: max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-left));
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+  :root .shell-panel {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    max-height: 100dvh;
+  }
+  :root .shell-panel-nav {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  :root :is(.settings-layout, .profile-layout, .reports-layout) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root .settings-nav {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 4px 0 10px;
+    align-items: center;
+    max-width: 100%;
+    min-width: 0;
+  }
+  :root .settings-nav > :is(button, a) {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 44px;
+    white-space: nowrap;
+    padding-inline: 12px;
+  }
+  :root .settings-nav > button > svg:last-child {
+    display: none;
+  }
+  :root .dashboard-widget-grid {
+    gap: 12px;
+  }
+  :root .dashboard-widget-grid > .dashboard-widget {
+    grid-column: 1 / -1 !important;
+    min-width: 0;
+  }
+  :root .dashboard-widget-full {
+    inset: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));
+    min-height: 0 !important;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    inset-block-start: calc(var(--app-visible-top, 0px) + 8px);
+    inset-block-end: auto;
+    height: calc(var(--app-visible-height, 100dvh) - 16px);
+    max-height: calc(var(--app-visible-height, 100dvh) - 16px);
+  }
+  :root .dashboard-full-close {
+    top: max(16px, env(safe-area-inset-top));
+    left: 16px;
+  }
+  :root .engine-workspace-sidebar {
+    min-width: 0;
+    max-width: 100%;
+  }
+  :root .design-studio .design-studio-sidebar-content > nav {
+    max-height: 240px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  :root :is(.notification-drawer, .dashboard-drawer, .engine-record-drawer, .engine-field-drawer) {
+    max-width: 100vw;
+    max-height: 100dvh;
+  }
+  :root .modal-layer {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  :root :is(.create-modal, .access-modal, .ticket-modal, .engine-definition-editor) {
+    min-width: 0;
+    width: min(100%, 720px);
+    max-width: 100%;
+    max-height: calc(
+      var(--app-visible-height, 100dvh) - max(16px, env(safe-area-inset-top) + env(safe-area-inset-bottom))
+    );
+  }
+  :root :is(.create-modal, .access-modal, .ticket-modal) > footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  :root :is(.create-modal, .access-modal, .ticket-modal) > footer > .button {
+    min-width: 0;
+    flex: 1 1 120px;
+    justify-content: center;
+  }
+  :root :is(.action-menu, .engine-menu, .column-filter-popover) {
+    max-width: calc(100vw - 20px);
+    max-height: min(420px, 70dvh);
+    overflow-y: auto;
+  }
+}
+@media (max-width: 600px) {
+  :root
+    body
+    :is(.app-shell, .modal-layer, .portal-page, .auth-page, [data-headlessui-portal])
+    :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, [contenteditable="true"]) {
+    /* Form themes have highly specific rules; keep touch inputs readable without iOS focus zoom. */
+    font-size: 16px !important;
+  }
+  :root
+    body
+    :is(.app-shell, .modal-layer, .portal-page, .auth-page, [data-headlessui-portal])
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select) {
+    min-height: 44px;
+  }
+  :root :is(.button, .icon-button, .plain-icon, .shell-search, .shell-create, .shell-menu-button) {
+    min-height: 44px;
+  }
+  :root :is(.icon-button, .shell-search, .shell-create, .shell-menu-button) {
+    min-width: 44px;
+    width: 44px;
+    height: 44px;
+  }
+  :root .shell-header-actions {
+    gap: 3px;
+  }
+  :root .shell-header-start {
+    min-width: 0;
+  }
+  :root .shell-workspace {
+    display: none;
+  }
+  :root .work-list-panel .work-list-controls > .tab-bar {
+    gap: 6px;
+  }
+  :root .work-list-panel .work-list-controls > .tab-bar > button {
+    flex: 0 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 10px;
+    gap: 5px;
+    font-size: 11px;
+  }
+  :root .work-list-panel .work-list-controls > .tab-bar .work-tab-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :root :is(.table-toolbar, .issues-toolbar, .daily-report-toolbar) {
+    gap: 8px;
+  }
+  :root .table-pagination {
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  :root .table-pagination-tools {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+  :root .project-pager {
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+    margin-inline: 0;
+    box-sizing: border-box;
+  }
+  :root :is(.table-pagination, .table-paging) button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  :root .pwa-notice {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px;
+    font-size: 12px;
+  }
+  :root .pwa-notice > span {
+    flex: 1 1 calc(100% - 36px);
+  }
+  :root .pwa-notice > button {
+    margin-inline-start: auto;
+  }
+  :root :is(.organization-children, .org-tree-children) {
+    padding-inline-start: 14px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  :root :is(.create-modal, .access-modal, .ticket-modal) {
+    max-height: calc(var(--app-visible-height, 100dvh) - 12px);
+  }
+  :root .modal-layer {
+    padding: 6px;
+  }
+}
+@media (pointer: coarse) {
+  :root
+    body
+    :is(.app-shell, .modal-layer, .portal-page, .auth-page, [data-headlessui-portal])
+    :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, [contenteditable="true"]) {
+    font-size: 16px !important;
+  }
+  :root :is(.kanban-drag-handle, .plain-icon, .icon-button, .selector-input-row) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (display-mode: standalone) {
+  .shell-header {
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell-panel,
+  .dashboard-widget,
+  .pwa-notice {
+    animation: none;
+    transition: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  :root .kanban-card:not(.is-locked) {
+    cursor: grab;
+  }
+}

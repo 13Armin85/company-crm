@@ -40,6 +40,7 @@ import {
   subscribeToSessionEnd,
 } from "./access/session-events";
 import { ShellNavigation } from "./app-shell";
+import { HeaderTools } from "./components/header-tools";
 import { PageHelp } from "./components/page-help";
 import "../../styles/ui-polish.css";
 
@@ -131,11 +132,52 @@ function AppLayout() {
   useEffect(() => {
     if (!mobileSidebarOpen) return;
     const previousOverflow = document.body.style.overflow;
+    const previousFocus =
+      document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+        ? document.activeElement
+        : document.querySelector<HTMLElement>(".shell-menu-button");
+    const panel = document.getElementById("primary-navigation");
+    const controls = () =>
+      [
+        ...(panel?.querySelectorAll<HTMLElement>("a[href],button:not(:disabled),input:not(:disabled),[tabindex='0']") ||
+          []),
+      ].filter((element) => element.getClientRects().length);
+    let focusFrame = 0;
+    const paintFrame = requestAnimationFrame(() => {
+      focusFrame = requestAnimationFrame(() => controls()[0]?.focus({ preventScroll: true }));
+    });
+    const trap = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const items = controls(),
+        first = items[0],
+        last = items.at(-1);
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !panel?.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", trap);
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previousOverflow;
+      cancelAnimationFrame(focusFrame);
+      cancelAnimationFrame(paintFrame);
+      document.removeEventListener("keydown", trap);
+      previousFocus?.focus({ preventScroll: true });
     };
   }, [mobileSidebarOpen]);
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 981px)");
+    const close = () => {
+      if (wide.matches) setMobileSidebarOpen(false);
+    };
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
 
   useEffect(() => {
     if (!dirtyForms.length) return;
@@ -178,7 +220,7 @@ function AppLayout() {
           tabIndex={mobileSidebarOpen ? 0 : -1}
           onClick={() => setMobileSidebarOpen(false)}
         />
-        <div className="shell-main">
+        <div className="shell-main" inert={mobileSidebarOpen || undefined}>
           <header className="shell-header">
             <div className="shell-header-start">
               <button
@@ -198,7 +240,6 @@ function AppLayout() {
             </div>
             <Breadcrumb />
             <div className="shell-header-actions">
-              <PageHelp />
               <button type="button" className="shell-search" onClick={() => setCommand(true)}>
                 <Search size={16} aria-hidden="true" />
                 <span>جستجو یا اجرای فرمان…</span>
@@ -215,7 +256,6 @@ function AppLayout() {
                   <span>کار جدید</span>
                 </button>
               )}
-              <PinToDeskButton />
               <IconButton
                 label="اعلان‌ها"
                 className={`notification-button ${unreadCount ? "has-notification" : ""}`}
@@ -233,16 +273,20 @@ function AppLayout() {
                   </span>
                 )}
               </IconButton>
-              <IconButton
-                label={resolvedDark ? "پوسته روشن" : "پوسته تیره"}
-                onClick={() => {
-                  const next = resolvedDark ? "light" : "dark";
-                  setTheme(next);
-                  updateAppearance.mutate({ theme: next });
-                }}
-              >
-                {resolvedDark ? <Sun size={18} /> : <Moon size={18} />}
-              </IconButton>
+              <HeaderTools>
+                <PageHelp />
+                <PinToDeskButton />
+                <IconButton
+                  label={resolvedDark ? "پوسته روشن" : "پوسته تیره"}
+                  onClick={() => {
+                    const next = resolvedDark ? "light" : "dark";
+                    setTheme(next);
+                    updateAppearance.mutate({ theme: next });
+                  }}
+                >
+                  {resolvedDark ? <Sun size={18} /> : <Moon size={18} />}
+                </IconButton>
+              </HeaderTools>
               <NavLink to="/settings?section=profile" className="user-avatar" aria-label="حساب کاربری">
                 {currentUser?.avatarUrl ? (
                   <img src={currentUser.avatarUrl} alt={currentUser.displayName} />

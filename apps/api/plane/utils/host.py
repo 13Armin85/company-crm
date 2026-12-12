@@ -6,6 +6,7 @@
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest
+from urllib.parse import urlsplit
 
 # Third party imports
 from rest_framework.request import Request
@@ -26,6 +27,14 @@ def base_host(
 
     if not base_origin:
         raise ImproperlyConfigured("APP_BASE_URL or WEB_URL is not set")
+
+    # Keep an installed HTTPS app on its own explicitly trusted origin after login.
+    # Host headers never authorize an arbitrary redirect target.
+    candidate = f"{request.scheme}://{request.get_host()}"
+    trusted = set(getattr(settings, "CORS_ALLOWED_ORIGINS", []))
+    configured = {settings.WEB_URL, settings.APP_BASE_URL}
+    if candidate in trusted | configured and urlsplit(candidate).hostname == urlsplit(base_origin).hostname:
+        base_origin = candidate
 
     # Admin redirection
     if is_admin:
@@ -60,6 +69,8 @@ def base_host(
     # App Redirection
     if is_app:
         if settings.APP_BASE_URL:
+            if candidate in trusted | configured and urlsplit(candidate).hostname == urlsplit(settings.APP_BASE_URL).hostname:
+                return candidate
             return settings.APP_BASE_URL
         else:
             return base_origin

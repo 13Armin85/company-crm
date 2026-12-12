@@ -4,6 +4,7 @@ import { reactRouter } from "@react-router/dev/vite";
 import { defineConfig } from "vite";
 import tsconfigPaths from "vite-tsconfig-paths";
 import { localOriginPlugin } from "./local-origin";
+import { pwaPlugin } from "./pwa-plugin";
 
 dotenv.config({ path: path.resolve(__dirname, ".env") });
 
@@ -29,6 +30,7 @@ export default defineConfig(() => ({
     localOriginPlugin(process.env.VITE_WEB_BASE_URL),
     reactRouter(),
     tsconfigPaths({ projects: [path.resolve(__dirname, "tsconfig.json")] }),
+    pwaPlugin(viteEnv.VITE_APP_UPDATED_AT),
   ],
   resolve: {
     alias: {

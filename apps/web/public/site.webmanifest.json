@@ -1,24 +1,39 @@
 {
-  "description": "Company workspace",
-  "short_name": "Amard",
-  "background_color": "#111827",
+  "id": "/",
+  "name": "هم‌کار آمارد",
+  "short_name": "هم‌کار",
+  "description": "مدیریت کارها، پروژه‌ها و تیم",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#f4f6fb",
+  "theme_color": "#1749d1",
   "icons": [
     {
       "purpose": "any",
       "type": "image/png",
       "sizes": "192x192",
-      "src": "./branding/amard-icon-192.png"
+      "src": "/branding/amard-icon-192.png"
     },
     {
       "purpose": "any",
       "type": "image/png",
       "sizes": "512x512",
-      "src": "./branding/amard-icon-512.png"
+      "src": "/branding/amard-icon-512.png"
     }
   ],
-  "theme_color": "#1749d1",
-  "display": "standalone",
-  "name": "Amard CRM",
-  "scope": "./",
-  "start_url": "./"
+  "shortcuts": [
+    {
+      "name": "کارهای من",
+      "url": "/my-work"
+    },
+    {
+      "name": "داشبورد",
+      "url": "/"
+    }
+  ]
 }

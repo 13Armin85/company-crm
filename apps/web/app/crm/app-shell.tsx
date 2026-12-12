@@ -137,7 +137,13 @@ export function ShellNavigation({
         </button>
       </aside>
 
-      <aside className="shell-panel" id="primary-navigation" aria-label={current?.title ?? "منو"}>
+      <aside
+        className="shell-panel"
+        id="primary-navigation"
+        role={mobileOpen ? "dialog" : undefined}
+        aria-modal={mobileOpen || undefined}
+        aria-label={current?.title ?? "منو"}
+      >
         <header className="shell-panel-head">
           <div>
             <small>هم‌کار</small>
