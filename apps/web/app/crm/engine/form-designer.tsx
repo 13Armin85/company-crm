@@ -28,7 +28,7 @@ import {
   PanelsTopLeft,
 } from "lucide-react";
 import { CompactMultiSelector, SchemaDrivenForm, SearchableSelect, normalizePersianSearch } from "@plane/ui";
-import type { EntityFormSchema, FieldBinding, FormLayoutSchema, FormValues } from "@plane/ui";
+import type { Condition, EntityFormSchema, FieldBinding, FormLayoutSchema, FormValues, Formula } from "@plane/ui";
 import { Button, Skeleton } from "../components";
 import { browserId } from "../browser-id";
 import { useOrganizationRoles, useWorkspaceAccess } from "../api";
@@ -148,6 +148,72 @@ function DragItem({
   );
 }
 
+function conditionReferences(rule: Condition | null | undefined, removed: Set<string>): boolean {
+  return Boolean(
+    rule && ("rules" in rule ? rule.rules.some((item) => conditionReferences(item, removed)) : removed.has(rule.field))
+  );
+}
+
+export function removeFormFields(
+  layout: FormLayoutSchema,
+  codes: string[],
+  fields: FieldDefinition[]
+): FormLayoutSchema {
+  const removed = new Set(codes);
+  const attached = new Set(layout.sections.flatMap((section) => section.bindings.map((binding) => binding.field)));
+  const recipients = new Set(
+    layout.sections
+      .flatMap((section) => section.bindings)
+      .filter((binding) => binding.source === "assignee_ids")
+      .map((binding) => binding.field)
+  );
+  const formulaReferences = (formula: Formula | undefined): boolean =>
+    Boolean(
+      formula &&
+      ("field" in formula ? removed.has(formula.field) : "args" in formula && formula.args.some(formulaReferences))
+    );
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const field of fields) {
+      if (!attached.has(field.code) || removed.has(field.code)) continue;
+      // Recipients can still be selected across the workspace when a ticket has no project.
+      if (
+        field.kind === "user" &&
+        (recipients.has(field.code) || ["assignee", "ticket_assignees"].includes(field.code))
+      )
+        continue;
+      if (field.config.provider === "work_states") continue;
+      if (
+        (field.config.depends_on && removed.has(field.config.depends_on)) ||
+        formulaReferences(field.config.formula)
+      ) {
+        removed.add(field.code);
+        changed = true;
+      }
+    }
+  }
+  return {
+    ...layout,
+    sections: layout.sections.map((section) => ({
+      ...section,
+      bindings: section.bindings
+        .filter((binding) => !removed.has(binding.field))
+        .map((binding) => {
+          const config = fields.find((field) => field.code === binding.field)?.config;
+          const next = structuredClone(binding);
+          if (
+            conditionReferences(binding.required_if === undefined ? config?.required_if : binding.required_if, removed)
+          )
+            next.required_if = null;
+          if (conditionReferences(binding.visible_if === undefined ? config?.visible_if : binding.visible_if, removed))
+            next.visible_if = null;
+          return next;
+        }),
+    })),
+  };
+}
+
 export function independentTicketLayout(
   layout: FormLayoutSchema & { independent?: boolean },
   parent?: FormLayoutSchema | null
@@ -179,9 +245,9 @@ export function FormDesigner({
   viewMode?: "fields" | "layout" | "preview" | "versions";
 }) {
   const form = useEngineForm(entity.code),
-    activeSchema = useEngineSchema(viewMode === "preview" ? entity.code : ""),
     parent = entities.find((e) => e.id === entity.parent),
     parentForm = useEngineForm(parent?.code || "", Boolean(parent));
+  const activeSchema = useEngineSchema(parent?.code || entity.code, parent ? entity.code : "");
   const { data: roles = [] } = useOrganizationRoles(),
     { data: access } = useWorkspaceAccess();
   const { data: lookupValues = [] } = useEngineDefinitions<LookupOptionDefinition>("values");
@@ -259,6 +325,26 @@ export function FormDesigner({
     ? formPreviewSchema(draftFormSchema(activeSchema.data, draft, fields, inherited), "create")
     : undefined;
   const columnCount = formColumnCount(draft);
+  const removeFields = (codes: string[], sectionId?: string) => {
+    const dependencyFields = fields.map((field) => ({
+      ...field,
+      config: { ...field.config, ...activeSchema.data?.fields.find((item) => item.code === field.code)?.config },
+    }));
+    const next = removeFormFields(draft, codes, dependencyFields);
+    const removed = draft.sections
+      .flatMap((section) => section.bindings)
+      .filter(
+        (binding) => !next.sections.some((section) => section.bindings.some((item) => item.field === binding.field))
+      );
+    if (removed.some((binding) => form.data?.locked_fields?.includes(binding.field))) {
+      useUIStore.getState().toast("ابتدا وابستگی ورودی‌های ضروری به این فیلد را تغییر دهید.", "error");
+      return;
+    }
+    setDraft(sectionId ? { ...next, sections: next.sections.filter((section) => section.id !== sectionId) } : next);
+    if (selected && removed.some((binding) => binding.field === selected.field)) setSelected(undefined);
+    if (removed.length > codes.length)
+      useUIStore.getState().toast("ورودی‌های وابسته نیز از این فرم برداشته شدند.", "success");
+  };
   const addSection = () =>
     setDraft((old) => ({
       ...old,
@@ -780,7 +866,10 @@ export function FormDesigner({
                           )}
                           onClick={() => {
                             if (window.confirm("این بخش از چیدمان حذف شود؟ داده رکوردهای قدیمی حفظ می‌شود."))
-                              setDraft({ ...draft, sections: draft.sections.filter((s) => s.id !== section.id) });
+                              removeFields(
+                                section.bindings.map((binding) => binding.field),
+                                section.id
+                              );
                           }}
                         >
                           <Trash2 size={17} aria-hidden="true" />
@@ -913,17 +1002,7 @@ export function FormDesigner({
                               aria-label="حذف از فرم"
                               title="حذف از فرم"
                               disabled={form.data?.locked_fields?.includes(binding.field)}
-                              onClick={() =>
-                                setDraft({
-                                  ...draft,
-                                  // eslint-disable-next-line oxc/no-map-spread -- React state must be copied, not mutated.
-                                  sections: draft.sections.map((s) =>
-                                    s.id === section.id
-                                      ? { ...s, bindings: s.bindings.filter((b) => b.field !== binding.field) }
-                                      : s
-                                  ),
-                                })
-                              }
+                              onClick={() => removeFields([binding.field])}
                             >
                               <Trash2 size={15} aria-hidden="true" />
                             </button>

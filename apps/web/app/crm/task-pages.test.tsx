@@ -212,15 +212,17 @@ describe("member task pages", () => {
     }
   });
   it.each(["all-work", "my-work"])(
-    "opens in-progress work by default on %s and preserves explicit tab links",
+    "opens the requested scope's default on %s and preserves explicit tab links",
     (page) => {
       state.admin = true;
       const element = page === "my-work" ? <MyWorkPage /> : <IssuesPage />;
       for (const entry of ["/", "/?tab=unknown"]) {
+        state.tableCalls = [];
         const html = renderPage(element, entry);
-        expect(html).toMatch(/class="active"[^>]*><span class="work-tab-label">در حال انجام<\/span>/);
+        expect(state.tableCalls[0]?.tab).toBe(page === "my-work" ? "in_progress" : "all");
         expect(html).toContain("received-from-manager");
-        expect(html).not.toContain("historical-completed");
+        if (page === "my-work") expect(html).not.toContain("historical-completed");
+        else expect(html).toContain("historical-completed");
       }
       expect(renderPage(element, "/?tab=all")).toContain("historical-completed");
     }

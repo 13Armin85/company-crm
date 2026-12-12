@@ -128,6 +128,13 @@ class IssueCreateSerializer(BaseSerializer):
         return data
 
     def validate(self, attrs):
+        if self.instance is None:
+            from plane.app.services.production_deadline import require_production_deadline
+
+            require_production_deadline(
+                self.context["workspace_id"], attrs.get("assignee_ids") or [],
+                minutes=attrs.get("target_minutes"), due_date=attrs.get("target_date"), issue_type=attrs.get("type"),
+            )
         if self.instance and "target_date" in attrs and attrs["target_date"] != self.instance.target_date:
             raise serializers.ValidationError({"target_date": "مهلت انجام را فقط از باکس مهلت انجام تغییر دهید."})
         allow_triage = self.context.get("allow_triage_state", False)

@@ -115,7 +115,12 @@ export function RecordSummaryDrawer({
                       ویرایش
                     </Button>
                   )}
-                  <Link className="button button-secondary" to={`/entities/${code}/${id}`}>
+                  <Link
+                    className="button button-secondary"
+                    to={`/entities/${code}/${id}`}
+                    target={["ticket", "task"].includes(code) ? "_blank" : undefined}
+                    rel="noopener noreferrer"
+                  >
                     <ExternalLink size={16} /> باز کردن صفحه کامل
                   </Link>
                 </div>

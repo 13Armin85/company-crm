@@ -284,6 +284,10 @@ def visible_ticket(workspace, user, issue_id, request=None):
 
 def is_owner(issue, user, request=None):
     """Full (not read-only) relation: creator, assignee, project owner/lead or Issue.ViewAll."""
+    from .task_policy import is_workspace_administrator
+
+    if is_workspace_administrator(user, issue.workspace):
+        return True
     if issue.created_by_id == user.id or has_permission(user, issue.workspace, "Issue.ViewAll", request=request):
         return True
     if IssueAssignee.objects.filter(issue=issue, assignee=user, deleted_at__isnull=True).exists():
@@ -1222,15 +1226,24 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
             manager = has_permission(actor, workspace, "Routing.Route", request=request) and (
                 is_owner(issue, actor, request) or has_permission(actor, workspace, "Routing.Queue.ViewAll", request=request)
             )
-            if not (assigned or manager or reclaim):
+            if not (assigned or manager or reclaim or is_workspace_administrator(actor, workspace)):
                 raise PermissionDenied("فقط مسئول تیکت یا مدیر دارای مجوز ارجاع می‌تواند تیکت را ارجاع دهد.")
             if pending is not None and not reclaim:
-                raise ValidationError("این تیکت یک ارجاع در انتظار پاسخ دارد.")
+                if not is_workspace_administrator(actor, workspace):
+                    raise ValidationError("این تیکت یک ارجاع در انتظار پاسخ دارد.")
+                pending.response = TicketRoutingDecision.Response.FORWARDED
+                pending.responded_at = timezone.now()
+                pending.save(update_fields=["response", "responded_at", "updated_at"])
         target = _member(workspace, data.get("user_id"))
         validate_other_assignees(actor, workspace, [target.id])
         if not can_refer_to(workspace, actor, target, request):
             raise ValidationError({"user_id": "یک عضو دیگر را به عنوان گیرنده انتخاب کنید."})
         _check_project_member(issue, target)
+        from .production_deadline import require_production_deadline
+
+        require_production_deadline(
+            workspace, [target.id], minutes=effective_minutes(issue)[0], due_date=issue.target_date,
+        )
         _set_schedule(issue, actor, data, reason)
         if "target_minutes" in data:
             minutes = ensure_minutes(data["target_minutes"], allow_empty=True)

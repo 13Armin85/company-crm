@@ -171,6 +171,8 @@ export const WorkTable = memo(function WorkTable({
                       <Link
                         className="surface-work-title"
                         to={`/edit/${issue.scope === "workspace" ? "task" : "ticket"}/${issue.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
                       >
                         {issue.name}
                       </Link>

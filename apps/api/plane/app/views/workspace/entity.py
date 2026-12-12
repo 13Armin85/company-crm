@@ -590,6 +590,10 @@ class EngineSchemaEndpoint(EngineAPIView):
             for field in schema["fields"]
             if field["is_active"] and not field["config"].get("readonly")
         }
+        if entity.adapter == "ticket" and native is None:
+            from plane.app.services.production_deadline import production_recipients
+
+            schema["production_recipients"] = [str(identifier) for identifier in production_recipients(entity.workspace)]
         return Response(schema)
 
 

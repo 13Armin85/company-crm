@@ -8,6 +8,7 @@ import {
   formPreviewSchema,
   formVisibilityPayload,
   moveBindingStep,
+  removeFormFields,
 } from "./form-designer";
 
 const layout: FormLayoutSchema = {
@@ -24,6 +25,35 @@ const layout: FormLayoutSchema = {
 };
 
 describe("مسیر سادهٔ طراحی فرم", () => {
+  it("removes dependent inputs and dangling conditions only from the edited form", () => {
+    const form: FormLayoutSchema = {
+      tabs: [],
+      sections: [
+        {
+          id: "main",
+          columns: 2,
+          bindings: [
+            { field: "project" },
+            { field: "subsystem" },
+            { field: "assignee" },
+            { field: "description", required_if: { field: "project", op: "not_empty" } },
+            { field: "calculated" },
+          ],
+        },
+      ],
+    };
+    const fields = [
+      { code: "project", kind: "relation", config: {} },
+      { code: "subsystem", kind: "relation", config: { depends_on: "project", parent_required: true } },
+      { code: "assignee", kind: "user", config: { depends_on: "project" } },
+      { code: "description", kind: "long_text", config: {} },
+      { code: "calculated", kind: "computed", config: { formula: { field: "subsystem" } } },
+    ] as import("./api").FieldDefinition[];
+    const result = removeFormFields(form, ["project"], fields);
+    expect(result.sections[0].bindings).toEqual([{ field: "assignee" }, { field: "description", required_if: null }]);
+    expect(form.sections[0].bindings).toHaveLength(5);
+    expect(fields[1].config.depends_on).toBe("project");
+  });
   it("keeps a hidden input available as a table column", () => {
     expect(formVisibilityPayload(true)).toEqual({ hidden_from_form: true, table_visible: true });
     expect(formVisibilityPayload(false)).toEqual({ hidden_from_form: false });

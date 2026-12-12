@@ -856,6 +856,12 @@ export function ReferDialog({
   const respond = useRespondReferral(id);
   const mutation = mode === "refer" ? refer : respond;
   const errors = [
+    ...(mode !== "reject" &&
+    card.production_targets?.includes(userId) &&
+    !card.deadline.target_minutes &&
+    !card.due_date
+      ? ["برای افراد بخش تولید حتماً مهلت انجام تعیین کنید؛ ابتدا آن را از باکس مهلت انجام ثبت کنید."]
+      : []),
     ...(mode !== "reject" && !userId ? ["گیرنده را انتخاب کنید."] : []),
     ...(mode === "reject" && !reason.trim() ? ["دلیل رد ارجاع الزامی است."] : []),
     ...(mode !== "reject" && (!/^\d+$/.test(progress) || Number(progress) > 100)

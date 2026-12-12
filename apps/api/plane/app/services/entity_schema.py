@@ -354,7 +354,11 @@ def validate_layout(entity, layout):
         for key in ("required_if", "visible_if"):
             validate_condition(binding.get(key, config.get(key)), fields)
         dependency = config.get("depends_on")
-        if dependency and dependency not in fields:
+        recipient = root.adapter == "ticket" and all_fields[binding["field"]].kind == "user" and (
+            binding.get("source") == "assignee_ids" or binding["field"] in {"assignee", "ticket_assignees"}
+        )
+        standalone_status = root.adapter == "ticket" and binding.get("source") == "work_status"
+        if dependency and dependency not in fields and not (recipient or standalone_status):
             raise ValidationError("فیلد والد لیست وابسته در فرم وجود ندارد.")
         if config.get("formula") and not formula_fields(config["formula"]).issubset(
             fields

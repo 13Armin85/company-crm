@@ -161,7 +161,12 @@ export function ViewRenderer({
         )}
         {field?.kind !== "relation" && (path === "title" || columns[0]?.field === path) ? (
           <>
-            <Link draggable={false} to={`/entities/${code}/${row.id}`}>
+            <Link
+              draggable={false}
+              to={`/entities/${code}/${row.id}`}
+              target={["ticket", "task"].includes(code) ? "_blank" : undefined}
+              rel="noopener noreferrer"
+            >
               <ViewValue field={field} value={row.values[path]} labels={data.labels[path]} style={style} />
             </Link>
             {columns[0]?.field === path && <TicketDeadlineBadge badge={data.ticket_deadlines?.[row.id]} />}
@@ -230,7 +235,12 @@ export function ViewRenderer({
           checked={selected.includes(row.id)}
           onChange={(e) => onSelect(e.target.checked ? [...selected, row.id] : selected.filter((id) => id !== row.id))}
         />
-        <Link draggable={false} to={`/entities/${code}/${row.id}`}>
+        <Link
+          draggable={false}
+          to={`/entities/${code}/${row.id}`}
+          target={["ticket", "task"].includes(code) ? "_blank" : undefined}
+          rel="noopener noreferrer"
+        >
           {row.number}
         </Link>
         <TicketDeadlineBadge badge={data.ticket_deadlines?.[row.id]} />

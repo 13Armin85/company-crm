@@ -7,7 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Check } from "lucide-react";
 import { SchemaDrivenForm, fieldVisible } from "@plane/ui";
-import type { FormValues, OptionsLoader, SchemaField, SchemaOption } from "@plane/ui";
+import type { EntityFormSchema, FormValues, OptionsLoader, SchemaField, SchemaOption } from "@plane/ui";
 import type { TFileHandler } from "@plane/editor";
 import { api, errorMessage } from "../api";
 import { useUIStore } from "../store";
@@ -87,7 +87,15 @@ export function RelationPreview({ code, id }: { code: string; id: string }) {
     <div className="engine-preview">
       <strong>{data?.title}</strong>
       <small>{data?.number}</small>
-      {["task", "ticket", "project", "leave"].includes(code) && <Link to={`/edit/${code}/${id}`}>باز کردن جزئیات</Link>}
+      {["task", "ticket", "project", "leave"].includes(code) && (
+        <Link
+          to={`/edit/${code}/${id}`}
+          target={["ticket", "task"].includes(code) ? "_blank" : undefined}
+          rel="noopener noreferrer"
+        >
+          باز کردن جزئیات
+        </Link>
+      )}
     </div>
   );
 }
@@ -260,6 +268,19 @@ export function EngineRecordForm({
           if (code === "ticket" && !id) {
             const durationMessage = durationError(durationDays, durationHours, true);
             if (durationMessage) invalid.target_duration = durationMessage;
+            const production =
+              (schema as EntityFormSchema & { production_recipients?: string[] }).production_recipients || [];
+            const recipient = schema.fields.find(
+              (field) =>
+                ["assignee_ids", "assignee_id"].includes(field.binding.source || "") || field.code === "assignee"
+            );
+            const selected = recipient ? values[recipient.code] : null;
+            if (
+              (Array.isArray(selected) ? selected : [selected]).some((user) => production.includes(String(user))) &&
+              Number(durationDays) * 24 + Number(durationHours) === 0
+            ) {
+              invalid.target_duration = "برای افراد بخش تولید حتماً مهلت انجام تعیین کنید.";
+            }
           }
           for (const field of relationFields) {
             if (id && JSON.stringify(linkEntries(field)) === JSON.stringify(record?.relation_data?.[field.code] || []))

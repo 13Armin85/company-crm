@@ -128,7 +128,8 @@ export interface TicketCard {
   read_only: boolean;
   contact_channels: { code: string; title: string }[];
   referral_targets?: string[];
-  can: { refer: boolean; contact: boolean; reclaim?: boolean };
+  production_targets?: string[];
+  can: { refer: boolean; contact: boolean; reclaim?: boolean; replace_referral?: boolean };
   /** Ticket 7: submitted through the customer portal. */
   portal?: boolean;
 }

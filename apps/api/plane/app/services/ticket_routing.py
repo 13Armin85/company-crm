@@ -306,6 +306,12 @@ class TicketRoutingService:
 
     @staticmethod
     def _assign(issue, assignee, actor_id):
+        from .production_deadline import require_production_deadline
+        from .ticket_core import effective_minutes
+
+        require_production_deadline(
+            issue.workspace, [assignee.id], minutes=effective_minutes(issue)[0], due_date=issue.target_date,
+        )
         _, created = IssueAssignee.objects.get_or_create(
             issue=issue,
             assignee=assignee,

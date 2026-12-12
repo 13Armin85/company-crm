@@ -60,6 +60,12 @@ class WorkspaceTaskSerializer(BaseSerializer):
         return EntityRecord.objects.filter(entity__code="ticket", entity__parent__isnull=True, source_id=issue.id).values_list("number", flat=True).first()
 
     def validate(self, attrs):
+        if self.instance is None:
+            from plane.app.services.production_deadline import require_production_deadline
+
+            require_production_deadline(
+                self.context["workspace_id"], [attrs.get("assignee_id")], due_date=attrs.get("target_date"),
+            )
         if self.instance and "target_date" in attrs and attrs["target_date"] != self.instance.target_date:
             raise serializers.ValidationError({"target_date": "مهلت انجام را فقط از باکس مهلت انجام تغییر دهید."})
         return super().validate(attrs)

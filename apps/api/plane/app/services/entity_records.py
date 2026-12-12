@@ -122,6 +122,11 @@ def edit_grants(entity, user, request=None):
 
 def record_edit_actions(entity, user, native=None, request=None, record_id=None):
     grants = edit_grants(entity, user, request)
+    if entity.adapter in {"ticket", "task"}:
+        from .task_policy import is_workspace_administrator
+
+        if is_workspace_administrator(user, entity.workspace):
+            grants = {"edit": True, "assign": native is None, "status": True}
     if native is not None and entity.adapter in {"ticket", "task"}:
         grants["assign"] = False
     if entity.view_settings.get("internal_correspondence") is True and native is None:

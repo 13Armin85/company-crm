@@ -108,7 +108,7 @@ export function TicketHeader({
               )}
             </label>
           )}
-          {!card.read_only && card.can.refer && !card.active_referral && (
+          {!card.read_only && card.can.refer && (!card.active_referral || card.can.replace_referral) && (
             <Button icon={Share2} onClick={() => onAction("refer")}>
               ارجاع
             </Button>

@@ -10,6 +10,7 @@ from plane.app.permissions.crm import require_permission
 from plane.app.services import ticket_core as core
 from plane.app.services.access_control import has_permission
 from plane.app.services.ticket_reclaim import can_reclaim
+from plane.app.services.production_deadline import production_recipients
 from plane.app.services.ticket_routing import TicketRoutingService, shadowed_rules
 from plane.app.services.workflow_engine import contact_channels
 from plane.app.views.base import BaseAPIView
@@ -78,11 +79,13 @@ def _card(workspace, user, issue, request):
         "read_only": not core.is_owner(issue, user, request),
         "contact_channels": contact_channels(workspace),
         "referral_targets": referral_targets,
+        "production_targets": [str(identifier) for identifier in production_recipients(workspace, referral_targets)],
         # Ticket 7: a portal request offers "inform the customer" on contact and the correspondence tab.
         "portal": bool(issue.portal_account_id),
         "can": {
+            "replace_referral": administrator,
             "reclaim": can_reclaim(issue, user),
-            "refer": core.is_owner(issue, user, request)
+            "refer": administrator or core.is_owner(issue, user, request)
             and (
                 issue.issue_assignee.filter(assignee=user, deleted_at__isnull=True).exists()
                 or has_permission(user, workspace, "Routing.Route", request=request)

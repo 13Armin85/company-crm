@@ -73,6 +73,13 @@ class IssueSerializer(BaseSerializer):
         exclude = ["description_json", "description_stripped"]
 
     def validate(self, data):
+        if self.instance is None:
+            from plane.app.services.production_deadline import require_production_deadline
+
+            require_production_deadline(
+                self.context["workspace_id"], data.get("assignees") or [],
+                minutes=data.get("target_minutes"), due_date=data.get("target_date"), issue_type=data.get("type"),
+            )
         if (
             data.get("start_date", None) is not None
             and data.get("target_date", None) is not None

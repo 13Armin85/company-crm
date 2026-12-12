@@ -36,6 +36,7 @@ export default function IssuesPage() {
 }
 
 export function WorkListPage({ personal = false }: { personal?: boolean }) {
+  const defaultTab = personal ? "in_progress" : "all";
   const [view, setView] = useState<"list" | "board">("list");
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState(emptyIssueFilters);
@@ -43,7 +44,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(() => {
-    const requested = selectedDeskTab(searchParams, "in_progress");
+    const requested = selectedDeskTab(searchParams, defaultTab);
     const aliases: Record<string, string> = {
       done: "closed",
       history: "all",
@@ -53,7 +54,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
       waiting_customer: "portal",
     };
     const value = aliases[requested] || requested;
-    return WORK_LIST_TABS.some((item) => item.id === value) ? value : "in_progress";
+    return WORK_LIST_TABS.some((item) => item.id === value) ? value : defaultTab;
   });
   const [columnFilters, setColumnFilters] = useState<ColumnSelections>({});
   const { data: access, isLoading: accessLoading } = useWorkspaceAccess();
@@ -72,7 +73,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const tabPreferenceKey = `work-status:${slug}:${currentUser?.id || "pending"}:${scope}`;
   const [hiddenTabs, setHiddenTabs] = useHiddenTabs(tabPreferenceKey);
   const visibleTabs = WORK_LIST_TABS.filter((item) => !hiddenTabs.includes(item.id));
-  const shownTabs = visibleTabs.length ? visibleTabs : WORK_LIST_TABS.filter((item) => item.id === "in_progress");
+  const shownTabs = visibleTabs.length ? visibleTabs : WORK_LIST_TABS.filter((item) => item.id === defaultTab);
   const updateStatus = useUpdateIssueStatus(slug);
   const reassign = useReassignIssue(slug);
   const canCreate = access?.can("Issue.Create") === true;
@@ -81,7 +82,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const search = useDebouncedValue(query);
   const activeTab = shownTabs.some((item) => item.id === tab)
     ? tab
-    : (shownTabs.find((item) => item.id === "in_progress") || shownTabs[0]).id;
+    : (shownTabs.find((item) => item.id === defaultTab) || shownTabs[0]).id;
   const paging = useTablePaging("issues", [search, activeTab, filters, columnFilters]);
   const table = useTasksTable({
     view: scope,

@@ -179,7 +179,8 @@ export function IssueActionsMenu({
     Boolean(currentUser?.id) && (issue.assignee?.id === currentUser?.id || issue.sender?.id === currentUser?.id);
   const canContact = !readOnly && issue.status !== "Done" && ownsTicket;
   const canRefer =
-    !readOnly && (can("Routing.Route") || (Boolean(currentUser?.id) && issue.assignee?.id === currentUser?.id));
+    !readOnly &&
+    (access?.is_admin || can("Routing.Route") || (Boolean(currentUser?.id) && issue.assignee?.id === currentUser?.id));
   const statusChoices =
     issue.scope === "project" && issue.statusOptions?.length
       ? issue.statusOptions.map((option) => ({ ...option, title: stateNameFa(option.title) }))
@@ -210,6 +211,8 @@ export function IssueActionsMenu({
               <Link
                 className="issue-action-item"
                 to={`/edit/${issue.scope === "project" ? "ticket" : "task"}/${issue.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
                 onClick={() => close()}
               >
                 <FileText size={15} aria-hidden="true" />

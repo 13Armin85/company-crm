@@ -69,12 +69,12 @@ function LazyRelationPreview({ entity, id, children }: { entity: string; id: str
   );
   useEffect(() => {
     if (!anchor) return;
-    const close = () => setAnchor(null);
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
+    const closeOnViewportChange = () => setAnchor(null);
+    window.addEventListener("scroll", closeOnViewportChange, true);
+    window.addEventListener("resize", closeOnViewportChange);
     return () => {
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", closeOnViewportChange, true);
+      window.removeEventListener("resize", closeOnViewportChange);
     };
   }, [anchor]);
   return (
@@ -92,6 +92,8 @@ function LazyRelationPreview({ entity, id, children }: { entity: string; id: str
     >
       <Link
         to={`/entities/${entity}/${id}`}
+        target={["ticket", "task"].includes(entity) ? "_blank" : undefined}
+        rel="noopener noreferrer"
         onKeyDown={(event) => {
           if (event.key === "Escape") close();
         }}
@@ -155,7 +157,12 @@ export function ViewValue({
 }) {
   if (value == null || value === "" || (Array.isArray(value) && !value.length)) return <span>—</span>;
   const badge = field && ["select", "multi_select", "tags"].includes(field.kind);
+  const occurrences = new Map<string, number>();
   const contents = flatten(value).map((item, index) => {
+    const identity = JSON.stringify(item);
+    const occurrence = occurrences.get(identity) || 0;
+    occurrences.set(identity, occurrence + 1);
+    const itemKey = `${identity}:${occurrence}`;
     const text =
       typeof item === "object"
         ? `${persianDate(item.start)} تا ${persianDate(item.end)}`
@@ -205,12 +212,12 @@ export function ViewValue({
     );
     if (field?.kind === "relation" && field.relation_entity && typeof item === "string")
       return (
-        <LazyRelationPreview entity={field.relation_entity} id={item} key={index}>
+        <LazyRelationPreview entity={field.relation_entity} id={item} key={itemKey}>
           {content}
         </LazyRelationPreview>
       );
     return (
-      <span key={index}>
+      <span key={itemKey}>
         {index > 0 ? "، " : ""}
         {content}
       </span>
