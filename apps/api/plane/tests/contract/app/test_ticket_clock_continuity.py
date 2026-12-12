@@ -142,3 +142,12 @@ def test_approving_an_extension_while_paused_preserves_the_extended_budget(org):
     assert issue.target_anchor_at is None
     issue = transition(issue, "in_progress", start + timedelta(minutes=120))
     assert issue.target_at == start + timedelta(minutes=175)
+
+
+def test_csv_elapsed_clock_excludes_paused_time():
+    from plane.app.services.work_table_export import native_values
+    result = native_values({"item": {}, "deadline": {
+        "started_at": "2026-12-12T08:00:00Z", "clock_started_at": "2026-12-12T08:55:00Z",
+        "stopped_at": "2026-12-12T09:02:00Z",
+    }}, timezone.now(), {}, {})
+    assert result["deadline"] == "0:00:07:00"

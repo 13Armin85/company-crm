@@ -1382,6 +1382,7 @@ STATUS_TREND = Source(
 
 
 DEADLINE_LABELS = {
+    "paused": "متوقف",
     "running": "در موعد",
     "near_due": "نزدیک موعد",
     "overdue": "دیرکرده",

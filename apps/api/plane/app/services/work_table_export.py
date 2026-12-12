@@ -85,8 +85,9 @@ def native_values(row, now, statuses, priorities):
     if started and not end and deadline.get("target_minutes"):
         end = started + timedelta(minutes=deadline["target_minutes"])
     target, stopped = moment(deadline.get("clock_target")), moment(deadline.get("stopped_at"))
+    clock_started = moment(deadline.get("clock_started_at")) or started
     if target or started:
-        seconds = int(((target - (stopped or now)) if target else ((stopped or now) - started)).total_seconds() // 1)
+        seconds = int(((target - (stopped or now)) if target else ((stopped or now) - clock_started)).total_seconds() // 1)
         absolute = abs(seconds)
         duration = f"{'−' if seconds < 0 else ''}{absolute // 86400}:{absolute // 3600 % 24:02}:{absolute // 60 % 60:02}:{absolute % 60:02}"
     elif deadline.get("target_minutes"):
