@@ -42,6 +42,14 @@ describe("ticket day/hour budgets and frozen clock", () => {
   it("does not run before work has started", () => {
     expect(renderToStaticMarkup(<TicketCountdown target="2026-12-05T10:00:00Z" active={false} />)).toBe("");
   });
+  it("shows a frozen remaining time while a ticket is paused", () => {
+    const html = renderToStaticMarkup(
+      <TicketCountdown target="2026-12-05T10:00:00Z" stopped="2026-12-05T09:30:17Z" active={false} paused />
+    );
+    expect(html).toContain("0:00:29:43");
+    expect(html).toContain("متوقف تا شروع مجدد کار");
+    expect(html).not.toContain("پس از پایان کار");
+  });
   it("uses a full-width day field with a separate hint, and retains numeric constraints", () => {
     const html = renderToStaticMarkup(
       <DurationInput daysOnly days="3" hours="0" onDays={() => {}} onHours={() => {}} />

@@ -34,6 +34,10 @@ def test_date_range_and_day_count_share_native_creation_deadline(org):
     changed = client_for(org["admin"]).patch(path, {
         "revision": record.data["revision"], "values": {"due_date": "2026-12-14"},
     }, format="json")
+    assert changed.status_code == 403, changed.data
+    changed = client.post(refer_url(org, issue, "target/"), {
+        "due_date": "2026-12-14", "reason": "تغییر از باکس مهلت انجام",
+    }, format="json")
     assert changed.status_code == 200, changed.data
     fresh = client.get(refer_url(org, issue, "core/"))
     assert fresh.status_code == 200
@@ -67,15 +71,15 @@ def test_days_can_determine_end_and_invalid_intervals_roll_back(org):
         assert issue.target_date == date(2027, 1, 1)
 
 
-def test_referral_uses_the_same_date_range(org):
+def test_referral_cannot_bypass_the_dedicated_deadline_box(org):
     issue = ticket(org, org["employee"])
     response = client_for(org["employee"]).post(refer_url(org, issue), {
         "user_id": str(org["manager"].id), "start_date": "2026-12-20", "due_date": "2026-12-22", "days": 3,
     }, format="json")
-    assert response.status_code == 201, response.data
+    assert response.status_code == 400, response.data
     issue.refresh_from_db()
-    assert core.schedule_payload(issue)["duration_days"] == 3
-    assert issue.target_date == date(2026, 12, 22)
+    assert core.schedule_payload(issue)["duration_days"] is None
+    assert issue.target_date is None
     assert issue.target_started_at is None
 
 

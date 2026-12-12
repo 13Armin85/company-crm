@@ -158,7 +158,7 @@ class TaskTableEndpoint(BaseAPIView):
                 "referred": Q(pk__in=all_referred_ids),
                 "unreferred": ~Q(pk__in=all_referred_ids),
                 "active": ~closed,
-                "overdue": ~closed & (Q(target_anchor_at__isnull=False, target_at__lt=timezone.now()) | Q(target_minutes__isnull=True, target_date__lt=today)),
+                "overdue": ~closed & (in_progress & Q(target_anchor_at__isnull=False, target_at__lt=timezone.now()) | Q(target_minutes__isnull=True, target_date__lt=today)),
                 "closed": closed,
                 "portal": Q(portal_account__isnull=False) | Q(portal_stage="awaiting_customer") | Q(state__name="منتظر مشتری") | Q(state__group="triage"),
                 "unassigned": Q(assignee__isnull=True) & ~Q(Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk")))),

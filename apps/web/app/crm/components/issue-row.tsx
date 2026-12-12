@@ -216,7 +216,7 @@ export function IssueActionsMenu({
                 onClick={() => close()}
               >
                 <FileText size={15} aria-hidden="true" />
-                جزئیات و فرم کامل
+                ویرایش و جزئیات فرم
               </Link>
               {canContact && (
                 <button

@@ -89,8 +89,16 @@ def clock_finished(issue):
     return category_of(issue) == DONE
 
 
+def clock_running(issue):
+    """Only the explicit in-progress status consumes the ticket's time budget."""
+    if issue.project_id:
+        return bool(issue.state_id and issue.state.name.strip().lower() in {"در حال انجام", "in progress", "in_progress"})
+    return issue.status == IN_PROGRESS
+
+
 def clock_open_q():
-    return open_q()
+    return (Q(project__isnull=True, status=IN_PROGRESS)
+            | Q(project__isnull=False, state__name__in=["در حال انجام", "In Progress", "in_progress"]))
 
 
 def category_expression():
@@ -117,7 +125,8 @@ def open_q(prefix=""):
 
 def overdue_q(now=None):
     now = now or timezone.now()
-    return clock_open_q() & (Q(target_minutes__isnull=True, target_date__lt=now.astimezone(calendar_zone(None)).date()) | Q(target_anchor_at__isnull=False, target_at__isnull=False, target_at__lt=now))
+    return (open_q() & Q(target_minutes__isnull=True, target_date__lt=now.astimezone(calendar_zone(None)).date())
+            | clock_open_q() & Q(target_anchor_at__isnull=False, target_at__isnull=False, target_at__lt=now))
 
 
 def unassigned_q():
@@ -363,8 +372,7 @@ def on_saved(issue, old_category, created, now=None):
     now = now or timezone.now()
     new_category = category_of(issue)
     actor = issue.updated_by_id or issue.created_by_id
-    starting = (new_category == IN_PROGRESS and issue.state.name not in {"در دست بررسی", "در حال تست", "تست شده با خطا", "منتظر جواب"}
-                if issue.project_id and issue.state_id else issue.status == "in_progress")
+    starting = clock_running(issue)
     if not created and old_category is not None and old_category != new_category:
         record(
             issue,
@@ -382,14 +390,17 @@ def on_saved(issue, old_category, created, now=None):
     if clock_finished(issue):
         if issue.target_anchor_at is not None or (issue.target_started_at and not stopped) or old_category != new_category:
             _close(issue, actor, now, created)
-    elif starting or (issue.target_started_at and stopped):
+    elif starting:
         _start(issue, actor, now)
+    elif issue.target_started_at and not stopped:
+        _pause(issue, now)
 
 
 def _start(issue, actor, now):
     if (issue.target_calendar or {}).get("stopped_at"):
         calendar = dict(issue.target_calendar)
-        calendar.pop("stopped_at", None)
+        stopped = datetime.fromisoformat(calendar.pop("stopped_at"))
+        calendar["paused_seconds"] = calendar.get("paused_seconds", 0) + max(0, (now - stopped).total_seconds())
         _store(issue, target_calendar=calendar)
     if issue.target_anchor_at is not None:
         return  # moving between "in progress" statuses never moves the start (ن۲)
@@ -427,7 +438,10 @@ def _start(issue, actor, now):
     # Decision 2: after reopening, the remaining working time continues from the restart.
     user = calendar_user(issue)
     previous = issue.target_at
-    target = previous if issue.target_anchor_minutes <= 0 else _deadline(issue, user, now, issue.target_anchor_minutes)
+    remaining_seconds = (issue.target_calendar or {}).get("remaining_seconds")
+    target = (now + timedelta(seconds=remaining_seconds)
+              if (issue.target_calendar or {}).get("mode") == "elapsed" and remaining_seconds is not None
+              else _deadline(issue, user, now, issue.target_anchor_minutes))
     _store(issue, target_anchor_at=now, target_at=target, overdue_flagged_at=None, overdue_reminded_at=None)
     record(
         issue,
@@ -441,7 +455,7 @@ def _start(issue, actor, now):
 
 
 def resume_nonterminal_clocks(workspace=None, now=None):
-    """Idempotently repair stale stopped markers on reopened, unfinished work."""
+    """Idempotently repair stopped clocks only on explicitly in-progress work."""
     now = now or timezone.now()
     candidates = Issue.objects.filter(
         clock_open_q(), target_started_at__isnull=False,
@@ -463,6 +477,34 @@ def resume_nonterminal_clocks(workspace=None, now=None):
     return resumed
 
 
+def reconcile_ticket_clocks(now=None):
+    """Apply the current pause policy to existing tickets without rewriting history."""
+    now = now or timezone.now()
+    paused = 0
+    candidates = Issue.objects.filter(target_started_at__isnull=False, is_draft=False).exclude(clock_open_q()).exclude(
+        target_calendar__has_key="stopped_at"
+    )
+    for identifier in candidates.values_list("id", flat=True).iterator():
+        with transaction.atomic():
+            issue = candidates.select_for_update(skip_locked=True, of=("self",)).select_related("state", "workspace").filter(pk=identifier).first()
+            if issue is not None:
+                _pause(issue, now)
+                paused += 1
+    return {"paused": paused, "resumed": resume_nonterminal_clocks(now=now)}
+
+
+def _pause(issue, now):
+    if (issue.target_calendar or {}).get("stopped_at"):
+        return
+    calendar = {**(issue.target_calendar or {}), "stopped_at": now.isoformat()}
+    values = {"target_calendar": calendar}
+    if issue.target_anchor_at is not None:
+        values.update(target_anchor_at=None, target_anchor_minutes=_remaining(issue, now))
+        if calendar.get("mode") == "elapsed" and issue.target_at:
+            calendar["remaining_seconds"] = (issue.target_at - now).total_seconds()
+    _store(issue, **values)
+
+
 def _remaining(issue, now):
     """Signed working minutes until the deadline (negative = overdue)."""
     if not issue.target_at:
@@ -477,14 +519,11 @@ def _remaining(issue, now):
 
 def _close(issue, actor, now, created=False):
     spent = None
-    if issue.target_started_at and issue.target_anchor_at is None:
-        _store(issue, target_calendar={**(issue.target_calendar or {}), "stopped_at": now.isoformat()})
-    if issue.target_anchor_at is not None:
+    if issue.target_started_at and not (issue.target_calendar or {}).get("stopped_at"):
         remaining = _remaining(issue, now)
         total = (issue.target_calendar or {}).get("total")
         spent = total - remaining if total is not None and remaining is not None else None
-        _store(issue, target_anchor_at=None, target_anchor_minutes=remaining,
-               target_calendar={**(issue.target_calendar or {}), "stopped_at": now.isoformat()})
+        _pause(issue, now)
     if not created:
         record(issue, actor, "ticket.closed", after=CATEGORY_TITLES[DONE], spent_minutes=spent)
 
@@ -615,11 +654,18 @@ def _retarget(issue, before_minutes, after_minutes, origin, now):
         user = user or company_calendar_user()
         calendar = {**calendar, **_calendar_info(user, issue.target_started_at, issue.workspace), "total": after_minutes}
         values = {"target_anchor_minutes": after_minutes, "target_calendar": {**calendar, "origin": origin}}
-        if not clock_finished(issue):
+        if clock_running(issue):
             values.update(
-                target_anchor_at=issue.target_started_at,
-                target_at=_deadline(issue, user, issue.target_started_at, after_minutes),
+                target_anchor_at=now,
+                target_at=_deadline(issue, user, issue.target_started_at + timedelta(seconds=calendar.get("paused_seconds", 0)), after_minutes),
             )
+        elif calendar.get("stopped_at"):
+            stopped = datetime.fromisoformat(calendar["stopped_at"])
+            elapsed = max(0, (stopped - issue.target_started_at).total_seconds() - calendar.get("paused_seconds", 0))
+            remaining_seconds = after_minutes * 60 - elapsed
+            calendar["remaining_seconds"] = remaining_seconds
+            values.update(target_at=stopped + timedelta(seconds=remaining_seconds), target_anchor_minutes=remaining_seconds // 60)
+        values["target_calendar"] = {**calendar, "origin": origin}
         _store(issue, **values)
         return
     calendar["total"] = (calendar.get("total") or 0) + delta
@@ -627,9 +673,16 @@ def _retarget(issue, before_minutes, after_minutes, origin, now):
     anchor_minutes = issue.target_anchor_minutes + delta
     values = {"target_anchor_minutes": anchor_minutes, "target_calendar": calendar}
     if issue.target_anchor_at is not None:
-        values["target_at"] = _deadline(issue, calendar_user(issue), issue.target_anchor_at, anchor_minutes)
+        values["target_at"] = (issue.target_at + timedelta(minutes=delta)
+                               if calendar.get("mode") == "elapsed" and issue.target_at
+                               else _deadline(issue, calendar_user(issue), issue.target_anchor_at, anchor_minutes))
         values["overdue_flagged_at"] = None
         values["overdue_reminded_at"] = None
+    elif issue.target_at and calendar.get("stopped_at"):
+        # A changed budget updates the frozen display without restarting a paused ticket.
+        if calendar.get("mode") == "elapsed":
+            calendar["remaining_seconds"] = calendar.get("remaining_seconds", (issue.target_at - datetime.fromisoformat(calendar["stopped_at"])).total_seconds()) + delta * 60
+        values["target_at"] = issue.target_at + timedelta(minutes=delta)
     _store(issue, **values)
 
 
@@ -858,6 +911,8 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
                 target = extension.requested_target_at
             calendar = dict(issue.target_calendar or {})
             calendar["total"] = (calendar.get("total") or 0) + (extension.minutes or 0)
+            if calendar.get("remaining_seconds") is not None:
+                calendar["remaining_seconds"] += (extension.minutes or 0) * 60
             _store(
                 issue,
                 target_at=target,
@@ -906,7 +961,7 @@ def is_overdue(issue, now=None):
     if issue.target_date and not effective_minutes(issue)[0]:
         return planned_state(issue, now) == "overdue"
     return bool(
-        issue.target_at and issue.target_anchor_at is not None and not clock_finished(issue) and now > issue.target_at
+        issue.target_at and issue.target_anchor_at is not None and clock_running(issue) and now > issue.target_at
     )
 
 
@@ -1016,10 +1071,12 @@ def deadline_payload(issue, viewer, request=None, now=None):
     )
     history = WorkflowExtension.objects.filter(issue=issue).select_related("approver", "decided_by", "requested_by")
     last_report = WorkflowDelayReport.objects.filter(issue=issue).select_related("reporter").order_by("-created_at").first()
-    remaining = _remaining(issue, now) if issue.target_anchor_at is not None else None
+    remaining = _remaining(issue, now) if issue.target_anchor_at is not None else issue.target_anchor_minutes
     total = calendar.get("total")
     if clock_finished(issue) and issue.target_started_at:
         state = "closed"
+    elif issue.target_started_at and not clock_running(issue):
+        state = "paused"
     elif not minutes and not issue.target_at:
         state = "none"
     elif issue.target_anchor_at is None:
@@ -1030,7 +1087,7 @@ def deadline_payload(issue, viewer, request=None, now=None):
         state = "near_due"
     else:
         state = "running"
-    if issue.target_date and not minutes:
+    if issue.target_date and not minutes and state not in {"paused", "closed"}:
         state = planned_state(issue, now)
     role, _ = requester_role(issue, viewer, now)
     owner = is_owner(issue, viewer, request)
@@ -1042,7 +1099,8 @@ def deadline_payload(issue, viewer, request=None, now=None):
         "state": state,
         "clock_mode": calendar.get("mode"),
         "server_now": now.isoformat(),
-        "stopped_at": calendar.get("stopped_at") if state == "closed" else None,
+        "stopped_at": calendar.get("stopped_at") if state in {"closed", "paused"} else None,
+        "clock_started_at": iso(issue.target_started_at + timedelta(seconds=calendar.get("paused_seconds", 0)), workspace) if issue.target_started_at else None,
         "category": category,
         "category_title": CATEGORY_TITLES[category],
         **schedule_payload(issue),
@@ -1626,14 +1684,15 @@ def deadline_states(issues, workspace, now=None):
     )
     result, near_candidates = {}, []
     for issue in issues:
+        if issue.target_started_at and not clock_running(issue):
+            result[issue.id] = "closed" if clock_finished(issue) else "paused"
+            continue
         if issue.target_date and not (issue.target_minutes or type_minutes_map.get(issue.type_id)):
             result[issue.id] = planned_state(issue, now)
             continue
         if not issue.target_at and not (issue.target_minutes or type_minutes_map.get(issue.type_id)):
             continue
-        if clock_finished(issue) and issue.target_started_at:
-            result[issue.id] = "closed"
-        elif issue.target_anchor_at is None or issue.target_at is None:
+        if issue.target_anchor_at is None or issue.target_at is None:
             result[issue.id] = "not_started"
         elif now > issue.target_at:
             result[issue.id] = "overdue"
@@ -1641,6 +1700,9 @@ def deadline_states(issues, workspace, now=None):
             total = (issue.target_calendar or {}).get("total") or 0
             threshold = total * NEAR_DUE_PERCENT / 100
             wall = (issue.target_at - now).total_seconds() / 60
+            if (issue.target_calendar or {}).get("mode") == "elapsed":
+                result[issue.id] = "near_due" if wall <= threshold else "running"
+                continue
             if wall <= threshold:
                 result[issue.id] = "near_due"
             elif wall <= 7 * 24 * 60:
@@ -1694,13 +1756,14 @@ def deadline_badges(issue_ids, workspace, now=None):
     states = deadline_states(rows, workspace, now)
     return {
         str(issue.id): {
-            "state": states.get(issue.id, "closed" if clock_finished(issue) else "running"),
+            "state": states.get(issue.id, "closed" if clock_finished(issue) else "running" if clock_running(issue) else "paused"),
             "target_at": iso(planned_end(issue), workspace),
             "target_text": fa_moment(planned_end(issue), workspace),
             "target_minutes": issue.target_minutes or (issue.type.target_minutes if issue.type_id else None),
             "started_at": iso(issue.target_started_at, workspace),
             "clock_target": iso(issue.target_at, workspace) if issue.target_started_at else None,
-            "stopped_at": (issue.target_calendar or {}).get("stopped_at") if clock_finished(issue) else None,
+            "clock_started_at": iso(issue.target_started_at + timedelta(seconds=(issue.target_calendar or {}).get("paused_seconds", 0)), workspace) if issue.target_started_at else None,
+            "stopped_at": (issue.target_calendar or {}).get("stopped_at") if not clock_running(issue) else None,
         }
         for issue in rows
         if issue.id in states or issue.target_started_at

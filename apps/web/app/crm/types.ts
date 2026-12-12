@@ -51,6 +51,7 @@ export interface Issue {
     started_at?: string | null;
     clock_target?: string | null;
     stopped_at?: string | null;
+    clock_started_at?: string | null;
   } | null;
   /** Ticket 5: انجام‌نشده / در حال انجام / انجام‌شده, computed by the server's single mapping. */
   category?: "todo" | "in_progress" | "done" | null;

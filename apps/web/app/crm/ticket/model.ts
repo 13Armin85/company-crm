@@ -62,6 +62,7 @@ export const DEADLINE_STATES: Record<DeadlineState, StatePresentation> = {
   near_due: { tone: "warning", icon: "alert", label: "نزدیک موعد" },
   overdue: { tone: "danger", icon: "alert", label: "دیرکرده" },
   closed: { tone: "success", icon: "check", label: "بسته" },
+  paused: { tone: "neutral", icon: "pause", label: "متوقف" },
 };
 
 export function deadlineSummary(deadline: TicketDeadline): string {
@@ -163,6 +164,7 @@ export const BADGE_LABELS: Record<string, { label: string; tone: Tone }> = {
   near_due: { label: "نزدیک موعد", tone: "warning" },
   overdue: { label: "دیرکرده", tone: "danger" },
   closed: { label: "بسته", tone: "success" },
+  paused: { label: "متوقف", tone: "neutral" },
   not_started: { label: "شروع‌نشده", tone: "neutral" },
 };
 

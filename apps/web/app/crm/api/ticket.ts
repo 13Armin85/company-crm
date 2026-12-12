@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Condition } from "@plane/ui";
 import { api, toastError, toastSuccess, unwrap, useSlug } from "./client";
 
-export type DeadlineState = "none" | "not_started" | "running" | "near_due" | "overdue" | "closed";
+export type DeadlineState = "none" | "not_started" | "running" | "near_due" | "overdue" | "closed" | "paused";
 export type WorkCategory = "todo" | "in_progress" | "done";
 export type CalendarSource = "person" | "exception" | "team" | "company" | null;
 
@@ -40,6 +40,7 @@ export interface TicketDelayReport {
 export interface TicketDeadline {
   clock_mode?: string;
   stopped_at?: string | null;
+  clock_started_at?: string | null;
   server_now?: string;
   state: DeadlineState;
   category: WorkCategory;

@@ -27,103 +27,118 @@ def transition(issue, code, moment):
 
 
 @pytest.mark.parametrize("project_work", [False, True])
-def test_started_clock_continues_across_every_nonterminal_status(org, project_work):
+@pytest.mark.parametrize("code", [code for code, _, _ in WORK_STATUSES if code != "in_progress"])
+def test_only_in_progress_consumes_time_and_every_other_status_pauses(org, project_work, code):
     project = Project.objects.create(workspace=org["workspace"], name="Clock", identifier="CLK") if project_work else None
     issue = ticket(org, project=project, target_minutes=180)
     Issue.objects.filter(pk=issue.pk).update(target_calendar={"mode": "elapsed"})
     start = timezone.now()
-    issue = transition(issue, "in_progress", start)
-    original_target, original_start = issue.target_at, issue.target_started_at
-    for step, (code, _, _) in enumerate(WORK_STATUSES, start=1):
-        if code in core.CLOCK_STOP_STATUSES:
-            continue
-        now = start + timedelta(minutes=step)
-        issue = transition(issue, code, now)
-        assert issue.target_started_at == original_start
-        assert issue.target_anchor_at is not None
-        assert issue.target_at == original_target
-        assert not issue.target_calendar.get("stopped_at")
+    issue = transition(issue, code, start)
+    assert issue.target_started_at is None
+    issue = transition(issue, "in_progress", start + timedelta(minutes=10))
+    first = issue.target_started_at
+    pause = first + timedelta(minutes=30, seconds=17)
+    issue = transition(issue, code, pause)
+    assert issue.target_anchor_at is None
+    assert issue.target_calendar["stopped_at"] == pause.isoformat()
+    assert issue.target_calendar["remaining_seconds"] == 149 * 60 + 43
+    for now in [pause + timedelta(hours=1), pause + timedelta(days=3)]:
         detail = core.deadline_payload(issue, org["employee"], now=now)
         badge = core.deadline_badges([issue.id], issue.workspace, now=now)[str(issue.id)]
-        assert detail["state"] in {"running", "near_due"}
-        assert badge["state"] == detail["state"]
-        assert badge["stopped_at"] is None
-        assert detail["remaining_minutes"] == 180 - step
-        assert Issue.objects.filter(pk=issue.pk).filter(core.clock_open_q()).exists()
-    late = original_target + timedelta(minutes=2)
-    assert core.is_overdue(issue, late)
-    assert Issue.objects.filter(pk=issue.pk).filter(core.overdue_q(late)).exists()
+        expected = "closed" if code in core.CLOCK_STOP_STATUSES else "paused"
+        assert detail["state"] == badge["state"] == expected
+        assert detail["stopped_at"] == badge["stopped_at"] == pause.isoformat()
+        assert not core.is_overdue(issue, now)
+        assert not Issue.objects.filter(pk=issue.pk).filter(core.overdue_q(now)).exists()
+    resumed = pause + timedelta(days=3)
+    issue = transition(issue, "in_progress", resumed)
+    assert issue.target_started_at == first
+    assert issue.target_at == resumed + timedelta(seconds=149 * 60 + 43)
+    assert not issue.target_calendar.get("stopped_at")
+    assert core.deadline_badges([issue.id], issue.workspace, now=resumed)[str(issue.id)]["state"] == "running"
 
 
-@pytest.mark.parametrize("project_work", [False, True])
-@pytest.mark.parametrize("final", sorted(core.CLOCK_STOP_STATUSES))
-def test_only_final_statuses_freeze_and_reopening_resumes_without_stale_stop(org, project_work, final):
-    project = Project.objects.create(workspace=org["workspace"], name="Clock", identifier="CLK") if project_work else None
-    issue = ticket(org, project=project, target_minutes=180)
+def test_multiple_pauses_preserve_seconds_and_negative_remaining_budget(org):
+    issue = ticket(org, target_minutes=60)
     Issue.objects.filter(pk=issue.pk).update(target_calendar={"mode": "elapsed"})
     start = timezone.now()
     issue = transition(issue, "in_progress", start)
-    issue = transition(issue, final, start + timedelta(minutes=30))
-    stopped = issue.target_calendar["stopped_at"]
-    assert issue.target_anchor_at is None
-    assert issue.target_anchor_minutes == 150
-    assert core.deadline_payload(issue, org["employee"])["state"] == "closed"
-    badge = core.deadline_badges([issue.id], issue.workspace)[str(issue.id)]
-    assert badge["state"] == "closed" and badge["stopped_at"] == stopped
-    assert badge["clock_target"] is not None
-    # Moving among terminal statuses cannot change the frozen timestamp.
-    issue = transition(issue, "closed", start + timedelta(minutes=40))
-    assert issue.target_calendar["stopped_at"] == stopped
-    issue = transition(issue, "review", start + timedelta(minutes=60))
-    assert issue.target_started_at == start
-    assert issue.target_anchor_at == start + timedelta(minutes=60)
-    assert issue.target_at == start + timedelta(minutes=210)
-    assert not issue.target_calendar.get("stopped_at")
-    badge = core.deadline_badges([issue.id], issue.workspace, now=start + timedelta(minutes=61))[str(issue.id)]
-    assert badge["stopped_at"] is None and badge["state"] != "closed"
+    issue = transition(issue, "review", start + timedelta(seconds=43))
+    issue = transition(issue, "queued", start + timedelta(minutes=20))
+    assert issue.target_calendar["stopped_at"] == (start + timedelta(seconds=43)).isoformat()
+    issue = transition(issue, "in_progress", start + timedelta(hours=1))
+    assert issue.target_at == start + timedelta(hours=2, seconds=-43)
+    late = issue.target_at + timedelta(seconds=23)
+    issue = transition(issue, "blocked", late)
+    assert issue.target_calendar["remaining_seconds"] == -23
+    issue = transition(issue, "in_progress", late + timedelta(days=2))
+    assert issue.target_at == late + timedelta(days=2, seconds=-23)
+    assert core.is_overdue(issue, late + timedelta(days=2))
+    original = issue.target_at
+    core._retarget(issue, 60, 120, "ticket", late + timedelta(days=2))
+    assert issue.target_at == original + timedelta(hours=1)
 
 
-def test_stale_stop_metadata_is_not_sent_for_a_running_table_clock(org):
-    issue = ticket(org, target_minutes=180)
-    Issue.objects.filter(pk=issue.pk).update(target_calendar={"mode": "elapsed"})
-    now = timezone.now()
-    issue = transition(issue, "in_progress", now)
-    Issue.objects.filter(pk=issue.pk).update(target_calendar={"mode": "elapsed", "stopped_at": now.isoformat()})
-    badge = core.deadline_badges([issue.id], issue.workspace)[str(issue.id)]
-    assert badge["stopped_at"] is None
-    issue = transition(issue, "in_progress", now + timedelta(minutes=1))
-    # An unchanged write need not run lifecycle; a real subsequent status change reconciles it.
-    issue = transition(issue, "testing", now + timedelta(minutes=2))
-    assert not issue.target_calendar.get("stopped_at")
-
-
-def test_reconciliation_resumes_only_existing_nonterminal_clocks_and_is_idempotent(org):
-    start = timezone.now()
-    issue = ticket(org, target_minutes=180)
-    Issue.objects.filter(pk=issue.pk).update(target_calendar={"mode": "elapsed"})
-    issue = transition(issue, "in_progress", start)
-    issue = transition(issue, "done", start + timedelta(minutes=30))
-    Issue.objects.filter(pk=issue.pk).update(status="review")
-    terminal = ticket(org, target_minutes=180)
-    Issue.objects.filter(pk=terminal.pk).update(target_calendar={"mode": "elapsed"})
-    terminal = transition(terminal, "in_progress", start)
-    terminal = transition(terminal, "closed", start + timedelta(minutes=30))
-    original_terminal = terminal.target_calendar.copy()
-    assert core.resume_nonterminal_clocks(org["workspace"], start + timedelta(minutes=60)) == 1
-    issue.refresh_from_db(); terminal.refresh_from_db()
-    assert issue.target_at == start + timedelta(minutes=210)
-    assert not issue.target_calendar.get("stopped_at")
-    assert terminal.target_calendar == original_terminal
-    assert core.resume_nonterminal_clocks(org["workspace"], start + timedelta(minutes=61)) == 0
-
-
-def test_elapsed_clock_without_budget_keeps_its_frozen_timestamp_in_table(org):
+def test_clocks_without_budget_exclude_paused_time_and_late_budget_does_not_restart(org):
     issue = ticket(org)
     start = timezone.now()
     issue = transition(issue, "in_progress", start)
-    issue = transition(issue, "done", start + timedelta(minutes=30))
-    badge = core.deadline_badges([issue.id], issue.workspace)[str(issue.id)]
-    assert badge["state"] == "closed"
-    assert badge["started_at"] is not None
-    assert badge["clock_target"] is None
-    assert badge["stopped_at"] == issue.target_calendar["stopped_at"]
+    issue = transition(issue, "review", start + timedelta(minutes=5))
+    issue = transition(issue, "in_progress", start + timedelta(hours=1))
+    issue = transition(issue, "testing", start + timedelta(hours=1, minutes=2))
+    detail = core.deadline_payload(issue, org["employee"])
+    assert detail["state"] == "paused"
+    assert timezone.datetime.fromisoformat(detail["stopped_at"]) - timezone.datetime.fromisoformat(detail["clock_started_at"]) == timedelta(minutes=7)
+    issue.target_minutes = 60
+    Issue.objects.filter(pk=issue.pk).update(target_minutes=60)
+    issue.target_calendar["mode"] = "elapsed"
+    core._retarget(issue, None, 60, "ticket", start + timedelta(hours=2))
+    assert issue.target_anchor_at is None
+    assert issue.target_calendar["remaining_seconds"] == 53 * 60
+    issue = transition(issue, "in_progress", start + timedelta(hours=3))
+    assert issue.target_at == start + timedelta(hours=3, minutes=53)
+
+
+def test_reconciliation_pauses_existing_nonrunning_clocks_once_and_only_resumes_in_progress(org):
+    start = timezone.now()
+    issue = ticket(org, target_minutes=180)
+    Issue.objects.filter(pk=issue.pk).update(target_calendar={"mode": "elapsed"})
+    issue = transition(issue, "in_progress", start)
+    Issue.objects.filter(pk=issue.pk).update(status="review")
+    assert core.reconcile_ticket_clocks(start + timedelta(minutes=30)) == {"paused": 1, "resumed": 0}
+    assert core.reconcile_ticket_clocks(start + timedelta(minutes=60)) == {"paused": 0, "resumed": 0}
+    Issue.objects.filter(pk=issue.pk).update(status="in_progress")
+    assert core.reconcile_ticket_clocks(start + timedelta(minutes=90)) == {"paused": 0, "resumed": 1}
+    issue.refresh_from_db()
+    assert issue.target_at == start + timedelta(minutes=240)
+
+
+def test_retarget_paused_budget_changes_remaining_time_without_starting_clock(org):
+    start = timezone.now()
+    issue = ticket(org, target_minutes=60)
+    Issue.objects.filter(pk=issue.pk).update(target_calendar={"mode": "elapsed"})
+    issue = transition(issue, "in_progress", start)
+    issue = transition(issue, "review", start + timedelta(minutes=10, seconds=11))
+    before = issue.target_at
+    core._retarget(issue, 60, 120, "ticket", start + timedelta(hours=2))
+    assert issue.target_anchor_at is None
+    assert issue.target_at == before + timedelta(hours=1)
+    assert issue.target_calendar["remaining_seconds"] == 109 * 60 + 49
+
+
+def test_approving_an_extension_while_paused_preserves_the_extended_budget(org):
+    start = timezone.now()
+    issue = ticket(org, org["employee"], target_minutes=60)
+    Issue.objects.filter(pk=issue.pk).update(target_calendar={"mode": "elapsed"})
+    issue = transition(issue, "in_progress", start)
+    with patch.object(core, "_notify"):
+        extension = core.request_extension(org["workspace"], org["employee"], issue.id,
+                                           {"minutes": 60, "reason": "تمدید"}, now=start + timedelta(minutes=65))
+        issue = transition(issue, "review", start + timedelta(minutes=65))
+        core.decide_extension(org["workspace"], org["manager"], extension.id,
+                              {"approve": True}, now=start + timedelta(minutes=90))
+    issue.refresh_from_db()
+    assert issue.target_calendar["remaining_seconds"] == 55 * 60
+    assert issue.target_anchor_at is None
+    issue = transition(issue, "in_progress", start + timedelta(minutes=120))
+    assert issue.target_at == start + timedelta(minutes=175)

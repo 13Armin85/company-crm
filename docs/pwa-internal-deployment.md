@@ -77,3 +77,18 @@ using the actual CA and IP hostname, without disabling certificate validation.
 In a browser check manifest installability, service worker control, update
 waiting/application, offline help/recovery and the cache contents. Exercise
 navigation and forms at mobile portrait, landscape, tablet and desktop widths.
+
+## Ticket clock policy
+
+Ticket clocks consume time only in the explicit «در حال انجام» status. Every
+other status freezes the remaining budget, including negative overdue time.
+Returning to «در حال انجام» resumes that budget without counting the paused
+interval. The first work-start timestamp remains unchanged for audit history.
+Paused clocks expose `state: paused` and `stopped_at` in both detail and table
+responses; elapsed clocks retain second precision across pauses and extensions.
+
+After deploying this policy, run `reconcile_ticket_clocks` from
+`plane.app.services.ticket_core` once to freeze previously running tickets whose
+current status is no longer in progress. This operation is idempotent and uses
+row locks. Take a database backup before running it. The paused duration is
+stored in the existing ticket JSON metadata; no schema migration is required.

@@ -210,9 +210,10 @@ export const WorkTable = memo(function WorkTable({
                   {issue.deadline?.clock_target || issue.deadline?.started_at ? (
                     <TicketCountdown
                       target={issue.deadline.clock_target}
-                      started={issue.deadline.started_at}
+                      started={issue.deadline.clock_started_at ?? issue.deadline.started_at}
                       stopped={issue.deadline.stopped_at}
-                      active={issue.deadline.state !== "closed"}
+                      active={["running", "near_due", "overdue"].includes(issue.deadline.state)}
+                      paused={issue.deadline.state === "paused"}
                     />
                   ) : issue.deadline?.target_minutes ? (
                     `${durationLabel(issue.deadline.target_minutes)} · پس از شروع`

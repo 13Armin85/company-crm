@@ -9,6 +9,7 @@ const ICONS = {
   overdue: AlertTriangle,
   closed: CheckCircle2,
   not_started: PauseCircle,
+  paused: PauseCircle,
 };
 const TONES: Record<string, string> = {
   info: "info",
@@ -37,7 +38,8 @@ export function TicketDeadlineBadge({
       <TicketCountdown
         target={badge.clock_target}
         stopped={badge.stopped_at}
-        active={badge.state !== "not_started" && badge.state !== "closed"}
+        active={["running", "near_due", "overdue"].includes(badge.state)}
+        paused={badge.state === "paused"}
       />
     </span>
   );

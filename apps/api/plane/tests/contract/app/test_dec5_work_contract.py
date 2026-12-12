@@ -43,12 +43,14 @@ def test_create_budget_starts_on_work_and_freezes_at_completion(engine):
     assert issue.target_minutes == 1560 and issue.target_started_at is None
     start = timezone.now()
     issue.status = "in_progress"
+    Issue.objects.filter(pk=issue.pk).update(status=issue.status)
     ticket_core.on_saved(issue, ticket_core.TODO, False, now=start)
     issue.refresh_from_db()
     assert issue.target_at == start + timedelta(hours=26)
     assert not ticket_core.is_overdue(issue, start + timedelta(hours=25))
     assert ticket_core.is_overdue(issue, start + timedelta(hours=27))
     issue.status = "done"
+    Issue.objects.filter(pk=issue.pk).update(status=issue.status)
     finish = start + timedelta(hours=27)
     ticket_core.on_saved(issue, ticket_core.IN_PROGRESS, False, now=finish)
     issue.refresh_from_db()
@@ -98,6 +100,7 @@ def test_setting_day_hour_budget_after_start_keeps_the_original_start(org):
     issue = ticket(org, member)
     start = timezone.now() - timedelta(minutes=30)
     issue.status = "in_progress"
+    Issue.objects.filter(pk=issue.pk).update(status=issue.status)
     ticket_core.on_saved(issue, ticket_core.TODO, False, now=start)
     issue.refresh_from_db()
     issue = ticket_core.set_target(workspace, member, issue.id, {"duration": {"days": 0, "hours": 2}, "reason": "زمان‌بندی"})

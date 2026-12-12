@@ -232,9 +232,13 @@ export function TargetCard({
             {running ? (
               <TicketCountdown
                 target={deadline.target_at}
-                started={deadline.started_at}
+                started={deadline.clock_started_at ?? deadline.started_at}
                 stopped={deadline.stopped_at}
-                active={deadline.state !== "closed"}
+                active={
+                  ["running", "near_due", "overdue"].includes(deadline.state) ||
+                  (deadline.state === "none" && !deadline.stopped_at)
+                }
+                paused={deadline.state === "paused"}
               />
             ) : (
               <strong className="ticket-target-awaiting">هنوز شروع نشده</strong>

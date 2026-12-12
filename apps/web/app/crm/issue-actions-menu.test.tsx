@@ -55,7 +55,7 @@ describe("compact status picker in row and kanban menus", () => {
     expect(html).toContain('value="در حال تست"');
     expect(html).not.toContain('role="menuitemradio"');
     expect(html).not.toContain("issue-action-statuses");
-    expect(html).toContain("جزئیات و فرم کامل");
+    expect(html).toContain("ویرایش و جزئیات فرم");
   });
   it("does not offer a status mutation in read-only, locked, unauthorized or duplicate table menus", () => {
     expect(render({}, { readOnly: true })).not.toContain('role="combobox"');

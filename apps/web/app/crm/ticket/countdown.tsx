@@ -42,11 +42,13 @@ export function TicketCountdown({
   started,
   stopped,
   active = true,
+  paused = false,
 }: {
   target?: string | null;
   started?: string | null;
   stopped?: string | null;
   active?: boolean;
+  paused?: boolean;
 }) {
   const now = useSyncExternalStore(
     active && !stopped && (target || started) ? subscribe : idleSubscribe,
@@ -63,7 +65,7 @@ export function TicketCountdown({
       className={seconds < 0 ? "ticket-error-text" : ""}
       aria-label={target ? "مهلت باقی‌مانده" : "زمان سپری‌شده"}
       tabIndex={0}
-      data-tooltip={`${description}${stopped ? " · متوقف شده پس از پایان کار" : ""}`}
+      data-tooltip={`${description}${stopped ? (paused ? " · متوقف تا شروع مجدد کار" : " · متوقف شده پس از پایان کار") : ""}`}
       title={description}
     >
       {text}
