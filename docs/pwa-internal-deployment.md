@@ -46,6 +46,8 @@ uploads and unrelated services are preserved.
 ## Proxy and application requirements
 
 - Mount the certificate chain and key into `/etc/caddy/pwa-tls` read-only.
+- Set Caddy's `default_sni 192.168.10.20` for clients connecting by IP without a
+  DNS ServerName. Verify a real TLS handshake in addition to configuration syntax.
 - Publish test HTTPS container port 443 on host port 2027, separately from main 443.
 - Serve `/sw.js` as JavaScript with `Service-Worker-Allowed: /`.
 - Serve `/sw.js`, both manifests and `/offline.html` with
