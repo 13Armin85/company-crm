@@ -231,6 +231,14 @@ describe("member task pages", () => {
     state.viewUnprojected = true;
     expect(renderPage(<IssuesPage />)).toContain("کارها");
   });
+  it.each([false, true])("opens task detail links in a separate tab for personal=%s", (personal) => {
+    state.admin = true;
+    const html = renderPage(personal ? <MyWorkPage /> : <IssuesPage />);
+    const link = html.match(/<a\b[^>]*href="\/edit\/task\/received-from-manager"[^>]*>/)?.[0];
+    expect(link).toBeDefined();
+    expect(link).toContain('target="_blank"');
+    expect(link).toContain('rel="noopener noreferrer"');
+  });
   it("keeps work tabs visible and places customization on the table", () => {
     state.admin = true;
     vi.stubGlobal("localStorage", {
