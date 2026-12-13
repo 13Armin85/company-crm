@@ -1,36 +1,168 @@
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { ArrowUpLeft } from "lucide-react";
+import { ArrowUpLeft, Send } from "lucide-react";
 import { categoryUrl } from "../navigation-paths";
 import { useNavigationDocument } from "../navigation";
 import { toFa } from "../utils";
-import { ErrorState } from "../error-state";
-import { useAssistantSummary } from "./api";
+import { errorMessage, useSlug } from "../api/client";
+import { Button } from "../components";
+import { askAssistant } from "./api";
+import type { AssistantAnswer } from "./api";
 import "../../../styles/assistant.css";
+
+export type WidgetTurn = { id: string; question: string; answer?: AssistantAnswer; error?: string };
+export function AssistantChatView({
+  turns,
+  question,
+  pending,
+  onChange,
+  onAsk,
+  fullPath,
+}: {
+  turns: WidgetTurn[];
+  question: string;
+  pending: boolean;
+  onChange: (value: string) => void;
+  onAsk: (value: string) => void;
+  fullPath: string;
+}) {
+  const navigation = useNavigationDocument();
+  const messages = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
+  }, [turns, pending]);
+  return (
+    <div className="assistant-widget assistant-chat-widget">
+      <div ref={messages} className="assistant-widget-messages" role="log" aria-label="گفت‌وگو با دستیار">
+        {!turns.length && <p className="assistant-subtitle">همین‌جا دربارهٔ کارها، پروژه‌ها و گزارش‌ها سؤال کنید.</p>}
+        {turns.map((turn) => (
+          <div key={turn.id} className="assistant-widget-turn">
+            <p className="assistant-question">{turn.question}</p>
+            {turn.error && <p role="alert">{turn.error}</p>}
+            {turn.answer && (
+              <div className="assistant-widget-response">
+                <strong>{turn.answer.answer_fa}</strong>
+                {turn.answer.metrics?.map((metric) => (
+                  <div key={metric.key}>
+                    {metric.label}:{" "}
+                    <b>
+                      {metric.value === null ? "در دسترس نیست" : toFa(metric.value)} {metric.unit}
+                    </b>
+                  </div>
+                ))}
+                <ul>
+                  {turn.answer.table?.rows.slice(0, 5).map((row) => (
+                    <li key={row.key}>
+                      {row.link ? (
+                        <Link to={categoryUrl(navigation, row.link)}>
+                          {row.cells
+                            .filter((value) => value !== null && value !== "")
+                            .slice(0, 2)
+                            .join(" · ")}
+                        </Link>
+                      ) : (
+                        row.cells
+                          .filter((value) => value !== null && value !== "")
+                          .slice(0, 2)
+                          .join(" · ")
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <div className="assistant-suggestions">
+                  {turn.answer.capabilities?.map((item) => (
+                    <button type="button" key={item.intent} disabled={pending} onClick={() => onAsk(item.examples[0])}>
+                      {item.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+        {pending && <p role="status">در حال بررسی پرسش…</p>}
+      </div>
+      <form
+        className="assistant-widget-composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onAsk(question);
+        }}
+      >
+        <textarea
+          aria-label="پرسش از دستیار در ویجت"
+          rows={2}
+          maxLength={1000}
+          value={question}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="سؤال خود را بنویسید…"
+        />
+        <div className="assistant-actions">
+          <Link to={fullPath}>
+            صفحهٔ دستیار <ArrowUpLeft size={14} />
+          </Link>
+          <Button type="submit" icon={Send} disabled={pending || !question.trim()}>
+            ارسال
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
 
 export function AssistantWidget() {
   const navigation = useNavigationDocument();
-  const path = categoryUrl(navigation, "/assistant");
+  const slug = useSlug() || "";
   const available = Boolean(navigation?.categories.some((category) => category.id === "assistant"));
-  const summary = useAssistantSummary(available);
+  const [turns, setTurns] = useState<WidgetTurn[]>([]);
+  const [question, setQuestion] = useState("");
+  const [pending, setPending] = useState(false);
+  const context = useRef<string | undefined>(undefined);
+  const request = useRef<AbortController | null>(null);
+  const sequence = useRef(0);
+  useEffect(() => {
+    request.current?.abort();
+    request.current = null;
+    context.current = undefined;
+    setTurns([]);
+    setQuestion("");
+    setPending(false);
+    return () => request.current?.abort();
+  }, [slug, available]);
+  async function ask(text: string) {
+    if (!text.trim() || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const id = String(++sequence.current);
+    const next = [...turns, { id, question: text.trim() }].slice(-8);
+    setTurns(next);
+    setQuestion("");
+    setPending(true);
+    try {
+      const answer = await askAssistant(slug, { question: text.trim(), context: context.current }, controller.signal);
+      if (controller.signal.aborted) return;
+      context.current = answer.context;
+      setTurns([...next.slice(0, -1), { id, question: text.trim(), answer }]);
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setTurns([
+          ...next.slice(0, -1),
+          { id, question: text.trim(), error: errorMessage(error, "پاسخ دریافت نشد؛ دوباره تلاش کنید.") },
+        ]);
+    } finally {
+      if (request.current === controller) request.current = null;
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
   if (!available) return <p className="dashboard-empty-small">دستیار در محدودهٔ دسترسی شما در دسترس نیست.</p>;
   return (
-    <div className="assistant-widget">
-      {summary.isPending && <p role="status">در حال دریافت خلاصهٔ امروز…</p>}
-      {summary.isError && <ErrorState message="خلاصهٔ امروز دریافت نشد." onRetry={() => void summary.refetch()} />}
-      {!summary.isError && summary.data && (
-        <dl>
-          {summary.data.metrics.map((metric) => (
-            <div key={metric.key}>
-              <dt>{metric.label}</dt>
-              <dd>{metric.value === null ? "در دسترس نیست" : toFa(metric.value)}</dd>
-            </div>
-          ))}
-          {!summary.data.metrics.length && <div>شاخصی در محدودهٔ دسترسی شما در دسترس نیست.</div>}
-        </dl>
-      )}
-      <Link to={path} className="button button-secondary">
-        گفت‌وگو با دستیار <ArrowUpLeft aria-hidden="true" size={16} />
-      </Link>
-    </div>
+    <AssistantChatView
+      turns={turns}
+      question={question}
+      pending={pending}
+      onChange={setQuestion}
+      onAsk={(text) => void ask(text)}
+      fullPath={categoryUrl(navigation, "/assistant")}
+    />
   );
 }

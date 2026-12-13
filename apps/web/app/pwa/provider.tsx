@@ -5,6 +5,7 @@ import { useUIStore } from "../crm/store";
 import { canApplyUpdate, isAppleMobile, secureAppUrl, visibleViewport } from "./capabilities";
 import type { InstallPromptEvent } from "./capabilities";
 import { AccessModal } from "../crm/access/components";
+import { api } from "../crm/api/client";
 
 type PwaState = {
   installed: boolean;
@@ -28,7 +29,6 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   const [offline, setOffline] = useState(false),
     [waiting, setWaiting] = useState<ServiceWorker | null>(null);
   const [updating, setUpdating] = useState(false);
-  const [installHint, setInstallHint] = useState(true);
   const dirtyForms = useUIStore((state) => state.dirtyForms),
     updateRequested = useRef(false);
   useEffect(() => {
@@ -155,20 +155,6 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   return (
     <PwaContext.Provider value={context}>
       {children}
-      {installHint && !installed && !secure && !offline && !waiting && (
-        <aside className="pwa-notice" aria-label="نصب نسخه موبایل">
-          <Download size={20} />
-          <span>برای نصب نسخهٔ موبایل، راهنمای اتصال امن و گواهی را باز کنید.</span>
-          <div className="pwa-notice-actions">
-            <a className="button button-primary" href="/pwa-setup.html" target="_blank" rel="noopener noreferrer">
-              باز کردن راهنما
-            </a>
-            <button type="button" aria-label="بستن راهنمای نصب" onClick={() => setInstallHint(false)}>
-              بستن
-            </button>
-          </div>
-        </aside>
-      )}
       {(offline || waiting) && (
         <aside className="pwa-notice" role="status" aria-live="polite">
           {offline ? (
@@ -281,6 +267,63 @@ export function PwaInstallAction() {
       </button>
       {opened && (
         <AccessModal title="نصب برنامه روی دستگاه" onClose={() => setOpened(false)}>
+          <PwaInstallPanel />
+        </AccessModal>
+      )}
+    </>
+  );
+}
+
+export function PwaInstallPrompt({ userId }: { userId: string }) {
+  const pwa = useContext(PwaContext);
+  const [visible, setVisible] = useState(false);
+  const [guide, setGuide] = useState(false);
+  const claim = useRef<{ userId: string; promise: Promise<boolean> } | undefined>(undefined);
+  useEffect(() => {
+    if (!userId || pwa.installed) return;
+    if (!claim.current || claim.current.userId !== userId) {
+      claim.current = {
+        userId,
+        promise: api
+          .post<{ show: boolean }>("/api/users/me/pwa-install-prompt/")
+          .then((result) => result.data.show)
+          .catch(() => false),
+      };
+    }
+    let active = true;
+    void claim.current.promise.then((show) => {
+      if (active) setVisible(show);
+      return show;
+    });
+    return () => {
+      active = false;
+    };
+  }, [userId, pwa.installed]);
+  return (
+    <>
+      {visible && !pwa.installed && (
+        <aside className="pwa-notice" aria-label="پیشنهاد نصب برنامه">
+          <Download size={20} />
+          <span>می‌خواهید برنامه را روی دستگاهتان نصب کنید؟</span>
+          <div className="pwa-notice-actions">
+            <button
+              type="button"
+              onClick={() => {
+                setVisible(false);
+                if (pwa.canInstall) void pwa.install();
+                else setGuide(true);
+              }}
+            >
+              بله، نصب برنامه
+            </button>
+            <button type="button" onClick={() => setVisible(false)}>
+              فعلاً نه
+            </button>
+          </div>
+        </aside>
+      )}
+      {guide && (
+        <AccessModal title="نصب برنامه" onClose={() => setGuide(false)}>
           <PwaInstallPanel />
         </AccessModal>
       )}

@@ -46,6 +46,11 @@ def _card(workspace, user, issue, request):
     phone_values = stored.get("data") or {}
     eligible = None
     administrator = is_workspace_administrator(user, workspace)
+    from plane.app.services.organizational_tasks import can_manage_ticket
+    organization_manager = can_manage_ticket(user, issue, request)
+    current_receivers = set(issue.issue_assignee.values_list('assignee_id',flat=True))
+    if not current_receivers and issue.assignee_id:
+        current_receivers.add(issue.assignee_id)
     if issue.project_id:
         eligible = set(ProjectMember.objects.filter(project_id=issue.project_id, is_active=True, role__gte=15).values_list("member_id", flat=True))
     referral_targets = [
@@ -54,6 +59,7 @@ def _card(workspace, user, issue, request):
             workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False
         ).select_related("member")
         if (eligible is None or row.member_id in eligible)
+        and (not organization_manager or row.member_id not in current_receivers)
         and core.can_refer_to(workspace, user, row.member, request, administrator=administrator)
     ]
     return {
@@ -86,7 +92,8 @@ def _card(workspace, user, issue, request):
         # Ticket 7: a portal request offers "inform the customer" on contact and the correspondence tab.
         "portal": bool(issue.portal_account_id),
         "can": {
-            "replace_referral": administrator,
+            "replace_referral": administrator or organization_manager,
+            "refer_with_deadline": (administrator or organization_manager) and has_permission(user, workspace, 'Ticket.TargetSet', request=request),
             "reclaim": can_reclaim(issue, user),
             "refer": administrator or core.is_owner(issue, user, request)
             and (

@@ -65,6 +65,7 @@ def visible_issues(queryset, user, workspace, *, request=None):
     )
     workspace_row = Workspace.objects.filter(slug=workspace).first() if isinstance(workspace, str) else workspace
     from .ticket_core import participant_q
+    from .organizational_tasks import manager_ticket_q
 
     queue = Q(pk__in=[])
     if has_permission(user, workspace, "Routing.Queue.View", request=request):
@@ -79,7 +80,7 @@ def visible_issues(queryset, user, workspace, *, request=None):
         )
     # Queue/approval access is explicit and scoped to that particular record.
     return queryset.filter(
-        granted | managed_issue_q(user, workspace_row, request)
+        granted | managed_issue_q(user, workspace_row, request) | manager_ticket_q(user, workspace_row, request)
         | Q(deadline_extensions__recipients=user, deadline_extensions__status="pending", deadline_extensions__deleted_at__isnull=True)
         | (project_ok & (personal_issue_q(user, workspace) | queue | participant_q(user, workspace_row)))
     ).distinct()

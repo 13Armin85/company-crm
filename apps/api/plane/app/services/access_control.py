@@ -214,6 +214,12 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
         for code in ("Issue.View", "Project.View", "Dashboard.Personal.Manage"):
             if code not in sources:
                 sources[code] = {"source": "project_responsibility", "project_ids": list(map(str, managed_projects))}
+    from .organizational_tasks import manager_scope
+    organizational = manager_scope(user, Workspace.objects.get(pk=workspace_id))
+    if organizational:
+        for code in ('Issue.View', 'Issue.Create', 'Issue.Edit', 'Issue.Status.Edit', 'Routing.Route', 'Ticket.TargetSet', 'Project.View', 'Issue.ViewManagedProjects'):
+            if sources.get(code, {}).get('source') != 'user_deny':
+                sources[code] = {'source': 'organizational_management', 'project_ids': list(map(str, organizational['projects']))}
     explanations = [
         {
             **permission,

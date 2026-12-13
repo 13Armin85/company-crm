@@ -42,15 +42,14 @@ function worker() {
   return { handlers, store, cache, caches, self, fetch };
 }
 describe("PWA", () => {
-  it("groups the insecure installation hint controls for equal sizing", () => {
+  it("does not show a repeated install banner before the account prompt is claimed", () => {
     const html = renderToStaticMarkup(
       <PwaProvider>
         <span>application</span>
       </PwaProvider>
     );
-    expect(html).toContain('class="pwa-notice-actions"');
-    expect(html).toContain("باز کردن راهنما");
-    expect(html).toContain('aria-label="بستن راهنمای نصب"');
+    expect(html).not.toContain('class="pwa-notice-actions"');
+    expect(html).not.toContain("برای نصب نسخهٔ موبایل، راهنمای اتصال امن");
   });
   it("fits the keyboard's visible area while preserving pinch zoom", () => {
     expect(visibleViewport({ height: 310.2, offsetTop: 44.1, scale: 1 })).toEqual({ height: "310px", top: "44px" });

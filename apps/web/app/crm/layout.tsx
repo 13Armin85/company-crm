@@ -41,7 +41,7 @@ import {
 } from "./access/session-events";
 import { ShellNavigation } from "./app-shell";
 import { HeaderTools } from "./components/header-tools";
-import { PwaInstallAction } from "../pwa/provider";
+import { PwaInstallAction, PwaInstallPrompt } from "../pwa/provider";
 import { PageHelp } from "./components/page-help";
 import "../../styles/ui-polish.css";
 
@@ -346,6 +346,7 @@ function AppLayout() {
           </main>
         </div>
         <NotificationDrawer />
+        <PwaInstallPrompt userId={currentUser?.id || ""} />
         <CommandPalette />
         <CreateModal />
         {navigationBlocker.state === "blocked" && (

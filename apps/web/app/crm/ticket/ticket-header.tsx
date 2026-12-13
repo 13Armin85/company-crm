@@ -11,7 +11,7 @@ import { PRIORITY_LABELS } from "./model";
 import { stateNameFa } from "../issue-status";
 import { Button } from "../components";
 
-export type HeaderAction = "refer" | "contact" | "parent" | "target" | "extension" | "delay";
+export type HeaderAction = "refer" | "refer_with_deadline" | "contact" | "parent" | "target" | "extension" | "delay";
 
 function ReclaimButton({ id }: { id: string }) {
   const mutation = useReclaimTicket(id);
@@ -114,6 +114,11 @@ export function TicketHeader({
             </Button>
           )}
           {card.can.reclaim && <ReclaimButton id={card.id} />}
+          {!card.read_only && card.can.refer && card.can.refer_with_deadline && (
+            <Button variant="secondary" onClick={() => onAction("refer_with_deadline")}>
+              انتخاب مهلت و ارجاع
+            </Button>
+          )}
           {onEdit && (
             <Button icon={Pencil} variant="secondary" onClick={onEdit}>
               ویرایش

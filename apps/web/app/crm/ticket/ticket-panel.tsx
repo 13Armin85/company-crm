@@ -844,14 +844,19 @@ export function ReferDialog({
   id,
   mode,
   card,
+  withDeadline = false,
   onClose,
 }: {
   id: string;
   mode: "refer" | "forward" | "reject";
   card: TicketCard;
+  withDeadline?: boolean;
   onClose: () => void;
 }) {
   const [userId, setUserId] = useState("");
+  const initialDuration = durationParts(card.deadline.target_minutes || 0);
+  const [days, setDays] = useState(String(initialDuration.days));
+  const [hours, setHours] = useState(String(initialDuration.hours));
   const [reason, setReason] = useState("");
   const [progress, setProgress] = useState(String(card.progress_percent ?? 0));
   const [statusValue, setStatusValue] = useState(card.status?.current ?? "");
@@ -863,10 +868,12 @@ export function ReferDialog({
     ...(mode !== "reject" &&
     card.production_targets?.includes(userId) &&
     !card.deadline.target_minutes &&
-    !card.due_date
+    !card.due_date &&
+    !withDeadline
       ? ["برای افراد بخش تولید حتماً مهلت انجام تعیین کنید؛ ابتدا آن را از باکس مهلت انجام ثبت کنید."]
       : []),
     ...(mode !== "reject" && !userId ? ["گیرنده را انتخاب کنید."] : []),
+    ...(withDeadline && durationError(days, hours) ? [durationError(days, hours)!] : []),
     ...(mode === "reject" && !reason.trim() ? ["دلیل رد ارجاع الزامی است."] : []),
     ...(mode !== "reject" && (!/^\d+$/.test(progress) || Number(progress) > 100)
       ? ["درصد پیشرفت باید عدد صحیحی بین صفر و صد باشد."]
@@ -875,7 +882,7 @@ export function ReferDialog({
   const titles = { refer: "ارجاع تیکت", forward: "ارجاع به فرد دیگر", reject: "رد ارجاع" };
   return (
     <Dialog
-      title={titles[mode]}
+      title={withDeadline ? "انتخاب مهلت و ارجاع" : titles[mode]}
       kicker="ارجاع"
       pending={mutation.isPending}
       submitLabel={mode === "reject" ? "رد و بازگرداندن" : "ارجاع"}
@@ -886,7 +893,16 @@ export function ReferDialog({
         if (errors.length) return;
         const status = statusValue !== card.status?.current && card.status?.can_change ? statusValue : undefined;
         if (mode === "refer")
-          refer.mutate({ user_id: userId, reason, progress_percent: Number(progress), status }, { onSuccess: onClose });
+          refer.mutate(
+            {
+              user_id: userId,
+              reason,
+              progress_percent: Number(progress),
+              status,
+              ...(withDeadline ? { set_deadline: true, target_minutes: Number(days) * 1440 + Number(hours) * 60 } : {}),
+            },
+            { onSuccess: onClose }
+          );
         else
           respond.mutate(
             {
@@ -899,6 +915,12 @@ export function ReferDialog({
       }}
     >
       {mode !== "reject" && <MemberSelect value={userId} onChange={setUserId} allowed={card.referral_targets} />}
+      {withDeadline && (
+        <DurationInput legend="مهلت انجام" days={days} hours={hours} onDays={setDays} onHours={setHours} />
+      )}
+      {withDeadline && card.deadline.target_text && (
+        <p className="ticket-muted">مهلت فعلی: {card.deadline.target_text}</p>
+      )}
       {mode === "reject" && card.active_referral && (
         <p className="ticket-muted">تیکت به ارجاع‌دهنده ({card.active_referral.by}) برمی‌گردد.</p>
       )}
@@ -1201,7 +1223,7 @@ type Open =
   | { kind: "decide"; approve: boolean }
   | { kind: "delay" }
   | { kind: "contact" }
-  | { kind: "refer"; mode: "refer" | "forward" | "reject" }
+  | { kind: "refer"; mode: "refer" | "forward" | "reject"; withDeadline?: boolean }
   | { kind: "parent" }
   | null;
 
@@ -1310,7 +1332,11 @@ export function TicketCorePanel({
   const data = card.data;
   const close = () => setOpen(null);
   const selectAction = (action: HeaderAction) =>
-    setOpen(action === "refer" ? { kind: "refer", mode: "refer" } : { kind: action });
+    setOpen(
+      action === "refer" || action === "refer_with_deadline"
+        ? { kind: "refer", mode: "refer", withDeadline: action === "refer_with_deadline" }
+        : { kind: action }
+    );
   const header = (
     <TicketHeader
       card={page ? { ...data, title: page.title, number: page.number || data.number } : data}
@@ -1414,7 +1440,9 @@ export function TicketCorePanel({
       {open?.kind === "decide" && <DecideDialog id={id} card={data} approve={open.approve} onClose={close} />}
       {open?.kind === "delay" && <DelayDialog id={id} onClose={close} />}
       {open?.kind === "contact" && <ContactDialog id={id} card={data} onClose={close} />}
-      {open?.kind === "refer" && <ReferDialog id={id} card={data} mode={open.mode} onClose={close} />}
+      {open?.kind === "refer" && (
+        <ReferDialog id={id} card={data} mode={open.mode} withDeadline={open.withDeadline} onClose={close} />
+      )}
       {open?.kind === "parent" && <ParentDialog id={id} card={data} onClose={close} />}
     </div>
   );

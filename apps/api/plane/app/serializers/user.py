@@ -199,6 +199,19 @@ class ResetPasswordSerializer(serializers.Serializer):
 
 
 class ProfileSerializer(BaseSerializer):
+    def update(self, instance, validated_data):
+        from django.db import transaction
+        from plane.app.services.pwa_installation import PROMPT_KEY
+        with transaction.atomic():
+            instance = Profile.objects.select_for_update().get(pk=instance.pk)
+            if isinstance(validated_data.get('theme'), dict):
+                theme = dict(validated_data['theme'])
+                theme.pop(PROMPT_KEY, None)
+                current = instance.theme if isinstance(instance.theme,dict) else {}
+                if current.get(PROMPT_KEY):theme[PROMPT_KEY] = current[PROMPT_KEY]
+                validated_data['theme'] = theme
+            return super().update(instance, validated_data)
+
     class Meta:
         model = Profile
         fields = "__all__"

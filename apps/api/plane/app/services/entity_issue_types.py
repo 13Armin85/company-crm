@@ -80,10 +80,12 @@ def ensure_phone_ticket_reason(workspace, subtype):
         FieldDefinition.objects.get_or_create(workspace=workspace, code=code, defaults={"title": title, "kind": kind, "config": {"required": True}})
     form = FormLayout.objects.get(entity=subtype)
     published_layout = dict(form.published.schema if form.published else {"tabs": [], "sections": []})
-    published_layout, changed = _with_phone_reason(published_layout)
+    has_modern_times = any(binding.get('field') in {PHONE_DATE_FIELD,PHONE_FROM_FIELD,PHONE_TO_FIELD} for section in published_layout.get('sections',[]) for binding in section.get('bindings',[]))
+    normalize_layout = with_phone_essentials if has_modern_times else _with_phone_reason
+    published_layout, changed = normalize_layout(published_layout)
     if not changed:
         return
-    form.draft, _ = _with_phone_reason(dict(form.draft or {"tabs": [], "sections": []}))
+    form.draft, _ = normalize_layout(dict(form.draft or {"tabs": [], "sections": []}))
     form.published = FormVersion.objects.create(
         layout=form,
         number=(form.versions.order_by("-number").first().number if form.versions.exists() else 0) + 1,
@@ -113,6 +115,37 @@ def _with_phone_reason(layout):
         sections.append(section)
     section["bindings"] = [*section.get("bindings", []), *({"field": field, "required": True} for field in missing)]
     return {**layout, "sections": sections}, True
+
+
+def with_phone_essentials(layout):
+    """Keep the interval visible in the same customized form; never append a second form."""
+    from copy import deepcopy
+    layout = deepcopy(layout)
+    fields = [PHONE_DATE_FIELD, PHONE_FROM_FIELD, PHONE_TO_FIELD]
+    sections = layout.get('sections', [])
+    # Leave malformed drafts to validate_layout's structured validation errors.
+    if not isinstance(sections, list) or any(not isinstance(section, dict) or not isinstance(section.get('bindings'), list) or any(not isinstance(binding, dict) for binding in section['bindings']) for section in sections):
+        return layout, False
+    changed = False
+    for section in sections:
+        for binding in section['bindings']:
+            if binding.get('field') in fields:
+                required = {'required': True, 'hidden': False, 'readonly': False, 'visible_if': None, 'required_if': None}
+                for key, value in required.items():
+                    if key in binding or key == 'required':
+                        if binding.get(key) != value:
+                            binding[key] = value
+                            changed = True
+    bound = {binding.get('field') for section in sections for binding in section.get('bindings',[])}
+    missing = [field for field in fields if field not in bound]
+    if not missing:return layout,changed
+    sections = layout.setdefault('sections',[])
+    section = next((item for item in sections if item.get('id')=='phone_details'), None)
+    if section is None:
+        section={'id':'phone_details','title':'زمان تماس تلفنی','columns':layout.get('columns',1),'bindings':[]}
+        sections.append(section)
+    section.setdefault('bindings',[]).extend({'field':field,'required':True} for field in missing)
+    return layout,True
 
 
 def phone_interval(values, workspace):

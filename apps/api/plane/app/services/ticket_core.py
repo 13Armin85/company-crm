@@ -297,6 +297,9 @@ def is_owner(issue, user, request=None):
 
     if is_workspace_administrator(user, issue.workspace):
         return True
+    from .organizational_tasks import can_manage_ticket
+    if can_manage_ticket(user, issue, request):
+        return True
     if issue.created_by_id == user.id or has_permission(user, issue.workspace, "Issue.ViewAll", request=request):
         return True
     if IssueAssignee.objects.filter(issue=issue, assignee=user, deleted_at__isnull=True).exists():
@@ -1237,10 +1240,6 @@ def _member(workspace, user_id):
 
 def _check_project_member(issue, user):
     from plane.db.models import ProjectMember
-    from .task_policy import is_workspace_administrator
-
-    if is_workspace_administrator(user, issue.workspace):
-        return
 
     if issue.project_id and not ProjectMember.objects.filter(
         project_id=issue.project_id, member=user, is_active=True, role__gte=15
@@ -1255,7 +1254,10 @@ def can_refer_to(workspace, actor, target, request=None, *, administrator=None):
 
 def refer(workspace, actor, issue_id, data, request=None, previous=None, *, reclaim=False):
     """Manual referral assigns the target immediately without a separate acceptance."""
-    if any(key in data for key in ("start_date", "due_date", "days", "target_minutes")):
+    set_deadline = data.get('set_deadline', False)
+    if not isinstance(set_deadline, bool):
+        raise ValidationError({'set_deadline':'نوع عملیات مهلت و ارجاع معتبر نیست.'})
+    if any(key in data for key in ("start_date", "due_date", "days")) or ('target_minutes' in data and not set_deadline):
         raise ValidationError("مهلت انجام را فقط از باکس مهلت انجام تغییر دهید.")
     from .task_policy import is_workspace_administrator, validate_other_assignees
 
@@ -1292,33 +1294,46 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
             if not (assigned or manager or reclaim or is_workspace_administrator(actor, workspace)):
                 raise PermissionDenied("فقط مسئول تیکت یا مدیر دارای مجوز ارجاع می‌تواند تیکت را ارجاع دهد.")
             if pending is not None and not reclaim:
-                if not is_workspace_administrator(actor, workspace):
+                from .organizational_tasks import can_manage_ticket
+                if not (is_workspace_administrator(actor, workspace) or can_manage_ticket(actor, issue, request)):
                     raise ValidationError("این تیکت یک ارجاع در انتظار پاسخ دارد.")
                 pending.response = TicketRoutingDecision.Response.FORWARDED
                 pending.responded_at = timezone.now()
                 pending.save(update_fields=["response", "responded_at", "updated_at"])
         target = _member(workspace, data.get("user_id"))
+        from .organizational_tasks import can_manage_ticket
+        organization_manager = can_manage_ticket(actor, issue, request)
+        receivers = set(IssueAssignee.objects.filter(issue=issue).values_list('assignee_id', flat=True))
+        if not receivers and issue.assignee_id:
+            receivers.add(issue.assignee_id)
+        if organization_manager and target.id in receivers:
+            raise ValidationError({'user_id':'گیرندهٔ جدید باید با گیرندهٔ فعلی متفاوت باشد.'})
         validate_other_assignees(actor, workspace, [target.id])
         if not can_refer_to(workspace, actor, target, request):
             raise ValidationError({"user_id": "یک عضو دیگر را به عنوان گیرنده انتخاب کنید."})
         _check_project_member(issue, target)
         from .production_deadline import require_production_deadline
 
-        require_production_deadline(
-            workspace, [target.id], minutes=effective_minutes(issue)[0], due_date=issue.target_date,
-        )
         _set_schedule(issue, actor, data, reason)
-        if "target_minutes" in data:
-            minutes = ensure_minutes(data["target_minutes"], allow_empty=True)
+        if set_deadline:
+            if not (is_workspace_administrator(actor, workspace) or organization_manager) or not has_permission(actor, workspace, 'Ticket.TargetSet', request=request):
+                raise PermissionDenied('تعیین مهلت همراه ارجاع فقط برای مدیران مجاز است.')
+            minutes = ensure_minutes(data.get("target_minutes"))
             before_minutes, before_origin = effective_minutes(issue)
             issue.target_minutes = minutes
             Issue.objects.filter(pk=issue.pk).update(target_minutes=minutes)
             after_minutes, after_origin = effective_minutes(issue)
             if before_minutes != after_minutes:
+                calendar = dict(issue.target_calendar or {})
+                calendar['mode'] = 'elapsed'
+                _store(issue, target_calendar=calendar)
                 _retarget(issue, before_minutes, after_minutes, after_origin, timezone.now())
                 record(issue, actor, "ticket.target_changed", field="target_minutes",
                        before=before_minutes, after=after_minutes, reason=reason,
                        origin_before=before_origin, origin_after=after_origin)
+        require_production_deadline(
+            workspace, [target.id], minutes=effective_minutes(issue)[0], due_date=issue.target_date,
+        )
         status_value = data.get("status")
         if status_value is not None:
             status = status_payload(issue, actor, request)

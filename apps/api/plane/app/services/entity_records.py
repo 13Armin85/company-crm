@@ -1044,7 +1044,8 @@ def save_native(
             )
         ):
             raise PermissionDenied("مجوز تغییر وضعیت را ندارید.")
-        if creating:
+        phone_activity = bool(subtype and subtype.code in {'ticket-phone','phone-call'})
+        if creating and not (phone_activity and not recipients):
             validate_creation_assignees(
                 user,
                 entity.workspace.slug,
@@ -1394,7 +1395,8 @@ def save_record(entity, user, payload, request=None, identifier=None):
         try:
             if entity.adapter == "ticket" and subtype and subtype.code in {"ticket-phone", "phone-call"}:
                 from .entity_issue_types import phone_interval
-                values.update(phone_interval(values, entity.workspace))
+                if creating or any(key in payload.get('values',{}) for key in ('ticket_phone_date','ticket_phone_from','ticket_phone_to')):
+                    values.update(phone_interval(values, entity.workspace))
                 if target_duration is not None:
                     from .ticket_duration import duration_minutes
                     if duration_minutes(target_duration):

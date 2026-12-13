@@ -5,7 +5,15 @@ export interface PermissionExplanation {
   category: string;
   description?: string;
   granted: boolean;
-  source: "user_deny" | "user_allow" | "role" | "delegation" | "no_access" | "admin_only" | "project_responsibility";
+  source:
+    | "user_deny"
+    | "user_allow"
+    | "role"
+    | "delegation"
+    | "no_access"
+    | "admin_only"
+    | "project_responsibility"
+    | "organizational_management";
   role_ids?: string[];
   role_names?: string[];
   exception_id?: string;

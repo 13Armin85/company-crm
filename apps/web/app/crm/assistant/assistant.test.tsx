@@ -6,6 +6,7 @@ import { NavigationContext } from "../navigation";
 import type { NavigationDocument } from "../navigation-paths";
 import { AnswerPanel } from "./page";
 import { QuestionLibrary, filterQuestions } from "./questions";
+import { AssistantChatView } from "./widget";
 
 const ticket = {
   code: "issues",
@@ -24,6 +25,37 @@ const navigation: NavigationDocument = {
   all_design_title: "",
   preferences: { design_sidebar: null },
 };
+
+it("allows typed chat and renders answers safely inside the widget", () => {
+  const markup = renderToStaticMarkup(
+    <MemoryRouter>
+      <NavigationContext.Provider value={navigation}>
+        <AssistantChatView
+          turns={[
+            {
+              id: "one",
+              question: "کارهای من؟",
+              answer: {
+                answer_fa: "<script>unsafe</script>",
+                metrics: [{ key: "count", label: "تعداد", value: 0 }],
+              } as never,
+            },
+          ]}
+          question="پرسش جدید"
+          pending={false}
+          onChange={() => {}}
+          onAsk={() => {}}
+          fullPath="/assistant"
+        />
+      </NavigationContext.Provider>
+    </MemoryRouter>
+  );
+  expect(markup).toContain('aria-label="پرسش از دستیار در ویجت"');
+  expect(markup).toContain("پرسش جدید");
+  expect(markup).toContain("کارهای من؟");
+  expect(markup).toContain("&lt;script&gt;unsafe&lt;/script&gt;");
+  expect(markup).toContain("ارسال");
+});
 
 it("requires both the assistant and report gates on categorized and direct paths", () => {
   const allowed = new Set(["Assistant.View"]);

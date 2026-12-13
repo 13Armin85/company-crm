@@ -242,6 +242,49 @@
   display: grid;
   gap: 0.75rem;
 }
+.assistant-chat-widget {
+  height: 100%;
+  min-height: 180px;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.assistant-widget-messages {
+  min-height: 0;
+  max-height: 350px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 12px;
+  line-height: 1.9;
+}
+.assistant-widget-turn {
+  margin-block-end: 14px;
+}
+.assistant-widget-response {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.assistant-widget-composer {
+  display: grid;
+  gap: 8px;
+}
+.assistant-widget-composer textarea {
+  width: 100%;
+  min-height: 60px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  resize: vertical;
+  font-size: 12px;
+}
+.assistant-widget-composer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+}
 
 .assistant-form {
   margin-block: 0 1.25rem;

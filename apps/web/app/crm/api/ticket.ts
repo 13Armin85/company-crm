@@ -131,7 +131,13 @@ export interface TicketCard {
   contact_channels: { code: string; title: string }[];
   referral_targets?: string[];
   production_targets?: string[];
-  can: { refer: boolean; contact: boolean; reclaim?: boolean; replace_referral?: boolean };
+  can: {
+    refer: boolean;
+    contact: boolean;
+    reclaim?: boolean;
+    replace_referral?: boolean;
+    refer_with_deadline?: boolean;
+  };
   /** Ticket 7: submitted through the customer portal. */
   portal?: boolean;
 }
@@ -307,6 +313,7 @@ export const useReferTicket = (id: string) =>
     start_date?: string | null;
     days?: number;
     target_minutes?: number;
+    set_deadline?: boolean;
   }>(id, (slug) => `${base(slug, id)}refer/`, {
     success: "تیکت ارجاع شد",
     error: "ارجاع انجام نشد",

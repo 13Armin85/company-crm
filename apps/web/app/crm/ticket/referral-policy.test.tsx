@@ -22,6 +22,22 @@ import { ReferDialog, TargetDialog, TargetCard } from "./ticket-panel";
 import { isTicketTimelineEvent, referralDurationErrors, scheduleDays, scheduleEnd } from "./model";
 
 describe("referral form and concise timeline", () => {
+  it("prefills days and hours only in the combined deadline and referral action", () => {
+    const card = {
+      progress_percent: 0,
+      details: {},
+      deadline: { target_minutes: 4500 },
+      status: { current: "todo", can_change: true, options: [] },
+    } as unknown as TicketCard;
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <ReferDialog id="ticket" card={card} mode="refer" withDeadline onClose={() => {}} />
+      </MemoryRouter>
+    );
+    expect(html).toContain("انتخاب مهلت و ارجاع");
+    expect(html).toMatch(/aria-label="مدت انجام — روز"[^>]*value="3"/);
+    expect(html).toMatch(/aria-label="مدت انجام — ساعت"[^>]*value="3"/);
+  });
   it("shows the day budget, live clock and start/end dates in the deadline card", () => {
     const deadline = {
       state: "running",

@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 
 from django.urls import path
+from plane.app.views.user.pwa import PwaInstallPromptEndpoint
 
 from plane.app.views import (
     AccountEndpoint,
@@ -22,6 +23,7 @@ from plane.app.views import (
 )
 
 urlpatterns = [
+    path('users/me/pwa-install-prompt/', PwaInstallPromptEndpoint.as_view(), name='pwa-install-prompt'),
     # User Profile
     path(
         "users/me/",

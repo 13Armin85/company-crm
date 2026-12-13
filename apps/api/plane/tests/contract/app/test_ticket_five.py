@@ -316,18 +316,21 @@ def test_stored_deadline_does_not_move_when_the_calendar_changes(org):
 # ---------------------------------------------------------------- 4. start only on first "in progress"
 
 
-def test_start_is_the_first_entry_into_in_progress_only(org):
+def test_start_is_preserved_and_clock_pauses_outside_in_progress(org):
     issue = ticket(org, org["employee"], type=typed(org, 480))
     issue = move(issue, "todo", at(SAT_D, 9))
     assert issue.target_started_at is None and issue.target_at is None
     issue = move(issue, "in_progress", at(SAT_D, 10))
     first_target = issue.target_at
     issue = move(issue, "review", at(SAT_D, 11))
+    assert issue.target_anchor_at is None
+    assert issue.target_anchor_minutes == 420
     issue = move(issue, "blocked", at(SAT_D, 13))
     issue = move(issue, "todo", at(SAT_D, 14))
     issue = move(issue, "in_progress", at(SAT_D, 15))
     assert issue.target_started_at == at(SAT_D, 10)
-    assert issue.target_at == first_target
+    assert issue.target_at > first_target
+    assert issue.target_at == at(MON_D, 15)
     assert len(events(issue, "ticket.target_started")) == 1
 
 
@@ -463,20 +466,23 @@ def test_absent_manager_without_delegate_blocks_the_request_with_a_message(org):
     assert "جانشین" in str(response.data)
 
 
-def test_approver_sees_the_ticket_read_only(org):
+def test_unit_manager_can_edit_team_ticket_while_other_reviewers_are_read_only(org):
     issue = started(org, at(SAT_D, 10))
-    core.request_extension(org["workspace"], org["employee"], issue.id, {"minutes": 60, "reason": "x"})
+    extension = core.request_extension(org["workspace"], org["employee"], issue.id, {"minutes": 60, "reason": "x"})
     rows = core.visible_ticket(org["workspace"], org["manager"], issue.id)
     assert rows.id == issue.id
-    assert core.is_owner(issue, org["manager"]) is False
+    assert core.is_owner(issue, org["manager"]) is True
     path = f"/api/workspaces/{org['workspace'].slug}/engine/entities/ticket/records/{issue.id}/"
     detail = client_for(org["manager"]).get(path)
     assert detail.status_code == 200, detail.data
-    # The manager is not an owner: no edit grant for this record.
+    # Authority comes from managing the unit, not from reviewing the extension.
     from plane.app.services.entity_records import record_edit_actions
 
     entity = EntityType.objects.get(workspace=org["workspace"], code="ticket", parent__isnull=True)
-    assert record_edit_actions(entity, org["manager"], issue) == {"edit": False, "assign": False, "status": False}
+    assert record_edit_actions(entity, org["manager"], issue) == {"edit": True, "assign": False, "status": True}
+    extension.recipients.add(org['outsider'])
+    assert core.visible_ticket(org['workspace'], org['outsider'], issue.id).id == issue.id
+    assert record_edit_actions(entity, org['outsider'], issue) == {"edit": False, "assign": False, "status": False}
 
 
 # ---------------------------------------------------------------- 7. overdue
@@ -873,8 +879,9 @@ def test_close_reopen_keeps_history_category_and_continues_remaining_time(org):
     assert closed["state"] == "closed" and closed["spent_minutes"] == 120
     issue = move(issue, "todo", at(MON_D, 8))
     assert events(issue, "ticket.reopened")
+    assert issue.target_anchor_at is None  # Reopening alone does not run the clock.
     issue = move(issue, "in_progress", at(MON_D, 9))
-    assert issue.target_at == at(MON_D, 15)  # Resumes when reopened at 08:00; subsequent status changes do not move it.
+    assert issue.target_at == at(MON_D, 16)  # Six working hours resume at 09:00, with the lunch break.
     kinds = [e.event_type for e in EntityEvent.objects.filter(record_id=issue.id).order_by("created_at")]
     for kind in ("ticket.target_started", "ticket.closed", "ticket.reopened", "ticket.target_restarted"):
         assert kind in kinds
