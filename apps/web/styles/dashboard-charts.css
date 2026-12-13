@@ -4,6 +4,8 @@
   min-height: 0;
   padding: 14px 14px 10px;
   cursor: default;
+  display: flex;
+  flex-direction: column;
 }
 .dashboard-chart-summary {
   display: flex;
@@ -33,11 +35,22 @@
   min-width: 0;
   width: 100%;
   margin-block: 8px;
+  min-height: 220px;
+  flex: 1;
+}
+.dashboard-chart-frame > .recharts-responsive-container {
+  position: absolute !important;
+  inset: 0;
 }
 .dashboard-chart-viewport {
   min-width: 0;
+  flex: 1;
+  display: flex;
+  min-height: 236px;
 }
 .dashboard-chart-viewport.is-horizontal {
+  display: block;
+  flex: 0 1 auto;
   max-height: 300px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -283,5 +296,9 @@
   }
   .dashboard-chart-frame {
     height: 200px;
+    min-height: 200px;
+  }
+  .dashboard-chart-viewport {
+    min-height: 216px;
   }
 }

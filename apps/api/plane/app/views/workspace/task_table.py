@@ -6,6 +6,7 @@ mirror the browser code they replace (filter-rules.ts and task-access.ts).
 """
 
 import re
+import json
 from datetime import timedelta
 from uuid import UUID
 
@@ -140,6 +141,22 @@ class TaskTableEndpoint(BaseAPIView):
             Issue.objects.filter(workspace__slug=slug, is_draft=False, project__deleted_at__isnull=True),
             user, slug, request=request,
         )
+        raw_drilldown = request.query_params.get("dashboard_filter")
+        dashboard_view = request.query_params.get("dashboard_view")
+        if raw_drilldown or dashboard_view:
+            if len(raw_drilldown or "") > 20000 or len(dashboard_view or "") > 100:
+                raise ValidationError("فیلتر نمودار بیش از حد بزرگ است.")
+            try:
+                drilldown = json.loads(raw_drilldown) if raw_drilldown else None
+            except (TypeError, ValueError, RecursionError):
+                raise ValidationError("فیلتر نمودار معتبر نیست.")
+            if raw_drilldown and not isinstance(drilldown, dict):
+                raise ValidationError("فیلتر نمودار معتبر نیست.")
+            # Use exactly the chart's scoped source and condition validator. Apply
+            # the subquery before counts, pagination, options and CSV projection.
+            from plane.app.services.dashboard_widgets import ticket_drilldown_ids
+            workspace = Workspace.objects.get(slug=slug)
+            rows = rows.filter(pk__in=ticket_drilldown_ids(request, workspace, drilldown, dashboard_view))
         if not flat_tabs:
             rows = rows.exclude(state__group="triage")
         can_view_all = any(has_permission(user, slug, code, request=request) for code in ("Issue.ViewAll", "Issue.ViewUnprojected", "Issue.ViewManagedProjects"))

@@ -42,7 +42,10 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const [filters, setFilters] = useState(emptyIssueFilters);
   const [draft, setDraft] = useState(filters);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const dashboardFilter = searchParams.get("dashboard_filter") || undefined;
+  const dashboardView = searchParams.get("view") || undefined;
+  const drilldown = { dashboardFilter, dashboardView };
   const [tab, setTab] = useState(() => {
     const requested = selectedDeskTab(searchParams, defaultTab);
     const aliases: Record<string, string> = {
@@ -83,8 +86,9 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const activeTab = shownTabs.some((item) => item.id === tab)
     ? tab
     : (shownTabs.find((item) => item.id === defaultTab) || shownTabs[0]).id;
-  const paging = useTablePaging("issues", [search, activeTab, filters, columnFilters]);
+  const paging = useTablePaging("issues", [search, activeTab, filters, columnFilters, dashboardFilter, dashboardView]);
   const table = useTasksTable({
+    ...drilldown,
     view: scope,
     unifiedTabs: true,
     columnFilters,
@@ -97,6 +101,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
     includeCounts: false,
   });
   const counters = useTasksTable({
+    ...drilldown,
     view: scope,
     unifiedTabs: true,
     columnFilters,
@@ -112,6 +117,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   });
   // The filter dialog previews how many tasks its draft would match.
   const preview = useTasksTable({
+    ...drilldown,
     view: scope,
     unifiedTabs: true,
     columnFilters,
@@ -141,7 +147,17 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   );
   const columnFilterContext = useMemo<NonNullable<ContextType<typeof TableColumnFilterContext>>>(
     () => ({
-      cacheKey: JSON.stringify([slug, currentUser?.id, scope, activeTab, search, filters, columnFilters]),
+      cacheKey: JSON.stringify([
+        slug,
+        currentUser?.id,
+        scope,
+        activeTab,
+        search,
+        filters,
+        columnFilters,
+        dashboardFilter,
+        dashboardView,
+      ]),
       selected: columnFilters,
       onChange: (field, values) => setColumnFilters((previous) => ({ ...previous, [field]: values })),
       load: async (field, optionSearch, page, signal) =>
@@ -155,6 +171,8 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
               q: search,
               today,
               column_filters: JSON.stringify(columnFilters),
+              dashboard_filter: dashboardFilter,
+              dashboard_view: dashboardView,
               include_counts: false,
               options_for: field,
               options_q: optionSearch,
@@ -170,13 +188,26 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
           })
         ).data,
     }),
-    [slug, currentUser?.id, scope, activeTab, search, filters, columnFilters, today]
+    [slug, currentUser?.id, scope, activeTab, search, filters, columnFilters, today, dashboardFilter, dashboardView]
   );
   const searchToolbar = useMemo(
     () => (
       <div className="work-table-query-row">
         <span role="status">{toFa(table.data?.count ?? 0)} کار</span>
         <SearchBox value={query} onChange={setQuery} placeholder="جستجوی عنوان، شناسه یا فرستنده…" />
+        {(dashboardFilter || dashboardView) && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              next.delete("dashboard_filter");
+              next.delete("view");
+              setSearchParams(next);
+            }}
+          >
+            حذف فیلتر نمودار ×
+          </Button>
+        )}
         <DataFilterButton
           count={issueFilterCount(filters) + Object.values(columnFilters).filter((values) => values.length).length}
           open={filterOpen}
@@ -187,7 +218,17 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
         />
       </div>
     ),
-    [table.data?.count, query, filters, columnFilters, filterOpen]
+    [
+      table.data?.count,
+      query,
+      filters,
+      columnFilters,
+      filterOpen,
+      dashboardFilter,
+      dashboardView,
+      searchParams,
+      setSearchParams,
+    ]
   );
   if (accessLoading) return <Skeleton rows={7} />;
   if (!personal && !canViewAll) return <Navigate to="/my-work" replace />;
@@ -285,6 +326,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
                 code={personal ? "task" : "ticket"}
                 personal={personal}
                 exportParams={taskTableParams({
+                  ...drilldown,
                   view: scope,
                   tab: activeTab,
                   unifiedTabs: true,

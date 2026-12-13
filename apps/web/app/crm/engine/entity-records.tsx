@@ -1,4 +1,4 @@
-import { Navigate, useParams } from "react-router";
+import { Navigate, useLocation, useParams } from "react-router";
 import { useWorkspaceAccess } from "../api";
 import { Skeleton } from "../components";
 import { EntityViewsPage } from "./view-page";
@@ -21,9 +21,10 @@ export function primaryTablePath(code: string, canViewAll: boolean): string | nu
 
 export default function EntityRecordsPage() {
   const { code = "" } = useParams();
+  const location = useLocation();
   const { data: access, isLoading } = useWorkspaceAccess();
   const path = primaryTablePath(code, Boolean(access && canBrowseAllWork(access.can)));
   if (!path) return <EntityViewsPage />;
   if (isLoading || !access) return <Skeleton rows={4} />;
-  return <Navigate to={path} replace />;
+  return <Navigate to={`${path}${location.search}`} replace />;
 }

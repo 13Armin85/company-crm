@@ -66,6 +66,12 @@ def _source(widget, request, workspace):
     return entity, query
 
 
+def ticket_drilldown_ids(request, workspace, condition, view_id=None):
+    """The primary task table shares a chart's record scope and condition validation."""
+    _, query = _source({"config": {"entity": "ticket", "view_id": view_id, "filter": condition}}, request, workspace)
+    return query.rows.values("source_id")
+
+
 def _metric(query, config):
     operation = config.get("operation", "count")
     if operation == "count":

@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   viewUnprojected: false,
   manageRoles: false,
   tableCalls: [] as { view: string; tab: string }[],
-  tableRequests: [] as { countsOnly?: boolean; enabled?: boolean }[],
+  tableRequests: [] as { countsOnly?: boolean; enabled?: boolean; dashboardFilter?: string; dashboardView?: string }[],
   placeholder: false,
 }));
 const user: Member = {
@@ -149,6 +149,15 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it("keeps chart conditions on data, counts, previews and CSV table requests", () => {
+    state.admin = true;
+    const filter = JSON.stringify({ field: "ticket_state", op: "eq", value: "done" });
+    const markup = renderPage(<IssuesPage />, `/issues?dashboard_filter=${encodeURIComponent(filter)}&view=saved-view`);
+    expect(state.tableRequests).toHaveLength(3);
+    for (const request of state.tableRequests)
+      expect(request).toMatchObject({ dashboardFilter: filter, dashboardView: "saved-view" });
+    expect(markup).toContain("حذف فیلتر نمودار");
+  });
   it("loads a saved desk tab before requesting the first table page", () => {
     state.admin = true;
     renderPage(<IssuesPage />, "/sections/home/issues?desk_tab=unreferred&tab=in_progress");

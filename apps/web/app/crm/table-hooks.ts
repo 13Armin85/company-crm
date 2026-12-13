@@ -96,6 +96,8 @@ export type TaskTableOptions = {
   countsOnly?: boolean;
   unifiedTabs?: boolean;
   columnFilters?: Record<string, string[]>;
+  dashboardFilter?: string;
+  dashboardView?: string;
 };
 
 export function taskTableParams({
@@ -109,6 +111,8 @@ export function taskTableParams({
   countsOnly = false,
   unifiedTabs = false,
   columnFilters,
+  dashboardFilter,
+  dashboardView,
 }: TaskTableOptions) {
   return {
     view,
@@ -117,6 +121,8 @@ export function taskTableParams({
     counts_only: countsOnly,
     tabs: unifiedTabs ? "unified" : undefined,
     column_filters: columnFilters ? JSON.stringify(columnFilters) : undefined,
+    dashboard_filter: dashboardFilter,
+    dashboard_view: dashboardView,
     q,
     today,
     statuses: filters?.statuses,
@@ -141,6 +147,8 @@ export function useTasksTable({
   countsOnly = false,
   unifiedTabs = false,
   columnFilters,
+  dashboardFilter,
+  dashboardView,
   ...paging
 }: Paging & TaskTableOptions) {
   return usePagedTable<
@@ -167,6 +175,8 @@ export function useTasksTable({
       countsOnly,
       unifiedTabs,
       columnFilters,
+      dashboardFilter,
+      dashboardView,
     }),
     ...paging,
     map: (rows, envelope) => {
