@@ -5,6 +5,7 @@ import { Button, Skeleton } from "../components/primitives";
 import { ErrorNotice } from "../error-state";
 import { errorMessage, useWorkspaceAccess } from "../api";
 import { useTicketActionCenter } from "../api/ticket-actions";
+import type { OverdueTicket } from "../api/ticket-actions";
 import { useTicketCard, useDecideTicketExtension } from "../api/ticket";
 import { persianDate } from "../utils";
 import { ExtensionDialog } from "./ticket-panel";
@@ -14,11 +15,26 @@ import "../../../styles/deadline-actions.css";
 
 export const overdueAlarmKey = (row: { id: string; target_at: string | null }) => `${row.id}:${row.target_at}`;
 
+export function OverdueTicketInfo({ ticket }: { ticket: Pick<OverdueTicket, "number" | "title"> }) {
+  return (
+    <dl className="overdue-ticket-info">
+      <div>
+        <dt>شماره تیکت</dt>
+        <dd dir="auto">{ticket.number}</dd>
+      </div>
+      <div>
+        <dt>موضوع تیکت</dt>
+        <dd>{ticket.title}</dd>
+      </div>
+    </dl>
+  );
+}
+
 export function OverdueTicketAlarm() {
   const { data: access } = useWorkspaceAccess();
   const center = useTicketActionCenter(access?.can("Issue.View") === true);
   const [dismissed, setDismissed] = useState<string[]>([]);
-  const [opened, setOpened] = useState<{ id: string; title: string; target_at: string | null }>();
+  const [opened, setOpened] = useState<OverdueTicket>();
   useEffect(() => {
     const next = center.data?.overdue.find((row) => !dismissed.includes(overdueAlarmKey(row)));
     if (opened || !next || document.querySelector('[role="dialog"]')) return;
@@ -60,7 +76,7 @@ export function OverdueTicketAlarm() {
       <div className="overdue-ticket-alert" role="alert">
         <BellRing size={23} />
         <div>
-          <strong>{opened.title}</strong>
+          <OverdueTicketInfo ticket={opened} />
           <p>دلیل تأخیر و مدت تمدید را برای مدیران انتخابی ارسال کنید.</p>
         </div>
       </div>

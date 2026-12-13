@@ -16,6 +16,28 @@
   font-size: 12px;
   margin: 6px 0 0;
 }
+.overdue-ticket-alert > div {
+  min-width: 0;
+}
+.overdue-ticket-info {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.overdue-ticket-info > div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 8px;
+}
+.overdue-ticket-info dt {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.overdue-ticket-info dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .extension-recipients {
   display: grid;
   gap: 8px;

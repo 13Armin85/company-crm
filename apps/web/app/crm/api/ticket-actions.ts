@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, useSlug, toastError, toastSuccess } from "./client";
 
+export type OverdueTicket = { id: string; number: string; title: string; target_at: string | null };
+
 export function useTicketActionCenter(enabled = true) {
   const slug = useSlug();
   return useQuery({
@@ -13,7 +15,7 @@ export function useTicketActionCenter(enabled = true) {
       (
         await api.get<{
           admins: { id: string; title: string }[];
-          overdue: { id: string; title: string; target_at: string | null }[];
+          overdue: OverdueTicket[];
         }>(`/api/workspaces/${slug}/ticket-deadlines/action-center/`, { signal })
       ).data,
   });

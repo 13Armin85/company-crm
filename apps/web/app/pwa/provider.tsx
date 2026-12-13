@@ -219,9 +219,6 @@ export function PwaInstallPanel() {
       ) : !pwa.secure ? (
         <>
           <p>برای نصب، نسخهٔ HTTPS سامانه را باز کنید. گواهی داخلی سازمان باید روی دستگاه شما مورد اعتماد باشد.</p>
-          <a className="button button-secondary" href="/pwa-setup.html" target="_blank" rel="noopener noreferrer">
-            راهنمای نصب و دریافت گواهی
-          </a>
           <a
             className="button button-primary"
             href={typeof window === "undefined" ? undefined : secureAppUrl(window.location.href)}
@@ -242,6 +239,24 @@ export function PwaInstallPanel() {
           در Chrome یا Edge به‌روز باز کنید.
         </p>
       )}
+      <div className="pwa-install-resources" aria-label="راهنمای نصب برنامه">
+        <div>
+          <h3>راهنمای نصب روی دستگاه‌ها</h3>
+          <p>مراحل نصب روی موبایل و کامپیوتر و راهنمای اعتماد به گواهی داخلی را در این فایل ببینید.</p>
+        </div>
+        <div className="pwa-install-resource-actions">
+          <a className="button button-secondary" href="/pwa-setup.html" target="_blank" rel="noopener noreferrer">
+            مشاهده راهنمای نصب (HTML)
+          </a>
+          <a className="button button-secondary" href="/pwa-setup.html" download="hamkar-pwa-guide.html">
+            <Download size={16} aria-hidden="true" />
+            دانلود فایل راهنما
+          </a>
+          <a className="button button-secondary" href="/pwa-ca.cer" download="hamkar-pwa-ca.cer">
+            دریافت گواهی داخلی
+          </a>
+        </div>
+      </div>
       <small>اطلاعات و تغییرات کاری روی سرور ذخیره می‌شوند. مشاهده و ثبت آن‌ها به اتصال شبکهٔ شرکت نیاز دارد.</small>
     </section>
   );

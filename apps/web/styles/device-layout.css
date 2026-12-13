@@ -114,6 +114,28 @@ body {
 .pwa-install-panel > .button {
   justify-self: start;
 }
+.pwa-install-resources {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding-block-start: 18px;
+  border-block-start: 1px solid var(--border);
+}
+.pwa-install-resources h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.pwa-install-resource-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.pwa-install-resource-actions > .button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
 .shell-mobile-tools-panel {
   z-index: 1300;
   display: flex;

@@ -18,6 +18,11 @@ device setup guide is `/pwa-setup.html`. After trusting the certificate, open
 Settings → نصب برنامه on the HTTPS origin. Main and test use separate origins,
 service worker scopes and sessions. Retaining HTTP allows existing links to work.
 
+Settings → نصب برنامه always includes the HTML setup guide (view and download)
+and the public certificate download for every user, on both HTTP and HTTPS,
+including devices where the app is already installed. These links use the
+current origin so the test guide remains on the test environment.
+
 ## Certificate operations
 
 Certificate material is kept under `/var/lib/amard-pwa-tls` on the server:

@@ -68,6 +68,13 @@ describe("PWA", () => {
     expect(html).toContain("/pwa-setup.html");
     expect(renderToStaticMarkup(<PwaInstallAction />)).toContain('aria-label="نصب برنامه"');
   });
+  it("offers a safely opened HTML guide and separate downloadable guide and public certificate", () => {
+    const html = renderToStaticMarkup(<PwaInstallPanel />);
+    expect(html).toMatch(/href="\/pwa-setup\.html" target="_blank" rel="noopener noreferrer"/);
+    expect(html).toMatch(/href="\/pwa-setup\.html" download="hamkar-pwa-guide\.html"/);
+    expect(html).toMatch(/href="\/pwa-ca\.cer" download="hamkar-pwa-ca\.cer"/);
+    expect(html).toContain('aria-label="راهنمای نصب برنامه"');
+  });
   it("has valid self-contained manifest icons and an unrestricted orientation", () => {
     const manifest = JSON.parse(readFileSync(new URL("../../public/site.webmanifest.json", import.meta.url), "utf8"));
     expect(manifest).toMatchObject({

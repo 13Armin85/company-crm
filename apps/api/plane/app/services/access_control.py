@@ -208,7 +208,7 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
     for code in ("Issue.ViewManagedProjects", "Dashboard.Team.View"):
         if managed_projects and sources.get(code, {}).get("source") != "user_deny":
             sources[code] = {"source": "project_responsibility", "project_ids": list(map(str, managed_projects))}
-        elif not managed_projects:
+        elif not managed_projects and code == "Issue.ViewManagedProjects":
             sources.pop(code, None)
     if managed_projects:
         for code in ("Issue.View", "Project.View", "Dashboard.Personal.Manage"):

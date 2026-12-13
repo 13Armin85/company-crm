@@ -10,7 +10,7 @@ from rest_framework.response import Response
 
 from plane.app.services.access_control import has_permission
 from plane.app.services.dashboard_layout import add_tab, add_widget, default_layout, gallery, make_tab, personal_layout, reset_layout, save_layout, shared_tabs, starter_widgets
-from plane.app.services.dashboard_team import settings_for, save_team_settings, subordinate_units, team_cards, validate_rules, color_for
+from plane.app.services.dashboard_team import settings_for, save_team_settings, subordinate_units, team_cards, team_scope, validate_rules, color_for
 from plane.app.services.dashboard_widgets import widget_data
 from plane.app.services.work_calendar import calendar_zone
 from plane.app.services.entity_records import emit_definition, get_record, record_payload, save_record
@@ -161,10 +161,11 @@ class DashboardTeamDetailEndpoint(EngineAPIView):
         if not card:
             raise NotFound("این عضو دیگر در فهرست کارت‌های تیم نیست؛ فهرست را تازه‌سازی کنید.")
         events = EntityEvent.objects.filter(workspace=workspace, created_by_id=user_id, created_at__gte=timezone.now()-timedelta(days=7))
-        from plane.app.services.task_policy import is_workspace_administrator
-        from plane.app.services.project_responsibility import responsible_projects
-        if not is_workspace_administrator(request.user, workspace):
-            events = events.filter(record_id__in=Issue.objects.filter(project__in=responsible_projects(request.user, workspace)).values("id"))
+        _, project_ids, _ = team_scope(workspace, request.user, request)
+        selected_project = request.query_params.get("project")
+        project_ids = [selected_project] if selected_project else project_ids
+        if project_ids is not None:
+            events = events.filter(record_id__in=Issue.objects.filter(workspace=workspace, project_id__in=project_ids).values("id"))
         events = events.values("created_at")
         dates = {}
         for event in events:

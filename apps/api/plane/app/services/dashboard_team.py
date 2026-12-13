@@ -156,7 +156,7 @@ def company_workload(workspace, *, now=None, project_ids=None):
     return result
 
 
-def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None):
+def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None):
     """Company-wide availability without exposing unrelated task titles."""
 
     now = now or timezone.now()
@@ -166,6 +166,8 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None)
     member_rows = WorkspaceMember.objects.filter(
         workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False,
     ).exclude(member_id__in=admins | busy)
+    if user_ids is not None:
+        member_rows = member_rows.filter(member_id__in=user_ids)
     if project_ids is not None:
         from plane.db.models import ProjectMember
         member_rows = member_rows.filter(member_id__in=ProjectMember.objects.filter(project_id__in=project_ids, is_active=True).values("member_id"))
@@ -205,21 +207,38 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None)
     return cards
 
 
+def team_scope(workspace, manager, request=None):
+    """Use project responsibility or the existing organizational management scope."""
+    from .project_responsibility import responsible_projects
+    from .task_policy import is_workspace_administrator
+    from .leave_requests import managed_user_ids
+    from plane.db.models import Project, ProjectMember
+
+    projects = Project.objects.filter(workspace=workspace, archived_at__isnull=True)
+    if is_workspace_administrator(manager, workspace):
+        return projects, None, None
+    responsible = responsible_projects(manager, workspace)
+    ids = list(responsible.values_list("id", flat=True))
+    if ids:
+        return projects.filter(id__in=ids), ids, None
+    people = managed_user_ids(manager, workspace, request)
+    if not people:
+        return projects.none(), [], []
+    memberships = ProjectMember.objects.filter(workspace=workspace, member_id__in=people, is_active=True)
+    return projects.filter(id__in=memberships.values("project_id")), None, people
+
+
 def team_cards(workspace, manager, request=None, options=None):
     if not has_permission(manager, workspace, "Dashboard.Team.View", request=request):
         raise PermissionDenied()
     options = options or {}
-    from .project_responsibility import responsible_projects
-    from .task_policy import is_workspace_administrator
-    from plane.db.models import Project
-    admin = is_workspace_administrator(manager, workspace)
-    projects = Project.objects.filter(workspace=workspace, archived_at__isnull=True) if admin else responsible_projects(manager, workspace)
+    projects, project_ids, user_ids = team_scope(workspace, manager, request)
     project_choices = list(projects.order_by("name").values("id", "name"))
     selected = options.get("project")
     if selected and str(selected) not in {str(row["id"]) for row in project_choices}:
         raise PermissionDenied("به کارت‌های این پروژه دسترسی ندارید.")
-    project_ids = [selected] if selected else None if admin else [row["id"] for row in project_choices]
-    cards = idle_company_cards(workspace, project_ids=project_ids)
+    project_ids = [selected] if selected else project_ids
+    cards = idle_company_cards(workspace, project_ids=project_ids, user_ids=user_ids)
     filters = {"projects": [{"id": str(row["id"]), "name": row["name"]} for row in project_choices],
         "units": [{"id": key, "name": name} for key, name in sorted({(card["unit_id"], card["unit"]) for card in cards})],
         "roles": list({role["id"]: role for card in cards for role in card["roles"]}.values())}

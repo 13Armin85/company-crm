@@ -91,11 +91,11 @@ def test_responsible_can_browse_only_own_projects_and_revoke_immediately(scope):
     assert not has_permission(lead, w, 'Dashboard.Team.View')
 
 
-def test_team_cards_are_restricted_to_responsibles_and_scoped_to_project(scope, org):
+def test_team_cards_explicit_grant_is_preserved_without_exposing_other_projects(scope, org):
     w, owner, lead, user, project, other, managed, hidden, plain = scope
-    grant(lead, 'Dashboard.Team.View')  # A bare role grant cannot expose company-wide team data.
-    with pytest.raises(PermissionDenied):
-        team_cards(w, lead)
+    grant(lead, 'Dashboard.Team.View')  # A bare role grant opens the widget, not company-wide data.
+    assert has_permission(lead, w, 'Dashboard.Team.View')
+    assert team_cards(w, lead)['cards'] == []
     set_responsibles(w, owner, project.id, [str(lead.id)])
     doing = State.objects.create(project=other, workspace=w, name='در حال انجام', group='started')
     Issue.objects.filter(pk=hidden.pk).update(state=doing)
@@ -111,7 +111,8 @@ def test_team_cards_are_restricted_to_responsibles_and_scoped_to_project(scope, 
     base = f'/api/workspaces/{w.slug}/dashboard/'
     assert client_for(lead).get(base).data['can_team']
     set_responsibles(w, owner, project.id, [])
-    assert not client_for(lead).get(base).data['can_team']
+    assert client_for(lead).get(base).data['can_team']
+    assert team_cards(w, lead)['cards'] == []
 
 
 @pytest.mark.parametrize('as_admin', [False, True])
