@@ -240,7 +240,7 @@
 
 .assistant-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 21rem);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 1rem;
   margin-block: 0.75rem 0;
@@ -274,10 +274,9 @@
   margin: 0;
 }
 .assistant-topics {
-  position: sticky;
-  top: 1rem;
-  height: clamp(20rem, calc(100dvh - 270px), 40rem);
-  max-height: calc(100dvh - 120px);
+  position: static;
+  width: 100%;
+  height: 25rem;
   padding: 0;
   overflow: hidden;
   grid-template-rows: auto minmax(0, 1fr);
@@ -344,6 +343,8 @@
 }
 .assistant-resource-panel .assistant-question-list {
   flex: 1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-content: start;
 }
 .assistant-resource-panel :is(.assistant-library-groups, .assistant-library-results) {
   margin: 0;

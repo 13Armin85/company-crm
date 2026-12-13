@@ -1,20 +1,6 @@
 import { ScrollableTable } from "@plane/ui";
 import { ErrorState } from "../error-state";
 import { Link, useNavigate } from "react-router";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { persianDate, plainText } from "../utils";
 import { errorMessage } from "../api";
 import { useWidgetData } from "./api";
@@ -25,18 +11,13 @@ import { ReferredWidget } from "./referred-widget";
 import type { DashboardWidget } from "./types";
 import { dashboardNotes, NoteWidget } from "./notes";
 import type { DashboardNote } from "./notes";
-import {
-  activityDescription,
-  chartLabel,
-  chartNumber,
-  chartTooltipValue,
-  tableRecordLabel,
-  tableValueLabel,
-} from "./chart-labels";
+import { activityDescription, chartNumber, tableRecordLabel, tableValueLabel } from "./chart-labels";
 import { AutoScrollText } from "../auto-scroll-text";
 import { AssistantWidget } from "../assistant/widget";
+import { DashboardChart } from "./chart";
+import { chartPercent, chartValue } from "./chart-model";
+import type { DashboardChartPoint } from "./chart-model";
 
-const colors = ["#5865d9", "#33a187", "#e4a93a", "#d57577", "#8c76d4"];
 const displayDate = (value: unknown) =>
   value
     ? persianDate(String(value), {
@@ -178,13 +159,12 @@ function DataWidget({ widget }: { widget: DashboardWidget }) {
       <div className="dashboard-empty-small">{String(data.empty || "رکوردی برای نمایش وجود ندارد.")}</div>
     );
   if (widget.type === "chart") {
-    const points = Array.isArray(data.points) ? (data.points as { label: string; value: number }[]) : [];
+    const points = Array.isArray(data.points) ? (data.points as DashboardChartPoint[]) : [];
     if (!points.length) return <div className="dashboard-empty-small">داده‌ای برای نمودار وجود ندارد.</div>;
     const labels = (data.labels || {}) as Record<string, string>;
     const seriesLabels = (data.series_labels || {}) as Record<string, string>;
-    const displayPoints = points.map((point) => ({ ...point, displayLabel: chartLabel(point.label, labels) }));
     const variant = String(data.chart || "bar");
-    const openPoint = (point: { label?: unknown }) => {
+    const openPoint = (point: DashboardChartPoint) => {
       const field = String(widget.config.group_by || "");
       // The category report is not a form field: open the table unfiltered.
       if (field === "__work_category__") goTable();
@@ -192,91 +172,51 @@ function DataWidget({ widget }: { widget: DashboardWidget }) {
       else goTable();
     };
     return (
-      <div className="dashboard-chart">
-        <ResponsiveContainer width="100%" height={210}>
-          {variant === "pie" || variant === "donut" ? (
-            <PieChart>
-              <Pie
-                data={displayPoints}
-                dataKey="value"
-                nameKey="displayLabel"
-                innerRadius={variant === "donut" ? 48 : 0}
-                outerRadius={85}
-                onClick={(point) => openPoint(point)}
-              >
-                {points.map((_, index) => (
-                  // eslint-disable-next-line react/no-array-index-key -- chart cells follow the data order.
-                  <Cell fill={colors[index % colors.length]} key={index} />
-                ))}
-              </Pie>
-              <Tooltip formatter={chartTooltipValue} />
-            </PieChart>
-          ) : variant === "line" ? (
-            <LineChart
-              data={displayPoints}
-              onClick={(event) => {
-                if (event?.activePayload?.[0]?.payload) openPoint(event.activePayload[0].payload);
-              }}
-            >
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="displayLabel" />
-              <YAxis tickFormatter={chartNumber} />
-              <Tooltip formatter={chartTooltipValue} />
-              <Line dataKey="value" name="تعداد" stroke="#5865d9" strokeWidth={2} />
-            </LineChart>
-          ) : (
-            <BarChart
-              data={displayPoints}
-              onClick={(event) => {
-                if (event?.activePayload?.[0]?.payload) openPoint(event.activePayload[0].payload);
-              }}
-            >
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="displayLabel" />
-              <YAxis tickFormatter={chartNumber} />
-              <Tooltip formatter={chartTooltipValue} />
-              {variant === "stacked" && Array.isArray(data.series) ? (
-                (data.series as string[]).map((name, index) => (
-                  <Bar
-                    key={name}
-                    dataKey={name}
-                    name={chartLabel(name, seriesLabels)}
-                    fill={colors[index % colors.length]}
-                    stackId="total"
-                  />
-                ))
-              ) : (
-                <Bar dataKey="value" name="تعداد" fill="#5865d9" />
-              )}
-            </BarChart>
-          )}
-        </ResponsiveContainer>
-      </div>
+      <DashboardChart
+        points={points}
+        variant={variant}
+        labels={labels}
+        series={Array.isArray(data.series) ? (data.series as string[]) : []}
+        seriesLabels={seriesLabels}
+        title={widget.title || "نمودار کارها"}
+        onSelect={openPoint}
+      />
     );
   }
   if (widget.type === "progress")
     return (
-      <button className="dashboard-progress" onClick={() => goTable()}>
+      <button className="dashboard-progress dashboard-progress-v2" onClick={() => goTable()}>
+        <small>درصد پیشرفت</small>
         <strong>{chartNumber(data.value ?? 0)}٪</strong>
         <span>
-          <i style={{ width: `${Number(data.value || 0)}%` }} />
+          <i style={{ width: `${chartPercent(data.value, 100)}%` }} />
         </span>
         <small>
           {chartNumber(data.count ?? 0)} از {chartNumber(data.total ?? 0)}
         </small>
       </button>
     );
-  if (widget.type === "age")
+  if (widget.type === "age") {
+    const buckets = Array.isArray(data.buckets) ? data.buckets.map(chartValue) : [];
+    const total = buckets.reduce((sum, value) => sum + value, 0);
     return (
-      <div className="dashboard-age">
+      <div className="dashboard-age dashboard-age-v2">
         {["کمتر از یک روز", "۱ تا ۳ روز", "بیشتر از ۳ روز"].map((label, index) => (
           <button key={label} onClick={() => goTable()}>
             <span>{label}</span>
-            <strong>{chartNumber((data.buckets as number[] | undefined)?.[index] ?? 0)}</strong>
+            <strong>{chartNumber(buckets[index] ?? 0)}</strong>
+            <span className={`dashboard-age-track is-${index}`} aria-hidden="true">
+              <i
+                style={{
+                  width: `${chartPercent(buckets[index], total)}%`,
+                }}
+              />
+            </span>
           </button>
         ))}
       </div>
     );
+  }
   if (widget.type === "links")
     return (
       <div className="dashboard-links">
@@ -324,17 +264,11 @@ function DataWidget({ widget }: { widget: DashboardWidget }) {
     );
   if (widget.type === "workload")
     return items.length ? (
-      <div className="dashboard-chart">
-        <ResponsiveContainer width="100%" height={210}>
-          <BarChart data={items} layout="vertical">
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis type="number" tickFormatter={chartNumber} />
-            <YAxis type="category" dataKey="name" width={90} />
-            <Tooltip formatter={chartTooltipValue} />
-            <Bar dataKey="count" name="تعداد" fill="#5865d9" />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+      <DashboardChart
+        points={items.map((item) => ({ key: String(item.user_id ?? item.name), label: item.name, value: item.count }))}
+        horizontal
+        title={widget.title || "حجم کار افراد"}
+      />
     ) : (
       <div className="dashboard-empty-small">کاری ارجاع نشده است.</div>
     );

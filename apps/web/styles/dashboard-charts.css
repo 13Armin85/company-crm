@@ -1,0 +1,287 @@
+.dashboard-chart.dashboard-chart-v2 {
+  --chart-hover: color-mix(in srgb, var(--accent) 7%, transparent);
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 14px 10px;
+  cursor: default;
+}
+.dashboard-chart-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline: 5px;
+  color: var(--text-secondary);
+}
+.dashboard-chart-summary > span {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.dashboard-chart-summary strong {
+  font-size: 24px;
+  color: var(--text-primary);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-chart-summary small {
+  font-size: 11px;
+}
+.dashboard-chart-frame {
+  position: relative;
+  height: 220px;
+  min-width: 0;
+  width: 100%;
+  margin-block: 8px;
+}
+.dashboard-chart-viewport {
+  min-width: 0;
+}
+.dashboard-chart-viewport.is-horizontal {
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.dashboard-chart-v2 .recharts-wrapper {
+  font-family: inherit;
+}
+.dashboard-chart-v2 .recharts-bar-rectangle,
+.dashboard-chart-v2 .recharts-pie-sector {
+  cursor: pointer;
+}
+.dashboard-chart-v2 .recharts-cartesian-axis-tick-value {
+  unicode-bidi: plaintext;
+}
+.dashboard-chart-tooltip {
+  min-width: 150px;
+  max-width: min(280px, 80vw);
+  display: grid;
+  gap: 9px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: 0 8px 30px rgb(15 23 42 / 14%);
+  font-size: 12px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.dashboard-chart-tooltip > strong {
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--border);
+}
+.dashboard-chart-tooltip > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.dashboard-chart-tooltip span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+.dashboard-chart-tooltip i,
+.dashboard-chart-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.dashboard-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.dashboard-donut-center strong {
+  color: var(--text-primary);
+  font-size: 27px;
+  font-weight: 750;
+}
+.dashboard-donut-center small {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.dashboard-chart-legend {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+  max-height: 144px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.dashboard-chart-legend button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: 8px;
+  padding: 7px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: start;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.dashboard-chart-legend button:hover {
+  background: var(--chart-hover);
+}
+.dashboard-chart-legend button span {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.dashboard-chart-legend b {
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-chart-legend small {
+  width: 38px;
+  text-align: end;
+  color: var(--text-secondary);
+}
+.dashboard-chart-series {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 7px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.dashboard-chart-zero {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.dashboard-chart-zero strong {
+  display: grid;
+  place-items: center;
+  width: 120px;
+  height: 120px;
+  border: 12px solid var(--border);
+  border-radius: 50%;
+  font-size: 28px;
+}
+.dashboard-chart-data {
+  padding-block-start: 9px;
+  border-block-start: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.dashboard-chart-data summary {
+  cursor: pointer;
+  padding-block: 3px;
+}
+.dashboard-chart-data-scroll {
+  max-height: 220px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-block-start: 8px;
+}
+.dashboard-chart-data table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+.dashboard-chart-data :is(th, td) {
+  padding: 8px;
+  border-block-end: 1px solid var(--border);
+}
+.dashboard-chart-data button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.dashboard-chart-v2 :is(button, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.dashboard-progress-v2 {
+  width: 100%;
+  gap: 12px;
+  padding: 20px;
+  text-align: start;
+}
+.dashboard-progress-v2 > span {
+  height: 12px;
+}
+.dashboard-progress-v2 > small:first-child {
+  font-weight: 650;
+  color: var(--text-secondary);
+}
+.dashboard-progress-v2 > strong {
+  font-size: 34px;
+  letter-spacing: -1px;
+  line-height: 1.3;
+}
+.dashboard-age-v2 {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+}
+.dashboard-age-v2 > button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  text-align: start;
+  cursor: pointer;
+}
+.dashboard-age-v2 .dashboard-age-track {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--border);
+  overflow: hidden;
+}
+.dashboard-age-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #14b8a6;
+}
+.dashboard-age-track.is-1 i {
+  background: #f59e0b;
+}
+.dashboard-age-track.is-2 i {
+  background: #f472b6;
+}
+@media (max-width: 480px) {
+  .dashboard-chart.dashboard-chart-v2 {
+    padding: 12px 8px 8px;
+  }
+  .dashboard-chart-frame {
+    height: 200px;
+  }
+}
