@@ -557,6 +557,35 @@
   border-block-end: 1px solid var(--border);
 }
 
+@media (min-width: 841px) {
+  .assistant-resource-panel .assistant-library {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(12rem, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "heading search" "groups results" "list list" "hint hint";
+    gap: 8px 16px;
+  }
+  .assistant-library-heading {
+    grid-area: heading;
+  }
+  .assistant-library-search {
+    grid-area: search;
+  }
+  .assistant-library-groups {
+    grid-area: groups;
+  }
+  .assistant-library-results {
+    grid-area: results;
+    align-self: center;
+    justify-self: end;
+  }
+  .assistant-question-list {
+    grid-area: list;
+  }
+  .assistant-library-hint {
+    grid-area: hint;
+  }
+}
 @media (max-width: 840px) {
   .assistant-workspace {
     grid-template-columns: minmax(0, 1fr);
