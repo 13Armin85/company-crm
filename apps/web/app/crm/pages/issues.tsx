@@ -36,16 +36,16 @@ export default function IssuesPage() {
 }
 
 export function WorkListPage({ personal = false }: { personal?: boolean }) {
-  const defaultTab = personal ? "in_progress" : "all";
+  const [searchParams, setSearchParams] = useSearchParams();
+  const dashboardFilter = searchParams.get("dashboard_filter") || undefined;
+  const dashboardView = searchParams.get("view") || undefined;
+  const drilldown = { dashboardFilter, dashboardView };
+  const defaultTab = personal && !dashboardFilter && !dashboardView ? "in_progress" : "all";
   const [view, setView] = useState<"list" | "board">("list");
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState(emptyIssueFilters);
   const [draft, setDraft] = useState(filters);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const dashboardFilter = searchParams.get("dashboard_filter") || undefined;
-  const dashboardView = searchParams.get("view") || undefined;
-  const drilldown = { dashboardFilter, dashboardView };
   const [tab, setTab] = useState(() => {
     const requested = selectedDeskTab(searchParams, defaultTab);
     const aliases: Record<string, string> = {

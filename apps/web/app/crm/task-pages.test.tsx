@@ -149,6 +149,12 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it("opens all personal work for a chart drilldown so a completed slice is not hidden by the default doing tab", () => {
+    const filter = JSON.stringify({ field: "ticket_state", op: "eq", value: "done" });
+    renderPage(<MyWorkPage />, `/my-work?dashboard_filter=${encodeURIComponent(filter)}`);
+    expect(state.tableCalls[0]).toEqual({ view: "mine", tab: "all" });
+    expect(state.tableRequests[0]).toMatchObject({ dashboardFilter: filter });
+  });
   it("keeps chart conditions on data, counts, previews and CSV table requests", () => {
     state.admin = true;
     const filter = JSON.stringify({ field: "ticket_state", op: "eq", value: "done" });
