@@ -11,6 +11,8 @@ import { AssistantChatView } from "./widget";
 import { AssistantSuggestions } from "./suggestions";
 import { AssistantResources } from "./resources";
 import type { ResourceTab } from "./resources";
+import { AssistantComposer } from "./composer";
+import { AssistantEmptyState, isEmptyAnswer } from "./empty-state";
 
 it.each<ResourceTab>(["questions", "suggestions", "saved"])(
   "keeps one resource pane active with keyboard-linked tabs when %s is selected",
@@ -222,4 +224,97 @@ it("renders result rows as plain text and shows the permitted record link", () =
   expect(markup).toContain("&lt;strong&gt;آزمایشی&lt;/strong&gt;");
   expect(markup).toContain('href="/sections/work/issues/record"');
   expect(markup).not.toContain("خروجی CSV");
+});
+
+it("keeps one accessible search surface with a clear action and pending cancellation", () => {
+  const markup = renderToStaticMarkup(
+    <AssistantComposer value="کارهای من" onChange={() => {}} onSubmit={() => {}} pending={false} personal />
+  );
+  expect(markup.match(/<textarea/g)).toHaveLength(1);
+  expect(markup).toContain('for="assistant-question-input"');
+  expect(markup).toContain('aria-describedby="assistant-question-input-hint"');
+  expect(markup).toContain('aria-label="پاک کردن پرسش"');
+  expect(markup).toContain("کارها، مهلت‌ها و اقدام‌های مربوط به خودتان");
+  const pending = renderToStaticMarkup(
+    <AssistantComposer value="" onChange={() => {}} onSubmit={() => {}} pending onCancel={() => {}} />
+  );
+  expect(pending).toContain('aria-busy="true"');
+  expect(pending).toContain("توقف");
+  expect(pending).not.toContain('aria-label="پاک کردن پرسش"');
+});
+
+it.each(["no_data", "unsupported", "clarification_required"])(
+  "offers a safe recovery state for %s without an empty table or export controls",
+  (status) => {
+    const markup = renderToStaticMarkup(
+      <MemoryRouter>
+        <AnswerPanel
+          ask={() => {}}
+          onEdit={() => {}}
+          answer={{
+            answer_id: "empty",
+            request_id: "request",
+            answer_fa: "اطلاعاتی پیدا نشد",
+            as_of: "2026-12-13T10:00:00+03:30",
+            status,
+            metrics: [{ key: "count", label: "تعداد", value: 0, status: "ok" }],
+            table: { columns: [], rows: [], total: 0, pages: 0, page: 1 },
+            capabilities: [{ intent: "tickets.list", title: "کارهای من", examples: ["فهرست تیکت های من"] }],
+          }}
+        />
+      </MemoryRouter>
+    );
+    expect(markup).toContain("assistant-empty-state");
+    expect(markup).toContain("ویرایش پرسش");
+    expect(markup).toContain("کارهای من");
+    expect(markup).not.toContain("<table");
+    expect(markup).not.toContain("خروجی CSV");
+    expect(markup).not.toContain("assistant-metrics");
+  }
+);
+
+it("keeps denied access separate from no-result guidance and bounds suggested questions", () => {
+  expect(isEmptyAnswer("forbidden")).toBe(false);
+  expect(isEmptyAnswer("unavailable")).toBe(false);
+  const suggestions = Array.from({ length: 5 }, (_, i) => ({
+    intent: String(i),
+    title: `گزینه ${i}`,
+    examples: ["کارهای من"],
+  }));
+  const markup = renderToStaticMarkup(
+    <AssistantEmptyState
+      status="no_data"
+      message="<script>unsafe</script>"
+      suggestions={suggestions}
+      onChoose={() => {}}
+    />
+  );
+  expect(markup).toContain("&lt;script&gt;unsafe&lt;/script&gt;");
+  expect(markup.match(/<button/g)).toHaveLength(3);
+});
+
+it("uses compact recovery guidance in the widget instead of showing an empty table", () => {
+  const markup = renderToStaticMarkup(
+    <MemoryRouter>
+      <NavigationContext.Provider value={navigation}>
+        <AssistantChatView
+          turns={[
+            {
+              id: "empty",
+              question: "جستجو",
+              answer: { status: "no_data", answer_fa: "چیزی پیدا نشد", table: { columns: [], rows: [] } } as never,
+            },
+          ]}
+          question=""
+          pending={false}
+          onChange={() => {}}
+          onAsk={() => {}}
+          fullPath="/assistant"
+        />
+      </NavigationContext.Provider>
+    </MemoryRouter>
+  );
+  expect(markup).toContain("assistant-empty-state is-compact");
+  expect(markup).toContain("ویرایش پرسش");
+  expect(markup).not.toContain("<table");
 });

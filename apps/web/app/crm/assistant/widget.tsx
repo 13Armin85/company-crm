@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { ArrowUpLeft, Send } from "lucide-react";
+import { ArrowUpLeft } from "lucide-react";
 import { categoryUrl } from "../navigation-paths";
 import { useNavigationDocument } from "../navigation";
 import { toFa } from "../utils";
 import { errorMessage, useSlug } from "../api/client";
-import { Button } from "../components";
 import { askAssistant } from "./api";
 import type { AssistantAnswer } from "./api";
 import { AssistantSuggestions } from "./suggestions";
+import { AssistantComposer } from "./composer";
+import { AssistantEmptyState, isEmptyAnswer } from "./empty-state";
 import "../../../styles/assistant.css";
 
 export type WidgetTurn = { id: string; question: string; answer?: AssistantAnswer; error?: string };
@@ -29,6 +30,7 @@ export function AssistantChatView({
 }) {
   const navigation = useNavigationDocument();
   const messages = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
   }, [turns, pending]);
@@ -45,80 +47,90 @@ export function AssistantChatView({
             {turn.error && <p role="alert">{turn.error}</p>}
             {turn.answer && (
               <div className="assistant-widget-response">
-                <strong>{turn.answer.answer_fa}</strong>
-                {turn.answer.metrics?.map((metric) => (
-                  <div key={metric.key}>
-                    {metric.label}:{" "}
-                    <b>
-                      {metric.value === null ? "در دسترس نیست" : toFa(metric.value)} {metric.unit}
-                    </b>
-                  </div>
-                ))}
-                {turn.answer.table && (
-                  <div className="assistant-table assistant-widget-table">
-                    <table>
-                      <thead>
-                        <tr>
-                          {turn.answer.table.columns.map((column) => (
-                            <th key={column.key}>{column.label}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {turn.answer.table.rows.slice(0, 5).map((row) => (
-                          <tr key={row.key}>
-                            {turn.answer!.table!.columns.map((column, index) => (
-                              <td key={column.key}>
-                                {index === 0 && row.link ? (
-                                  <Link to={categoryUrl(navigation, row.link)}>{row.cells[index] ?? "—"}</Link>
-                                ) : (
-                                  (row.cells[index] ?? "—")
-                                )}
-                              </td>
+                {isEmptyAnswer(turn.answer.status) ? (
+                  <AssistantEmptyState
+                    compact
+                    status={turn.answer.status}
+                    message={turn.answer.answer_fa}
+                    suggestions={turn.answer.capabilities}
+                    onChoose={onAsk}
+                    onEdit={() => {
+                      onChange(turn.question);
+                      input.current?.focus();
+                    }}
+                  />
+                ) : (
+                  <>
+                    <strong>{turn.answer.answer_fa}</strong>
+                    {turn.answer.metrics?.map((metric) => (
+                      <div key={metric.key}>
+                        {metric.label}:{" "}
+                        <b>
+                          {metric.value === null ? "در دسترس نیست" : toFa(metric.value)} {metric.unit}
+                        </b>
+                      </div>
+                    ))}
+                    {Boolean(turn.answer.table?.rows.length) && turn.answer.table && (
+                      <div className="assistant-table assistant-widget-table">
+                        <table>
+                          <thead>
+                            <tr>
+                              {turn.answer.table.columns.map((column) => (
+                                <th key={column.key}>{column.label}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {turn.answer.table.rows.slice(0, 5).map((row) => (
+                              <tr key={row.key}>
+                                {turn.answer!.table!.columns.map((column, index) => (
+                                  <td key={column.key}>
+                                    {index === 0 && row.link ? (
+                                      <Link to={categoryUrl(navigation, row.link)}>{row.cells[index] ?? "—"}</Link>
+                                    ) : (
+                                      (row.cells[index] ?? "—")
+                                    )}
+                                  </td>
+                                ))}
+                              </tr>
                             ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    <div className="assistant-suggestions">
+                      {turn.answer.capabilities?.map((item) => (
+                        <button
+                          type="button"
+                          key={item.intent}
+                          disabled={pending}
+                          onClick={() => onAsk(item.examples[0])}
+                        >
+                          {item.title}
+                        </button>
+                      ))}
+                    </div>
+                  </>
                 )}
-                <div className="assistant-suggestions">
-                  {turn.answer.capabilities?.map((item) => (
-                    <button type="button" key={item.intent} disabled={pending} onClick={() => onAsk(item.examples[0])}>
-                      {item.title}
-                    </button>
-                  ))}
-                </div>
               </div>
             )}
           </div>
         ))}
         {pending && <p role="status">در حال بررسی پرسش…</p>}
       </div>
-      <form
-        className="assistant-widget-composer"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onAsk(question);
-        }}
-      >
-        <textarea
-          aria-label="پرسش از دستیار در ویجت"
-          rows={2}
-          maxLength={1000}
-          value={question}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder="سؤال خود را بنویسید…"
-        />
-        <div className="assistant-actions">
+      <AssistantComposer
+        compact
+        value={question}
+        onChange={onChange}
+        onSubmit={() => onAsk(question)}
+        pending={pending}
+        inputRef={input}
+        footer={
           <Link to={fullPath}>
             صفحهٔ دستیار <ArrowUpLeft size={14} />
           </Link>
-          <Button type="submit" icon={Send} disabled={pending || !question.trim()}>
-            ارسال
-          </Button>
-        </div>
-      </form>
+        }
+      />
     </div>
   );
 }

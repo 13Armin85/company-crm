@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowUpLeft, Search } from "lucide-react";
+import { ArrowUpLeft, Search, SearchX, X } from "lucide-react";
 import type { Capability } from "./api";
 
 const groups = [
@@ -63,6 +63,16 @@ export function QuestionLibrary({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
+        {Boolean(search) && (
+          <button
+            className="assistant-composer-clear"
+            type="button"
+            aria-label="پاک کردن جست‌وجوی پرسش‌ها"
+            onClick={() => setSearch("")}
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        )}
       </label>
       <div className="assistant-library-groups" role="group" aria-label="موضوع پرسش‌ها">
         {groups
@@ -86,28 +96,43 @@ export function QuestionLibrary({
       <div className="assistant-library-results" role="status">
         {visible.length.toLocaleString("fa-IR")} پرسش در این فهرست
       </div>
-      <ol className="assistant-question-list">
-        {visible.map((item, index) => (
-          <li key={item.intent}>
-            <button
-              type="button"
-              disabled={disabled || !item.examples.length}
-              onClick={() => onChoose(item.examples[0])}
-            >
-              <span className="assistant-question-index" aria-hidden="true">
-                {(index + 1).toLocaleString("fa-IR")}
-              </span>
-              <span>
-                <strong>{item.title}</strong>
-                <small>{item.examples[0]}</small>
-              </span>
-              <ArrowUpLeft size={17} aria-hidden="true" />
-            </button>
-          </li>
-        ))}
-      </ol>
+      {visible.length > 0 && (
+        <ol className="assistant-question-list">
+          {visible.map((item, index) => (
+            <li key={item.intent}>
+              <button
+                type="button"
+                disabled={disabled || !item.examples.length}
+                onClick={() => onChoose(item.examples[0])}
+              >
+                <span className="assistant-question-index" aria-hidden="true">
+                  {(index + 1).toLocaleString("fa-IR")}
+                </span>
+                <span>
+                  <strong>{item.title}</strong>
+                  <small>{item.examples[0]}</small>
+                </span>
+                <ArrowUpLeft size={17} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
       {!visible.length && (
-        <p className="assistant-library-empty">موضوع مشابهی در فهرست نیست؛ پرسش خودتان را در کادر بنویسید.</p>
+        <div className="assistant-library-empty">
+          <SearchX size={23} aria-hidden="true" />
+          <strong>پرسش مشابهی پیدا نشد</strong>
+          <p>با یک کلمهٔ کوتاه‌تر جست‌وجو کنید یا پرسش خودتان را از دستیار بپرسید.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch("");
+              setGroup("all");
+            }}
+          >
+            نمایش همهٔ پرسش‌ها
+          </button>
+        </div>
       )}
       <p className="assistant-library-hint">یک پرسش را انتخاب کنید و قبل از ارسال، به دلخواه ویرایش کنید.</p>
     </section>

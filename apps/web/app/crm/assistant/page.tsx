@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Bookmark, Copy, Plus, Send, Sparkles, Trash2 } from "lucide-react";
+import { Bookmark, Copy, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useSlug, errorMessage } from "../api/client";
 import { useAccess } from "../access/api";
 import { Button, PageHeader } from "../components";
@@ -17,11 +17,13 @@ import {
   useAssistantHistory,
   useAssistantInsights,
 } from "./api";
-import type { AssistantAnswer, Metric } from "./api";
+import type { AssistantAnswer, Capability, Metric } from "./api";
 import { QuestionLibrary } from "./questions";
 import { AssistantSuggestions } from "./suggestions";
 import { AssistantResources } from "./resources";
 import type { ResourceTab } from "./resources";
+import { AssistantComposer } from "./composer";
+import { AssistantEmptyState, isEmptyAnswer } from "./empty-state";
 import "../../../styles/assistant.css";
 
 const AssistantChart = lazy(() => import("./chart"));
@@ -79,6 +81,12 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
     setLastSavedId(undefined);
     setError("");
     input.current?.focus();
+  }
+
+  function editQuestion() {
+    setQuestion(lastQuestion);
+    input.current?.focus();
+    input.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
   async function submit(text: string, page?: number, savedId?: string) {
@@ -158,45 +166,15 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
       ) : (
         <div className="assistant-workspace">
           <div className="assistant-conversation">
-            <form
-              className="assistant-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void submit(question);
-              }}
-            >
-              <label htmlFor="assistant-question-input">چه چیزی را بررسی کنیم؟</label>
-              {capabilities.data?.mode === "personal" && (
-                <small className="assistant-scope-note">فقط اطلاعات و اقدام‌های مرتبط با خودتان بررسی می‌شود.</small>
-              )}
-              <textarea
-                id="assistant-question-input"
-                ref={input}
-                value={question}
-                maxLength={1000}
-                rows={3}
-                placeholder="مثلاً کدوم تیکت‌هام عقب افتادن؟ یا این هفته چه کارهایی ثبت شده؟"
-                onChange={(event) => setQuestion(event.target.value)}
-                onKeyDown={(event) => {
-                  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-                    event.preventDefault();
-                    void submit(question);
-                  }
-                }}
-              />
-              <div className="assistant-actions">
-                <small>Ctrl + Enter برای ارسال · {toFa(question.length)} / ۱۰۰۰</small>
-                {pending ? (
-                  <Button variant="secondary" onClick={cancel}>
-                    توقف درخواست
-                  </Button>
-                ) : (
-                  <Button icon={Send} type="submit" disabled={!question.trim()}>
-                    بررسی پرسش
-                  </Button>
-                )}
-              </div>
-            </form>
+            <AssistantComposer
+              value={question}
+              onChange={setQuestion}
+              onSubmit={() => void submit(question)}
+              pending={pending}
+              onCancel={cancel}
+              inputRef={input}
+              personal={capabilities.data?.mode === "personal"}
+            />
             {!lastQuestion && (
               <div className="assistant-welcome">
                 <Sparkles aria-hidden="true" size={20} />
@@ -216,6 +194,8 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
                 answer={answer}
                 onPage={(page) => void submit("", page)}
                 ask={(text) => void submit(text)}
+                onEdit={editQuestion}
+                suggestions={capabilities.data?.capabilities}
                 onSave={async (token) => {
                   await history.save.mutateAsync(token);
                 }}
@@ -393,11 +373,15 @@ export function AnswerPanel({
   onPage,
   ask,
   onSave,
+  onEdit,
+  suggestions,
 }: {
   answer: AssistantAnswer;
   onPage?: (page: number) => void;
   ask: (text: string) => void;
   onSave?: (token: string) => Promise<void>;
+  onEdit?: () => void;
+  suggestions?: Capability[];
 }) {
   const navigation = useNavigationDocument();
   const slug = useSlug() ?? "";
@@ -452,6 +436,17 @@ export function AnswerPanel({
     } finally {
       exportRequest.current = null;
     }
+  }
+  if (isEmptyAnswer(answer.status)) {
+    return (
+      <AssistantEmptyState
+        status={answer.status}
+        message={answer.answer_fa}
+        onEdit={onEdit}
+        onChoose={ask}
+        suggestions={answer.capabilities?.length ? answer.capabilities : suggestions}
+      />
+    );
   }
   return (
     <article className="assistant-answer" aria-labelledby={`assistant-answer-${answer.answer_id}`}>
