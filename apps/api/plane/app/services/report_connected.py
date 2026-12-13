@@ -32,7 +32,7 @@ def visible_titles(entity, viewer, identifiers, request=None):
     return {row["id"]: str(row["title"]) for row in result["results"]}
 
 
-def build_records(ctx, *, entity_codes=None):
+def build_records(ctx, *, entity_codes=None, search=''):
     from .report_sources import TooLarge, _person
 
     rows = []
@@ -45,6 +45,11 @@ def build_records(ctx, *, entity_codes=None):
         if not permission(entity, ctx.viewer, "view", ctx.request):
             continue
         records = record_queryset(entity, ctx.viewer, ctx.request)
+        if search:
+            from .entity_query import EntityQuery
+            query=EntityQuery(entity,ctx.viewer,ctx.request)
+            query.prepare({'version':1,'columns':[{'field':entity.title_field,'width':180}]},search=search)
+            records=records.filter(pk__in=query.rows.values('id'))
         if not ctx.scope.all_people:
             records = records.filter(created_by_id__in=list(ctx.scope.user_ids))
         if ctx.date_from:

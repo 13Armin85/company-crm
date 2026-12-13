@@ -2,7 +2,7 @@ import "../../styles/schema-form.css";
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
-import { SchemaDrivenForm } from "./schema-form";
+import { OptionField, SchemaDrivenForm } from "./schema-form";
 import type { EntityFormSchema, FormValues } from "./types";
 
 const schema: EntityFormSchema = {
@@ -88,6 +88,7 @@ function ResponsiveForm({ dark = false, narrow = false }: { dark?: boolean; narr
       <SchemaDrivenForm
         schema={{
           ...schema,
+          // eslint-disable-next-line oxc/no-map-spread -- Each story must preserve the shared schema for the other previews.
           layout: { ...schema.layout, sections: schema.layout.sections.map((section) => ({ ...section, columns: 3 })) },
         }}
         values={values}
@@ -100,3 +101,33 @@ export const DesktopLight: Story = { args: Default.args, render: () => <Responsi
 export const DesktopDark: Story = { args: Default.args, render: () => <ResponsiveForm dark /> };
 export const NarrowLight: Story = { args: Default.args, render: () => <ResponsiveForm narrow /> };
 export const NarrowDark: Story = { args: Default.args, render: () => <ResponsiveForm dark narrow /> };
+
+function ProjectConditionExample() {
+  const [value, setValue] = useState<string>("");
+  return (
+    <OptionField
+      id="condition-project"
+      field={{
+        id: "project",
+        code: "project",
+        title: "پروژه برابر باشد با",
+        kind: "relation",
+        is_active: true,
+        config: {},
+        binding: { field: "project" },
+      }}
+      value={value}
+      onChange={(next) => setValue(String(next || ""))}
+      disabled={false}
+      invalid={false}
+      loadOptions={async (_field, query) => {
+        const options = [
+          { id: "urban", title: "شهرسازی" },
+          { id: "finance", title: "مالی" },
+        ].filter((row) => row.title.includes(query));
+        return { results: options, count: options.length };
+      }}
+    />
+  );
+}
+export const ProjectConditionPicker: Story = { args: Default.args, render: () => <ProjectConditionExample /> };

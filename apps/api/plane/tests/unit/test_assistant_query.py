@@ -6,6 +6,11 @@ from plane.app.services.entity_view_export import jalali
 
 
 class TestAssistantQuery(TestCase):
+    def test_short_topic_and_status_words_are_meaningful_queries(self):
+        for text,intent,category in [('پروژه','projects.list',''),('تیم','workload.by_person',''),('گزارش','reports.catalog',''),('در حال انجام','tickets.list','in_progress'),('انجام شده','tickets.completed','')]:
+            with self.subTest(question=text):
+                result=parse(text)
+                self.assertEqual((result.intent,result.category),(intent,category))
     def test_every_catalog_example_resolves_to_its_intent(self):
         for intent in INTENTS.values():
             for example in intent.examples:

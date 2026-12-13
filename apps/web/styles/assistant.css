@@ -3,6 +3,53 @@
   max-width: 1540px;
   margin-inline: auto;
 }
+.assistant-live-suggestions {
+  margin-block: 12px;
+  min-width: 0;
+}
+.assistant-live-suggestions h3 {
+  font-size: 13px;
+  margin-block: 0 8px;
+}
+.assistant-live-suggestions ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.assistant-live-suggestions button {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  text-align: start;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.assistant-live-suggestions button:hover {
+  border-color: var(--accent);
+}
+.assistant-live-suggestions button strong {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+}
+.assistant-live-suggestions button span,
+.assistant-live-suggestions p {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.8;
+}
+.assistant-live-suggestions.is-compact ul {
+  grid-template-columns: minmax(0, 1fr);
+}
 .assistant-intro {
   display: flex;
   align-items: center;
@@ -64,7 +111,7 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.assistant-library-search input {
+.assistant-page .assistant-library-search input {
   min-width: 0;
   width: 100%;
   padding: 10px 0;
@@ -74,6 +121,8 @@
   color: var(--text-primary);
   font: inherit;
   font-size: 12px;
+  box-shadow: none;
+  border-radius: 0;
 }
 .assistant-library-groups {
   display: flex;
@@ -259,9 +308,18 @@
   margin-block-end: 14px;
 }
 .assistant-widget-response {
+  min-width: 0;
   display: grid;
   gap: 6px;
   overflow-wrap: anywhere;
+}
+.assistant-widget-table {
+  min-width: 0;
+  max-width: 100%;
+}
+.assistant-widget-table table {
+  min-width: 320px;
+  font-size: 11px;
 }
 .assistant-widget-composer {
   display: grid;

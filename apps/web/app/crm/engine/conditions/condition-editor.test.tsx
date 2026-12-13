@@ -30,6 +30,16 @@ function render(value: Condition | null, editorFields = fields) {
   return html;
 }
 
+it("provides dynamic work statuses even when no static lookup is configured", () => {
+  const dynamic = {
+    ...definition("task_status", "وضعیت", "select"),
+    config: { provider: "work_states" },
+  } as FieldDefinition;
+  const html = render({ field: "task_status", op: "eq", value: "in_progress" }, [dynamic]);
+  expect(html).toContain("در حال انجام");
+  expect(html).not.toContain("گزینه‌ای تعریف نشده");
+});
+
 describe("condition editor", () => {
   it("explains what happens without a condition and offers to add one", () => {
     const html = render(null);

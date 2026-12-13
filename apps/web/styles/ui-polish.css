@@ -8,7 +8,8 @@
     .studio-search,
     .table-column-search,
     .table-tab-picker-search,
-    .engine-choices-search
+    .engine-choices-search,
+    .assistant-library-search
   )
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]),
 :root
@@ -20,7 +21,8 @@
     .studio-search,
     .table-column-search,
     .table-tab-picker-search,
-    .engine-choices-search
+    .engine-choices-search,
+    .assistant-library-search
   )
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):focus,
 :root
@@ -32,7 +34,8 @@
     .studio-search,
     .table-column-search,
     .table-tab-picker-search,
-    .engine-choices-search
+    .engine-choices-search,
+    .assistant-library-search
   )
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not(
     [type="range"]

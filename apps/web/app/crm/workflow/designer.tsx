@@ -767,7 +767,31 @@ function DefinitionEditor({
   }, [version.id]);
   const readOnly = !version.is_editable || !canDesign;
   const conditionFields = useMemo(
-    () => allFields.filter((field) => (meta.fields || []).some((row) => row.code === field.code)),
+    () => [
+      ...allFields.filter((field) => (meta.fields || []).some((row) => row.code === field.code)),
+      ...((meta.fields || []).some((row) => row.code === "__record_creator")
+        ? [
+            {
+              id: "__record_creator",
+              code: "__record_creator",
+              title: "سازندهٔ تیکت / فرستنده",
+              kind: "user" as const,
+              config: {},
+              lookup: null,
+              relation_entity: null,
+              is_active: true,
+              help_text: "",
+              placeholder: "",
+              used_at: null,
+              hidden_from_form: false,
+              show_in_summary: false,
+              searchable: false,
+              filterable: false,
+              table_visible: false,
+            },
+          ]
+        : []),
+    ],
     [allFields, meta.fields]
   );
   const shown = issues ?? localIssues(graph);

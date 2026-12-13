@@ -286,7 +286,9 @@ def start_step(graph):
 
 
 def entity_fields(entity, subtype=None):
-    return schema_fields(entity, subtype)[1]
+    fields = schema_fields(entity, subtype)[1]
+    fields['__record_creator'] = {'code':'__record_creator','title':'سازندهٔ تیکت / فرستنده','kind':'user','config':{},'binding':{},'is_active':True}
+    return fields
 
 
 def status_field(entity, definition_settings=None):
@@ -584,8 +586,10 @@ def record_values(entity, row, native):
 
     source = record_source(entity)
     if source is not None:
-        return source.values(native) if native is not None else {}
+        values = source.values(native) if native is not None else {}
+        return {**values,'__record_creator':str(getattr(native,'created_by_id','') or '')}
     values = all_values(entity, row, native)
+    values['__record_creator'] = str(getattr(native or row,'created_by_id','') or '')
     try:
         return compute(entity_fields(entity, row.subtype if row else None), values, strict=False)
     except ValidationError:
@@ -706,7 +710,7 @@ def resolve_assignee(step, *, workspace, subject, values, now=None):
     elif kind == "record_field":
         raw = values.get(rule.get("field") or "")
         ids = [str(item) for item in (raw if isinstance(raw, list) else [raw] if raw else [])]
-        users = list(User.objects.filter(id__in=ids, is_active=True, member_workspace__workspace=workspace).distinct())
+        users = list(User.objects.filter(id__in=ids, is_active=True, member_workspace__workspace=workspace, member_workspace__is_active=True, member_workspace__deleted_at__isnull=True).distinct())
         if not users:
             result["error"] = "فیلد مسئول این رکورد خالی است؛ ابتدا مسئول را در فرم مشخص کنید."
             return result
@@ -907,7 +911,7 @@ def extension_approver_ok(actor, extension, workspace, request=None, now=None):
 
 
 def transition_available(instance, row, values):
-    return condition(row.get("condition"), values, entity_fields(instance.entity))
+    return condition(row.get("condition"), values, entity_fields(instance.entity, instance.definition.subtype))
 
 
 def visited_steps(instance):
@@ -1040,7 +1044,7 @@ def definition_for(entity, subtype=None, kind=None, *, project_id=None):
 # ---------------------------------------------------------------- dry run
 
 
-def simulate(definition, graph, values, *, subject=None, now=None):
+def simulate(definition, graph, values, *, subject=None, creator=None, now=None):
     """Walk the graph with sample values without saving anything.
 
     At each step the first automatic transition whose condition holds is taken,
@@ -1050,6 +1054,8 @@ def simulate(definition, graph, values, *, subject=None, now=None):
     """
     now = now or timezone.now()
     workspace = definition.workspace
+    values = dict(values or {})
+    if creator is not None:values.setdefault('__record_creator',str(creator.pk))
     fields = entity_fields(definition.entity, definition.subtype)
     try:
         values = compute(fields, dict(values or {}), strict=False)

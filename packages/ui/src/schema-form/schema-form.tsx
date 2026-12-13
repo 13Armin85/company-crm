@@ -131,7 +131,7 @@ function OptionStatus({ source, emptyMessage }: { source: ReturnType<typeof useO
 }
 
 /** Single choice renders like SearchableSelect; multiple choice like CompactMultiSelector. */
-function OptionField({
+export function OptionField({
   id,
   field,
   value,

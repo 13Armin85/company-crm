@@ -2,7 +2,7 @@
 
 import logging
 import re
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from uuid import uuid4
 
 from django.conf import settings
@@ -27,6 +27,10 @@ LINK = re.compile(
     r"|/reports/saved/[0-9a-f-]{36}|/inbox|/organization"
 )
 BRIEFING = (
+    (QuerySpec('workload.idle'),'افراد بدون کار در حال انجام','نفر','medium'),
+    (QuerySpec('workload.decline'),'کاهش فعالیت ثبت‌شده','نفر','medium'),
+    (QuerySpec('workload.ownership_gaps'),'کارهای باز بدون مسئول','کار','high'),
+    (QuerySpec('tickets.stale'),'کارهای بدون پیشرفت اخیر','کار','medium'),
     (QuerySpec("tickets.overdue", priority="urgent"), "کارهای فوری دیرکرده", "تیکت", "high"),
     (QuerySpec("extensions.pending"), "تمدیدهای موعد در انتظار", "درخواست", "medium"),
     (QuerySpec("daily.help"), "نیاز به کمک در گزارش امروز", "مورد", "medium"),
@@ -56,6 +60,10 @@ DEFAULT_GROUPS = {
 PERSONAL_SOURCES = {"routing_sent", "routing_responses", "correspondence", "notifications", "saved", "org_roles"}
 NON_TABLE_SOURCES = {"briefing", "catalog", "navigation", "scope"}
 SUGGESTED_ACTIONS = {
+    'workload.idle':'کارهای قابل واگذاری و برنامهٔ حضور این افراد را بررسی کنید.',
+    'workload.decline':'تغییر تعداد کارهای پایان‌یافته را همراه با حجم و سختی کارها، حضور و موانع بررسی کنید.',
+    'workload.ownership_gaps':'برای کارهای باز، گیرندهٔ مشخص تعیین کنید.',
+    'tickets.stale':'مانع کار و گام بعدی را با مسئول آن مشخص کنید.',
     "tickets.overdue": "موعد و مسئول کارهای فوری را در صفحهٔ تیکت بررسی کنید.",
     "extensions.pending": "درخواست‌های تمدید را از صفحهٔ تیکت بررسی کنید.",
     "daily.help": "موارد نیاز به کمک را در گزارش روزانه بررسی کنید.",
@@ -139,6 +147,8 @@ def _definition(intent, spec, columns, sort, period):
         if value := getattr(spec, field):
             filters.append({"field": field, "op": "ne" if value.startswith("!") else "eq", "value": value.lstrip("!")})
     aggregates = [{"fn": "count"}]
+    if spec.person:
+        filters.append({'field':'assignee' if intent.source in {'tickets','created','completed','deadlines'} else 'person','op':'in','value':[spec.person]})
     if metric := METRIC_FIELDS.get(spec.intent):
         aggregates.append({"fn": "sum", "field": metric})
     if average := AVERAGES.get(spec.intent):
@@ -172,6 +182,7 @@ def report_plan(workspace, request, spec, now):
         raise QueryError("پس از واژهٔ «عبارت»، متن جست‌وجو را میان گیومه وارد کنید.")
     if spec.intent == "entities.query" and not spec.entity:
         raise QueryError("کد موجودیت را میان گیومه وارد کنید، مانند موجودیت «customer».")
+    if spec.intent=='search.content' and not spec.keyword:raise QueryError('عبارت جست‌وجو را بنویسید.')
     today = local_today(workspace, now)
     period = date_range(spec, today, jalali)
     if spec.period == "هفته جاری" and intent.source not in {"team_schedule", "leave"}:
@@ -179,6 +190,14 @@ def report_plan(workspace, request, spec, now):
     if period and period[1] > today and intent.source not in {"team_schedule", "leave"}:
         raise QueryError("بازهٔ این شاخص نمی‌تواند شامل روزهای آینده باشد.")
     source, columns, sort = adapter(intent, spec, workspace, viewer, request)
+    if spec.person:
+        from .report_scope import people_scope
+        from plane.db.models import User
+        from .assistant_query import normalize
+        scope=people_scope(viewer,workspace,request=request,team=spec.scope!='self')
+        matches=[row for row in User.objects.filter(pk__in=scope.user_ids) if spec.person in {str(row.pk),normalize(row.display_name),normalize(row.username)}]
+        if len(matches)!=1:raise QueryError('فرد در محدودهٔ گزارش شما یافت نشد.','no_data')
+        spec=replace(spec,person=str(matches[0].pk))
     return redact_contact_labels(source, columns), _definition(intent, spec, columns, sort, period)
 
 
@@ -210,11 +229,15 @@ def report_scope_mode(spec):
     return spec.scope
 
 
-def briefing(workspace, request, now=None):
+def briefing(workspace, request, now=None, query=None):
     require_enabled(request, workspace)
     now = now or timezone.now()
     metrics = []
     for spec, label, unit, severity in BRIEFING:
+        if query:
+            if query.project and INTENTS[spec.intent].source not in {'tickets','created','completed','deadlines','projects'}:continue
+            if query.person and INTENTS[spec.intent].source not in {'tickets','created','completed','deadlines','people_activity','daily_reports'}:continue
+            spec=replace(spec,scope=query.scope,project=query.project,person=query.person)
         if not source_allowed(INTENTS[spec.intent], request.user, workspace, request):
             continue
         try:
@@ -265,11 +288,12 @@ def answer(workspace, request, *, question="", token="", page=1):
     try:
         if question:
             try:
-                spec = parse(question)
+                from .assistant_language import interpret
+                spec = interpret(workspace, request, question)
             except QueryError as error:
                 if not token or error.status != "clarification_required":
                     raise
-                spec = parse(question, read_context(token, workspace, viewer))
+                spec = interpret(workspace, request, question, read_context(token, workspace, viewer))
         else:
             spec = read_context(token, workspace, viewer) if token else None
         if spec is None:
@@ -281,7 +305,7 @@ def answer(workspace, request, *, question="", token="", page=1):
                 "status": "ok",
                 "intent": spec.intent,
                 "answer_fa": intent.title,
-                "metrics": briefing(workspace, request, now)["metrics"],
+                "metrics": briefing(workspace, request, now, spec)["metrics"],
             }
         if intent.source == "catalog":
             return {
@@ -358,6 +382,8 @@ def answer(workspace, request, *, question="", token="", page=1):
         unit = "مورد"
     method = METHODS.get(spec.intent, result["aggregates"][-1]["method"])
     limitations = ["شمارش محدود به رکوردهای قابل مشاهده است."]
+    if intent.source=='people_activity':
+        limitations.append('این داده تعداد فعالیت‌های ثبت‌شده را مقایسه می‌کند؛ حجم و سختی کار، حضور و کارهای ثبت‌نشده در آن سنجیده نمی‌شوند.')
     group = spec.group or DEFAULT_GROUPS.get(spec.intent)
     if group and sum(group["count"] for group in result["groups"]) < result["total"]:
         limitations.append(f"نمایش گروه‌ها به {reports.MAX_GROUPS} گروه اول محدود است.")

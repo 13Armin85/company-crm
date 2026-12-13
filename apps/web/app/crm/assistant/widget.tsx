@@ -8,6 +8,7 @@ import { errorMessage, useSlug } from "../api/client";
 import { Button } from "../components";
 import { askAssistant } from "./api";
 import type { AssistantAnswer } from "./api";
+import { AssistantSuggestions } from "./suggestions";
 import "../../../styles/assistant.css";
 
 export type WidgetTurn = { id: string; question: string; answer?: AssistantAnswer; error?: string };
@@ -35,6 +36,7 @@ export function AssistantChatView({
     <div className="assistant-widget assistant-chat-widget">
       <div ref={messages} className="assistant-widget-messages" role="log" aria-label="گفت‌وگو با دستیار">
         {!turns.length && <p className="assistant-subtitle">همین‌جا دربارهٔ کارها، پروژه‌ها و گزارش‌ها سؤال کنید.</p>}
+        {!turns.length && <AssistantSuggestions compact onAsk={onAsk} />}
         {turns.map((turn) => (
           <div key={turn.id} className="assistant-widget-turn">
             <p className="assistant-question">{turn.question}</p>
@@ -50,25 +52,34 @@ export function AssistantChatView({
                     </b>
                   </div>
                 ))}
-                <ul>
-                  {turn.answer.table?.rows.slice(0, 5).map((row) => (
-                    <li key={row.key}>
-                      {row.link ? (
-                        <Link to={categoryUrl(navigation, row.link)}>
-                          {row.cells
-                            .filter((value) => value !== null && value !== "")
-                            .slice(0, 2)
-                            .join(" · ")}
-                        </Link>
-                      ) : (
-                        row.cells
-                          .filter((value) => value !== null && value !== "")
-                          .slice(0, 2)
-                          .join(" · ")
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                {turn.answer.table && (
+                  <div className="assistant-table assistant-widget-table">
+                    <table>
+                      <thead>
+                        <tr>
+                          {turn.answer.table.columns.map((column) => (
+                            <th key={column.key}>{column.label}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {turn.answer.table.rows.slice(0, 5).map((row) => (
+                          <tr key={row.key}>
+                            {turn.answer!.table!.columns.map((column, index) => (
+                              <td key={column.key}>
+                                {index === 0 && row.link ? (
+                                  <Link to={categoryUrl(navigation, row.link)}>{row.cells[index] ?? "—"}</Link>
+                                ) : (
+                                  (row.cells[index] ?? "—")
+                                )}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
                 <div className="assistant-suggestions">
                   {turn.answer.capabilities?.map((item) => (
                     <button type="button" key={item.intent} disabled={pending} onClick={() => onAsk(item.examples[0])}>

@@ -183,7 +183,7 @@ class WorkflowSimulateEndpoint(WorkflowBase):
             subject = actions._member(workspace, request.data["subject"], "subject")
         with transaction.atomic():
             issues = engine.validate_graph(version.definition, graph)
-            path = [] if issues else engine.simulate(version.definition, graph, values, subject=subject)
+            path = [] if issues else engine.simulate(version.definition, graph, values, subject=subject, creator=request.user)
             transaction.set_rollback(True)
         return Response({"issues": issues, "path": path})
 

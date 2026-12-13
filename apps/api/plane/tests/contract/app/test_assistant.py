@@ -166,7 +166,7 @@ def test_reconciliation_preserves_dismissal_and_does_not_duplicate_notifications
 @override_settings(CRM_ASSISTANT_ENABLED=True)
 def test_extended_catalog_executes_each_report_plan(engine):
     workspace, actor, _ = engine
-    skipped = {"support.by_issue", "tickets.deadline_detail", "tickets.delay_reason", "daily.keyword", "entities.query"}
+    skipped = {"support.by_issue", "tickets.deadline_detail", "tickets.delay_reason", "daily.keyword", "entities.query",'search.content'}
     for intent in EXTRA_INTENTS:
         if intent.key in skipped:
             continue

@@ -16,6 +16,7 @@ export interface ConditionField {
   title: string;
   kind: FieldKind;
   lookup?: string | null;
+  relation_entity?: string | null;
   config?: { multiple?: boolean; lookup_codes?: boolean };
 }
 export interface ChoiceOption {
@@ -32,11 +33,13 @@ const NUMBER_KINDS = new Set<FieldKind>(["integer", "decimal", "money", "percent
 const TEXT_KINDS = new Set<FieldKind>(["short_text", "long_text", "rich_text", "url", "email", "phone"]);
 const PEOPLE_KINDS = new Set<FieldKind>(["user", "unit", "role"]);
 /** Kinds whose stored value cannot be compared meaningfully, only checked for presence. */
-const PRESENCE_ONLY_KINDS = new Set<FieldKind>(["file", "relation", "date_range"]);
+const PRESENCE_ONLY_KINDS = new Set<FieldKind>(["file", "date_range"]);
 
 export const isMultiValue = (field?: ConditionField) =>
   Boolean(
-    field && (["multi_select", "tags"].includes(field.kind) || (PEOPLE_KINDS.has(field.kind) && field.config?.multiple))
+    field &&
+    (["multi_select", "tags"].includes(field.kind) ||
+      ((PEOPLE_KINDS.has(field.kind) || field.kind === "relation") && field.config?.multiple))
   );
 
 /** Operators that make sense for a field kind, in the order users usually need them. */
@@ -48,7 +51,8 @@ export function operatorsFor(field?: ConditionField): Operator[] {
   if (isMultiValue(field)) return ["contains", "empty", "not_empty"];
   if (NUMBER_KINDS.has(kind) || kind === "date" || kind === "datetime")
     return ["eq", "ne", "gt", "gte", "lt", "lte", "empty", "not_empty"];
-  if (kind === "select" || PEOPLE_KINDS.has(kind)) return ["eq", "ne", "in", "not_in", "empty", "not_empty"];
+  if (kind === "select" || kind === "relation" || PEOPLE_KINDS.has(kind))
+    return ["eq", "ne", "in", "not_in", "empty", "not_empty"];
   if (TEXT_KINDS.has(kind)) return ["eq", "ne", "contains", "empty", "not_empty"];
   return ["eq", "ne", "empty", "not_empty"];
 }

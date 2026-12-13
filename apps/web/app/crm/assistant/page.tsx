@@ -19,6 +19,7 @@ import {
 } from "./api";
 import type { AssistantAnswer, Metric } from "./api";
 import { QuestionLibrary } from "./questions";
+import { AssistantSuggestions } from "./suggestions";
 import "../../../styles/assistant.css";
 
 const AssistantChart = lazy(() => import("./chart"));
@@ -229,6 +230,7 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
             )}
           </div>
           <aside className="assistant-topics" aria-label="پرسش‌های پیشنهادی">
+            <AssistantSuggestions onAsk={(text) => void submit(text)} />
             {capabilities.isPending && <p role="status">در حال دریافت پرسش‌ها…</p>}
             {capabilities.isError && (
               <ErrorState message="فهرست پرسش‌ها دریافت نشد." onRetry={() => void capabilities.refetch()} />

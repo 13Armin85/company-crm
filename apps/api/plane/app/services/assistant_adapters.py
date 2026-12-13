@@ -6,7 +6,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from plane.db.models import Project
-from . import assistant_domains, report_sources as reports
+from . import assistant_activity, assistant_search, assistant_domains, report_sources as reports
 from . import daily_reports, support_activities
 from .access_control import has_permission
 from .assistant_query import QueryError, TICKET_SOURCES, normalize
@@ -38,6 +38,7 @@ REQUIREMENTS = {
     "workflow": ("Workflow.View",),
     "quotes": ("Quote.Manage",),
     "org_units": ("OrganizationUnit.View",),
+    'people_activity': ('Issue.View',),
     "feedback": ("Portal.Feedback.View",),
 }
 EMAIL = re.compile(r"[^\s<>]+@[^\s<>]+")
@@ -380,6 +381,8 @@ def adapter(intent, spec, workspace, viewer, request):
         "org_units": assistant_domains.units_source,
         "org_roles": assistant_domains.roles_source,
         "directory": lambda: directory_source(intent.key, spec),
+        'people_activity': assistant_activity.source,
+        'global_search': lambda:assistant_search.source(spec.keyword),
         "customer_tickets": assistant_domains.customer_ticket_source,
         "feedback": lambda: assistant_domains.feedback_source(intent.key),
         "ticket_events": assistant_domains.reopened_source,

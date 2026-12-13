@@ -21,3 +21,11 @@ STATUS_CATEGORIES = {
     code: "done" if group in {"completed", "cancelled"} else "in_progress" if group == "started" else "todo"
     for code, _, group in WORK_STATUSES
 }
+
+
+def canonical_status(name, group=''):
+    normalized = ' '.join(str(name).replace('\u200c', ' ').split()).casefold()
+    for code, title, _ in WORK_STATUSES:
+        if normalized in {code, ' '.join(title.replace('\u200c', ' ').split()).casefold()}:
+            return code
+    return {'unstarted':'todo','backlog':'queued','started':'in_progress','completed':'done','cancelled':'impossible'}.get(group, name)

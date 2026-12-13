@@ -42,6 +42,7 @@ export type Formula =
   | { dynamic: "today" }
   | { op: "add" | "subtract" | "multiply" | "divide" | "date_diff"; args: [Formula, Formula] };
 export interface FieldConfig {
+  condition_aliases?: Record<string, string>;
   /** Relation fields: the EntityRelation they belong to and its per-link field definitions. */
   relation_id?: string;
   relation_side?: "left" | "right";

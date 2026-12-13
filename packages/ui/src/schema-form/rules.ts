@@ -46,9 +46,12 @@ export function matchesCondition(
     return rule.op === "and"
       ? rule.rules.every((r) => matchesCondition(r, values, schema))
       : rule.rules.some((r) => matchesCondition(r, values, schema));
-  const left = values[rule.field];
-  const raw = rule.value;
-  const kind = schema?.fields.find((field) => field.code === rule.field)?.kind;
+  const field = schema?.fields.find((item) => item.code === rule.field);
+  const aliases = field?.config?.condition_aliases;
+  const alias = (value: typeof rule.value) => (typeof value === "string" ? aliases?.[value] || value : value);
+  const left = alias(values[rule.field]);
+  const raw = Array.isArray(rule.value) ? rule.value.map((value) => alias(value)) : alias(rule.value);
+  const kind = field?.kind;
   const zone = schema?.time_zone || CRM_TIME_ZONE;
   const today = zonedDateTime(new Date(), zone)?.date;
   const right =

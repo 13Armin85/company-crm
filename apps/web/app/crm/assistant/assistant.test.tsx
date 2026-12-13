@@ -1,12 +1,48 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { expect, it } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { canAccessPath } from "../access/permission-map";
 import { NavigationContext } from "../navigation";
 import type { NavigationDocument } from "../navigation-paths";
 import { AnswerPanel } from "./page";
 import { QuestionLibrary, filterQuestions } from "./questions";
 import { AssistantChatView } from "./widget";
+import { AssistantSuggestions } from "./suggestions";
+
+it("shows actionable live suggestions with urgent items first", () => {
+  const client = new QueryClient();
+  client.setQueryData(["crm-assistant-summary", ""], {
+    metrics: [
+      {
+        key: "decline",
+        label: "کاهش فعالیت",
+        status: "ok",
+        value: 2,
+        severity: "medium",
+        action: "بررسی دو بازه",
+        question: "کمکاری",
+      },
+      {
+        key: "urgent",
+        label: "فوری",
+        status: "ok",
+        value: 1,
+        severity: "high",
+        action: "بررسی موعد",
+        question: "تاخیر",
+      },
+    ],
+  });
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <AssistantSuggestions onAsk={() => {}} />
+    </QueryClientProvider>
+  );
+  expect(html).toContain("پیشنهاد برای بهبود");
+  expect(html).toContain("بررسی دو بازه");
+  expect(html.indexOf("فوری")).toBeLessThan(html.indexOf("کاهش فعالیت"));
+});
 
 const ticket = {
   code: "issues",

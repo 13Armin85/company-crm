@@ -20,6 +20,10 @@ class Intent:
 
 
 EXTRA_INTENTS = (
+    Intent('search.content','جست‌وجو در اطلاعات قابل مشاهده','global_search',('جستجو در اطلاعات','جستجو در همه اطلاعات'),dated=False),
+    Intent('workload.activity','فعالیت ثبت‌شدهٔ افراد','people_activity',('فعالیت افراد','وضعیت فعالیت همکاران'),default_days=7),
+    Intent('workload.idle','افراد بدون کار در حال انجام','people_activity',('افراد بیکار','همکاران بدون کار در حال انجام'),(('doing','eq',0),('administrator','is',False)),dated=False),
+    Intent('workload.decline','کاهش فعالیت ثبت‌شده نسبت به بازهٔ قبل','people_activity',('کاهش فعالیت افراد','افت فعالیت ثبت شده','کم کاری افراد'),(('declined','is',True),),default_days=7),
     Intent(
         "portal.feedback",
         "امتیاز بازخورد درخواست‌های درگاه",
@@ -595,6 +599,7 @@ class QuerySpec:
     ticket: str = ""
     keyword: str = ""
     entity: str = ""
+    person: str = ""
 
 
 class QueryError(ValueError):
@@ -640,6 +645,7 @@ FILLER = frozenset((
     " میخوام میخواهم می خواهیم یه یک همه از که هم و ها های هایی شده شو می کنید کن ببینم لیست"
 ).split())
 SYNONYMS = (
+    (r'(?:چه کار|چی کار) (?:می کنه|میکنه|می کند)', 'فعالیت'),
     (r"(?:سررسید|مهلت|موعد)(?:شون|شان|ش|شونم)? (?:تموم شده|تمام شده|گذشته|گذشتن)", "دیرکرده"),
     (r"عقب\s*افتاد(?:ه|ن|ند|ه اند)|به تعویق افتاده|تاخیر خورده|تأخیر خورده|معوق(?:ه)?", "دیرکرده"),
     (r"گزارش(?:ات)? روزان(?:ه|ه ها)|گزارش کار روزانه", "گزارش روزانه"),
@@ -676,7 +682,7 @@ def _meaning_tokens(text):
 @lru_cache(maxsize=1)
 def _vocabulary():
     words = {word for intent in INTENTS.values() for phrase in intent.examples for word in normalize(phrase).split()}
-    return words | set(GROUPS) | set(PRIORITIES) | {"پروژه", "تیکت", "دیرکرده", "روزانه", "هفته", "گذشته"}
+    return words | set(GROUPS) | set(PRIORITIES) | {"پروژه", "تیکت", "دیرکرده", "روزانه", "هفته", "گذشته",'سازمان','شرکت','مدیریت','مدیر','کارمند','همکار','تیم','گلوگاه','بهبود','فعالیت','عملکرد','بیکار','کمکاری','تاخیر'}
 
 
 def natural_question(question):
@@ -717,12 +723,42 @@ def parse(question: str, previous: QuerySpec | None = None) -> QuerySpec:
         if "فقط برای مشاهده" in str(error):
             raise
         interpreted = natural_question(question)
-        if interpreted == normalize(question):
-            raise
         try:
             return _parse(interpreted, previous)
         except QueryError:
+            expanded = semantic_question(interpreted)
+            if expanded != interpreted:
+                try: return _parse(expanded, previous)
+                except QueryError: pass
             raise error from None
+
+
+def semantic_question(text):
+    """Recognize report concepts independently of sentence shape; retain unknown filters."""
+    common={'پروژه':'فهرست پروژه ها','تیم':'بار کاری افراد','گزارش':'گزارش روزانه','وظایف':'فهرست تیکت ها','پشتیبانی':'فعالیت های پشتیبانی','در حال انجام':'فهرست تیکت ها در حال انجام','انجام شده':'فهرست تیکت ها بسته','باز':'فهرست تیکت ها باز','بسته':'فهرست تیکت ها بسته'}
+    if text in common:return common[text]
+    concepts = (
+        (r'کم\s*کار(?:ی|تر)?|افت (?:فعالیت|عملکرد)|کاهش (?:فعالیت|عملکرد)|کمتر کار', 'workload.decline'),
+        (r'بی\s*کار(?:ی|ها)?|بدون کار|کار ندار(?:د|ند|ن)|تسکی ندار(?:د|ند|ن)', 'workload.idle'),
+        (r'بهبود|گلوگاه(?:ها)?|ایراد(?:ات)?|مشکلات|نقاط ضعف|بهره وری|پیشنهاد(?:ات)?', 'briefing.daily'),
+        (r'بار\s*کاری|تقسیم کار|توزیع کار', 'workload.by_person'),
+        (r'دیرکرد(?:ها)?|تاخیر(?:ها)?|تأخیر(?:ها)?|دیرکرده|معوق(?:ها)?', 'tickets.overdue'),
+        (r'راکد|بلاتکلیف|بدون پیشرفت|بدون تغییر', 'tickets.stale'),
+        (r'بدون مسئول|بدون گیرنده|بی صاحب', 'workload.ownership_gaps'),
+        (r'فعالیت|عملکرد|کارکرد', 'workload.activity'),
+    )
+    # Literal project names and keywords are never classified or rewritten.
+    parts = re.split(r'([«"][^»"]*[»"])',text)
+    plain = ' '.join(parts[::2])
+    for pattern,key in concepts:
+        if not re.search(rf'(?<!\w)(?:{pattern})(?!\w)',plain):continue
+        for index in range(0,len(parts),2):
+            chunk=re.sub(rf'(?<!\w)(?:{pattern})(?!\w)',' ',parts[index])
+            chunk=re.sub(r'(?<!\w)(?:افراد|فردی|همکاران|همکار|کارمند(?:ان)?|کارکنان|نفر|کسی|چه کسی|کی|سازمان|شرکت|تیکت(?: های| ها)?|کار(?: های| ها)?|وضعیت|بیشتر|بهتر|شده|شده اند|شدن|هستن|هستند|بررسی|کنید|چیه|چیست|نشونم|بیار|بیاور|ببینم|بدهید|بده)(?!\w)',' ',chunk)
+            parts[index]=chunk
+        remainder=' '.join(' '.join(parts).split())
+        return INTENTS[key].examples[0]+' '+remainder
+    return text
 
 
 def _parse(question: str, previous: QuerySpec | None = None) -> QuerySpec:
@@ -743,6 +779,7 @@ def _parse(question: str, previous: QuerySpec | None = None) -> QuerySpec:
     text, ticket = _extract_quoted(text, "تیکت", ("موعد", "هدف", "پشتیبانی", "رسیدگی", "تاخیر", "دیرکرد"))
     text, keyword = _extract_quoted(text, "عبارت")
     text, entity = _extract_quoted(text, "موجودیت", ("جستجوی",))
+    text, person = _extract_quoted(text, 'فرد')
     text, scope = _extract(text, (("همه افراد", "all"), ("تیم(?: من)?", "team"), ("خودم|من", "self")))
     text, period = _extract(
         text,
@@ -805,6 +842,7 @@ def _parse(question: str, previous: QuerySpec | None = None) -> QuerySpec:
                 "ticket": ticket,
                 "keyword": keyword,
                 "entity": entity,
+                'person': person,
             }.items()
             if value
         },
@@ -823,6 +861,8 @@ def _extract_quoted(text, noun, keep_after=()):
 
 
 def validate_spec(spec):
+    if spec.person and INTENTS[spec.intent].source not in TICKET_SOURCES | {'briefing','people_activity','daily_reports','daily_items','team_schedule','leave'}:
+        raise QueryError('این گزارش فیلتر فرد را نمی‌پذیرد.')
     intent = INTENTS[spec.intent]
     if spec.period and not intent.dated:
         raise QueryError("این شاخص وضعیت فعلی را نشان می‌دهد. برای بازه، کارهای ثبت‌شده یا بسته‌شده را بپرسید.")
@@ -832,7 +872,7 @@ def validate_spec(spec):
         or spec.group
         and intent.source not in TICKET_SOURCES | {"support"}
         or spec.project
-        and intent.source not in (TICKET_SOURCES | {"projects"})
+        and intent.source not in (TICKET_SOURCES | {"projects",'briefing'})
     ):
         raise QueryError("این فیلتر یا گروه‌بندی برای منبع انتخاب‌شده در دسترس نیست.")
     if spec.group == "day" and intent.source not in {"created", "completed", "support"}:
@@ -841,7 +881,7 @@ def validate_spec(spec):
         raise QueryError("فعالیت پشتیبانی بر اساس نوع یا روز گروه‌بندی می‌شود.")
     if spec.ticket and intent.source not in TICKET_SOURCES | {"support", "ticket_delay"}:
         raise QueryError("این گزارش فیلتر تیکت را نمی‌پذیرد.")
-    if spec.keyword and intent.source not in {"daily_items", "directory"}:
+    if spec.keyword and intent.source not in {"daily_items", "directory",'global_search'}:
         raise QueryError("جست‌وجوی لفظی برای گزارش روزانه و عنوان موجودیت در دسترس است.")
     if spec.entity and spec.intent != "entities.query":
         raise QueryError("شناسهٔ موجودیت برای جست‌وجوی عنوان قابل استفاده است.")

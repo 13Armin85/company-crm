@@ -459,6 +459,7 @@ def schema_fields(entity, subtype=None, draft=False, version=None):
         if code not in library:
             continue
         field = deepcopy(library[code])
+        field['_workspace_id'] = str(entity.workspace_id)
         field["binding"] = binding
         if is_ticket_recipient_alias(entity, field):
             field["config"]["depends_on"] = "project"
@@ -596,6 +597,15 @@ def present_schema(entity, user, subtype=None, values=None, draft=False, stage="
         if field["binding"].get("stage") and field["binding"]["stage"] != stage:
             config["hidden"] = True
         permitted[code] = field
+    if any(field['config'].get('provider') in {'work_states','project_states'} for field in permitted.values()):
+        from plane.db.models import Project, State
+        from .project_visibility import visible_projects
+        from plane.utils.work_statuses import canonical_status
+        projects = visible_projects(Project.objects.filter(workspace=entity.workspace), user, entity.workspace)
+        aliases = {str(row.id):canonical_status(row.name,row.group) for row in State.objects.filter(project__in=projects)}
+        for field in permitted.values():
+            if field['config'].get('provider') in {'work_states','project_states'}:
+                field['config']['condition_aliases'] = aliases
     layout["sections"] = [
         {
             **section,
@@ -607,6 +617,7 @@ def present_schema(entity, user, subtype=None, values=None, draft=False, stage="
         }
         for section in layout.get("sections", [])
     ]
+    for field in permitted.values():field.pop('_workspace_id',None)
     return {
         "entity": entity.code,
         "title": entity.title,

@@ -3,16 +3,19 @@
  * (input → comparison → value), groups combine conditions with "and"/"or", and a live summary
  * plus inline problems tell the user exactly what the rule does before it is saved.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { CircleAlert, FolderPlus, Plus, Trash2 } from "lucide-react";
 import {
   CompactMultiSelector,
   PersianDatePicker,
   SearchableSelect,
+  OptionField,
   zonedDateTime,
   zonedDateTimeToISO,
 } from "@plane/ui";
-import type { Condition } from "@plane/ui";
+import type { Condition, OptionsLoader, SchemaField } from "@plane/ui";
+import { api, useSlug } from "../../api/client";
+import { WORK_STATUS_LABELS } from "../../work-statuses";
 import { useMembers, useOrganizationRoles, useOrganizationUnits } from "../../api";
 import { persianDate } from "../../utils";
 import type { FieldDefinition, LookupOptionDefinition } from "../api";
@@ -76,12 +79,15 @@ function useChoiceOptions(fields: FieldDefinition[], lookupValues: LookupOptionD
         if (field.kind === "user") return members.map((m) => ({ id: m.id, title: m.displayName }));
         if (field.kind === "role") return roles.map((r) => ({ id: r.id, title: r.name }));
         if (field.kind === "unit") return units.map((u) => ({ id: u.id, title: u.title }));
+        const definition = fields.find((item) => item.code === field.code);
+        if (definition?.config.provider === "work_states" || definition?.config.provider === "project_states")
+          return Object.entries(WORK_STATUS_LABELS).map(([id, title]) => ({ id, title }));
         if (!field.lookup) return [];
         return lookupValues
           .filter((option) => option.category === field.lookup && option.is_active !== false)
           .map((option) => ({ id: field.config?.lookup_codes ? option.code : option.id, title: option.title }));
       },
-    [lookupValues, members, roles, units]
+    [fields, lookupValues, members, roles, units]
   );
 }
 
@@ -355,6 +361,8 @@ function ValueControl({
 }) {
   const raw = leaf.value;
   const set = (value: Leaf["value"]) => onChange({ ...leaf, value });
+  if (field?.kind === "relation" && field.relation_entity)
+    return <RelationConditionValue field={field} leaf={leaf} onChange={set} />;
   if (input === "number") return <NumberValue value={raw} onChange={set} />;
   if (input === "date") {
     const today = Boolean(raw && typeof raw === "object" && !Array.isArray(raw) && "dynamic" in raw);
@@ -414,6 +422,59 @@ function ValueControl({
         onChange={(event) => set(event.target.value)}
       />
     </label>
+  );
+}
+
+/** Uses the same debounced, paginated picker as forms, scoped by the target's API. */
+function RelationConditionValue({
+  field,
+  leaf,
+  onChange,
+}: {
+  field: ConditionField;
+  leaf: Leaf;
+  onChange: (value: Leaf["value"]) => void;
+}) {
+  const identifier = useId();
+  const slug = useSlug() || "";
+  const load: OptionsLoader = async (_field, search, page, _parent, selected, resolve) => {
+    const base = `/api/workspaces/${encodeURIComponent(slug)}/engine/entities/${encodeURIComponent(field.relation_entity || "")}/records/`;
+    if (resolve && selected?.length) {
+      const records = await Promise.all(
+        selected
+          .slice(0, 30)
+          .map((id) =>
+            api.get<{ id: string; title: string }>(`${base}${encodeURIComponent(id)}/`).then((result) => result.data)
+          )
+      );
+      return { results: records.map((row) => ({ id: row.id, title: row.title })), count: records.length };
+    }
+    const result = await api.get<{ results: { id: string; title: string }[]; count: number }>(base, {
+      params: { search, page, page_size: 30 },
+    });
+    return { results: result.data.results.map((row) => ({ id: row.id, title: row.title })), count: result.data.count };
+  };
+  const schemaField: SchemaField = {
+    id: field.code,
+    code: field.code,
+    title: "مقدار",
+    kind: "relation",
+    is_active: true,
+    binding: { field: field.code },
+    relation_entity: field.relation_entity,
+    config: { multiple: leaf.op === "in" || leaf.op === "not_in" },
+  };
+  return (
+    <OptionField
+      key={`${slug}:${field.code}:${leaf.op}`}
+      id={identifier}
+      field={schemaField}
+      value={leaf.value && typeof leaf.value === "object" && !Array.isArray(leaf.value) ? null : leaf.value}
+      disabled={false}
+      invalid={false}
+      loadOptions={load}
+      onChange={onChange}
+    />
   );
 }
 

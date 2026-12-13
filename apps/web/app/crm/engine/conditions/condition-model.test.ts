@@ -33,6 +33,19 @@ const schemaFor = (...codes: ConditionField[]): EntityFormSchema =>
   ({ fields: codes.map((f) => ({ code: f.code, kind: f.kind })) }) as unknown as EntityFormSchema;
 
 describe("operators per field kind", () => {
+  it("compares a project by its id and maps project status ids consistently", () => {
+    expect(operatorsFor(field("project", "relation"))).toEqual(["eq", "ne", "in", "not_in", "empty", "not_empty"]);
+    const schema = {
+      fields: [{ code: "status", kind: "select", config: { condition_aliases: { "state-uuid": "in_progress" } } }],
+    } as unknown as EntityFormSchema;
+    expect(
+      matchesCondition({ field: "status", op: "eq", value: "in_progress" }, { status: "state-uuid" }, schema)
+    ).toBe(true);
+    expect(matchesCondition({ field: "project", op: "eq", value: "urban" }, { project: "finance" })).toBe(false);
+    expect(matchesCondition({ field: "project", op: "in", value: ["finance", "urban"] }, { project: "finance" })).toBe(
+      true
+    );
+  });
   it("offers only comparisons that the evaluators support for the kind", () => {
     expect(operatorsFor(amount)).toEqual(["eq", "ne", "gt", "gte", "lt", "lte", "empty", "not_empty"]);
     expect(operatorsFor(status)).toEqual(["eq", "ne", "in", "not_in", "empty", "not_empty"]);
