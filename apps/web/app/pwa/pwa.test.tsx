@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { renderToStaticMarkup } from "react-dom/server";
 import { canApplyUpdate, isAppleMobile, secureAppUrl, visibleViewport } from "./capabilities";
-import { PwaInstallPanel } from "./provider";
+import { PwaInstallPanel, PwaInstallAction } from "./provider";
 
 const origin = "https://192.168.10.20";
 function worker() {
@@ -65,6 +65,8 @@ describe("PWA", () => {
     const html = renderToStaticMarkup(<PwaInstallPanel />);
     expect(html).toContain("HTTPS");
     expect(html).toContain("نصب");
+    expect(html).toContain("/pwa-setup.html");
+    expect(renderToStaticMarkup(<PwaInstallAction />)).toContain('aria-label="نصب برنامه"');
   });
   it("has valid self-contained manifest icons and an unrestricted orientation", () => {
     const manifest = JSON.parse(readFileSync(new URL("../../public/site.webmanifest.json", import.meta.url), "utf8"));

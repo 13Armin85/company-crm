@@ -243,13 +243,13 @@ export interface InboxItem {
 
 const base = (slug?: string) => `/api/workspaces/${slug}/workflows/`;
 
-export const useWorkflowMeta = (entity?: string) => {
+export const useWorkflowMeta = (entity?: string, subtype?: string) => {
   const slug = useSlug();
   return useQuery({
-    queryKey: ["workflow-meta", slug, entity ?? ""],
+    queryKey: ["workflow-meta", slug, entity ?? "", subtype ?? ""],
     enabled: Boolean(slug),
     queryFn: async ({ signal }): Promise<WorkflowMeta> =>
-      (await api.get(`${base(slug)}meta/`, { params: { entity: entity || undefined }, signal })).data,
+      (await api.get(`${base(slug)}meta/`, { params: { entity: entity || undefined, subtype }, signal })).data,
   });
 };
 

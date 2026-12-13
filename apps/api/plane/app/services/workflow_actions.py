@@ -550,7 +550,7 @@ def auto_start(entity, subtype, record_id, actor, request=None):
     kind = None
     if entity.adapter == "ticket" and subtype:
         kind = (
-            WorkflowDefinition.Kind.FAST_PATH
+            None
             if engine.is_fast_path_ticket_type(subtype)
             else WorkflowDefinition.Kind.STANDARD
         )
@@ -629,7 +629,7 @@ def start(workspace, actor, entity_code, record_id, data, request=None, *, via_c
     kind = data.get("kind")
     if kind is None and entity.adapter == "ticket" and subtype:
         kind = (
-            WorkflowDefinition.Kind.FAST_PATH
+            None
             if engine.is_fast_path_ticket_type(subtype)
             else WorkflowDefinition.Kind.STANDARD
         )

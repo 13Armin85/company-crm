@@ -470,7 +470,7 @@ export function ExtensionDialog({ id, onClose, bare }: { id: string; onClose: ()
         <textarea value={reason} onChange={(event) => setReason(event.target.value)} required />
       </label>
       <fieldset className="extension-recipients">
-        <legend>مدیران بررسی‌کننده</legend>
+        <legend>بخش مدیریت و مدیر فروش و خدمات</legend>
         {admins.isLoading && <p role="status">در حال دریافت مدیران…</p>}
         {admins.isError && (
           <p role="alert">
@@ -1321,7 +1321,19 @@ export function TicketCorePanel({
       extraFacts={page?.facts}
     />
   );
-  const deadline = (
+  const deadline = data.phone_period ? (
+    <section className="ticket-card ticket-target ticket-target-inline" aria-label="زمان تماس تلفنی">
+      <header className="ticket-target-heading">
+        <h3>زمان تماس تلفنی</h3>
+      </header>
+      <div className="ticket-target-overview">
+        <span>تاریخ: {data.phone_period.date ? persianDate(data.phone_period.date) : "ثبت نشده"}</span>
+        <span>
+          از ساعت {data.phone_period.from || "—"} تا ساعت {data.phone_period.to || "—"}
+        </span>
+      </div>
+    </section>
+  ) : (
     <TargetCard
       deadline={data.deadline}
       readOnly={data.read_only}

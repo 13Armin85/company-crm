@@ -64,7 +64,8 @@ def test_standard_ticket_types_are_seeded_once_and_have_published_forms(engine):
         for binding in section["bindings"]
         if binding.get("required")
     }
-    assert {"ticket_phone_reason", "ticket_phone_started_at", "ticket_phone_ended_at"} <= required_phone_fields
+    assert {"ticket_phone_reason", "ticket_phone_date", "ticket_phone_from", "ticket_phone_to"} <= required_phone_fields
+    assert not {"ticket_phone_started_at", "ticket_phone_ended_at"} & required_phone_fields
     category = LookupCategory.objects.get(workspace=workspace, code="ticket-phone-reason")
     assert set(LookupValue.objects.filter(category=category).values_list("code", flat=True)) == {
         "guidance", "follow_up", "support"
@@ -79,7 +80,7 @@ def test_phone_ticket_requires_one_customer_and_rolls_back_without_one(engine):
     from plane.db.models import Issue, SupportActivity
 
     workspace, _, client = engine
-    end = timezone.now().replace(second=0, microsecond=0) - timedelta(minutes=1)
+    end = timezone.localtime(timezone.now().replace(second=0, microsecond=0)) - timedelta(minutes=1)
     response = client.post(
         endpoint(workspace, "entities/ticket/records/"),
         {
@@ -87,8 +88,9 @@ def test_phone_ticket_requires_one_customer_and_rolls_back_without_one(engine):
             "values": {
                 "title": "تماس آزمایشی",
                 "ticket_phone_reason": "guidance",
-                "ticket_phone_started_at": (end - timedelta(minutes=30)).isoformat(),
-                "ticket_phone_ended_at": end.isoformat(),
+                "ticket_phone_date": end.date().isoformat(),
+                "ticket_phone_from": (end - timedelta(minutes=30)).strftime("%H:%M"),
+                "ticket_phone_to": end.strftime("%H:%M"),
             },
         },
         format="json",

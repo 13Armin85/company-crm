@@ -76,7 +76,7 @@ export function DesignWorkspace() {
   const supported = designCapabilities(entity, surface, parentEntity);
   const capabilities = {
     ...supported,
-    workflow: supported.table && supported.workflow && Boolean(access?.can("Workflow.View")),
+    workflow: supported.workflow && Boolean(access?.can("Workflow.View")),
   };
   const tab = availableDesignTab(requestedTab, capabilities);
   const allPages = navigation.data?.design_pages ?? [];
@@ -392,7 +392,7 @@ export function DesignWorkspace() {
                 <ArrowUpLeft size={16} aria-hidden="true" />
               </Link>
             </header>
-            {capabilities.table && (
+            {(capabilities.table || capabilities.workflow) && (
               <nav className="engine-workspace-primary" aria-label="انتخاب فرم یا جدول">
                 {capabilities.form && (
                   <button
@@ -544,7 +544,13 @@ export function DesignWorkspace() {
                 </div>
               )}
               {tab === "relations" && <RelationSettings key={code} entityCode={code} />}
-              {tab === "workflow" && <WorkflowDesigner key={code} entity={code} />}
+              {tab === "workflow" && (
+                <WorkflowDesigner
+                  key={code}
+                  entity={parentEntity?.code || code}
+                  subtype={parentEntity ? code : undefined}
+                />
+              )}
             </section>
           </>
         ) : surface ? (

@@ -25,6 +25,16 @@ class SessionMiddleware(MiddlewareMixin):
         else:
             session_key = request.COOKIES.get(settings.SESSION_COOKIE_NAME)
         request.session = self.SessionStore(session_key)
+        if session_key and request.session.get("_auth_user_id"):
+            expires = request.session.get("_crm_expires_at")
+            if expires is None:
+                # Bound sessions created before the finite-session policy too.
+                lifetime = settings.ADMIN_SESSION_COOKIE_AGE if "instances" in request.path else settings.SESSION_COOKIE_AGE
+                request.session["_crm_expires_at"] = time.time() + lifetime
+                if "instances" not in request.path:
+                    request.session.set_expiry(0)
+            elif not isinstance(expires, (int, float)) or expires <= time.time():
+                request.session.flush()
 
     def process_response(self, request, response):
         """

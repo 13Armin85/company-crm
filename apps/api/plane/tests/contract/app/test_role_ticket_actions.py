@@ -130,6 +130,8 @@ def test_bulk_status_handles_native_legacy_tickets_without_a_sidecar(org):
 
 
 def test_extension_selected_admins_notification_review_and_exact_elapsed_budget(org):
+    management = OrganizationUnit.objects.create(workspace=org["workspace"], title="مدیریت", manager=org["admin"])
+    OrganizationUnitMember.objects.create(unit=management, user=org["upper"])
     admin_role(org, org["upper"])
     issue = ticket(org, assignee=org["employee"], status="in_progress", target_minutes=1440)
     now = timezone.now()

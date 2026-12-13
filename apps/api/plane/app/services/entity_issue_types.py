@@ -33,6 +33,9 @@ DEFAULT_TICKET_TYPES = (
 PHONE_REASON_FIELD = "ticket_phone_reason"
 PHONE_START_FIELD = "ticket_phone_started_at"
 PHONE_END_FIELD = "ticket_phone_ended_at"
+PHONE_DATE_FIELD = "ticket_phone_date"
+PHONE_FROM_FIELD = "ticket_phone_from"
+PHONE_TO_FIELD = "ticket_phone_to"
 PHONE_REASON_CATEGORY = "ticket-phone-reason"
 PHONE_REASONS = (
     ("guidance", "راهنمایی"),
@@ -73,6 +76,8 @@ def ensure_phone_ticket_reason(workspace, subtype):
             code=code,
             defaults={"title": title, "kind": "datetime", "config": {"required": True}},
         )
+    for code, title, kind in ((PHONE_DATE_FIELD, "تاریخ تماس", "date"), (PHONE_FROM_FIELD, "از ساعت", "time"), (PHONE_TO_FIELD, "تا ساعت", "time")):
+        FieldDefinition.objects.get_or_create(workspace=workspace, code=code, defaults={"title": title, "kind": kind, "config": {"required": True}})
     form = FormLayout.objects.get(entity=subtype)
     published_layout = dict(form.published.schema if form.published else {"tabs": [], "sections": []})
     published_layout, changed = _with_phone_reason(published_layout)
@@ -89,18 +94,42 @@ def ensure_phone_ticket_reason(workspace, subtype):
 
 
 def _with_phone_reason(layout):
+    from copy import deepcopy
+    layout = deepcopy(layout)
     sections = list(layout.get("sections") or [])
+    removed = False
+    for item in sections:
+        bindings = item.get("bindings", [])
+        item["bindings"] = [binding for binding in bindings if binding.get("field") not in {PHONE_START_FIELD, PHONE_END_FIELD}]
+        removed = removed or len(bindings) != len(item["bindings"])
     bound = {binding.get("field") for section in sections for binding in section.get("bindings", [])}
-    fields = [PHONE_REASON_FIELD, PHONE_START_FIELD, PHONE_END_FIELD]
+    fields = [PHONE_REASON_FIELD, PHONE_DATE_FIELD, PHONE_FROM_FIELD, PHONE_TO_FIELD]
     missing = [field for field in fields if field not in bound]
     if not missing:
-        return layout, False
+        return layout, removed
     section = next((item for item in sections if item.get("id") == "phone_details"), None)
     if section is None:
         section = {"id": "phone_details", "title": "جزئیات تماس تلفنی", "columns": 1, "bindings": []}
         sections.append(section)
     section["bindings"] = [*section.get("bindings", []), *({"field": field, "required": True} for field in missing)]
     return {**layout, "sections": sections}, True
+
+
+def phone_interval(values, workspace):
+    """One company-local date and two wall times become the existing activity timestamps."""
+    from datetime import date, datetime, time
+    from rest_framework.exceptions import ValidationError
+    from .work_calendar import calendar_zone
+    try:
+        day = date.fromisoformat(str(values.get(PHONE_DATE_FIELD, "")))
+        start = time.fromisoformat(str(values.get(PHONE_FROM_FIELD, "")))
+        end = time.fromisoformat(str(values.get(PHONE_TO_FIELD, "")))
+    except ValueError:
+        raise ValidationError({PHONE_DATE_FIELD: "تاریخ تماس و ساعت شروع و پایان را کامل وارد کنید."})
+    if start.tzinfo or end.tzinfo or start.second or end.second or end <= start:
+        raise ValidationError({PHONE_TO_FIELD: "ساعت پایان باید بعد از ساعت شروع و در همان تاریخ باشد."})
+    zone = calendar_zone(workspace)
+    return {PHONE_START_FIELD: datetime.combine(day, start, zone).isoformat(), PHONE_END_FIELD: datetime.combine(day, end, zone).isoformat()}
 
 
 def ensure_default_ticket_types(workspace):

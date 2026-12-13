@@ -41,6 +41,7 @@ import {
 } from "./access/session-events";
 import { ShellNavigation } from "./app-shell";
 import { HeaderTools } from "./components/header-tools";
+import { PwaInstallAction } from "../pwa/provider";
 import { PageHelp } from "./components/page-help";
 import "../../styles/ui-polish.css";
 
@@ -282,6 +283,7 @@ function AppLayout() {
                 )}
               </IconButton>
               <HeaderTools>
+                <PwaInstallAction />
                 <PageHelp />
                 <PinToDeskButton />
                 <IconButton

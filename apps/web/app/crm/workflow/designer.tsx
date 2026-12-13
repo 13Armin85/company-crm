@@ -504,17 +504,19 @@ export function TransitionEditor({
 
 function CreateWorkflowForm({
   entity,
+  fixedSubtype,
   meta,
   onCreated,
 }: {
   entity: string;
+  fixedSubtype?: string;
   meta: WorkflowMeta;
   onCreated: (id: string) => void;
 }) {
   const create = useCreateWorkflow();
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState("standard");
-  const [subtype, setSubtype] = useState("");
+  const [subtype, setSubtype] = useState(fixedSubtype || "");
   const [project, setProject] = useState("");
   const subtypes = meta.entities.find((row) => row.code === entity)?.subtypes || [];
   const [managerClose, setManagerClose] = useState(false);
@@ -529,7 +531,7 @@ function CreateWorkflowForm({
           entity,
           title: title.trim(),
           kind,
-          ...(subtype ? { subtype } : {}),
+          ...(fixedSubtype || subtype ? { subtype: fixedSubtype || subtype } : {}),
           ...(project && entity === "ticket" ? { project } : {}),
           settings: kind === "fast_path" ? { require_manager_close: managerClose } : {},
         });
@@ -557,7 +559,7 @@ function CreateWorkflowForm({
             ...(entity === "ticket" ? [{ id: "fast_path", title: "مسیر کوتاه (ثبت ← رسیدگی ← حل)" }] : []),
           ]}
         />
-        {subtypes.length > 0 && (
+        {!fixedSubtype && subtypes.length > 0 && (
           <SearchableSelect
             showLabel
             label="برای کدام نوع کار؟"
@@ -1066,8 +1068,8 @@ function DefinitionEditor({
   );
 }
 
-export function WorkflowDesigner({ entity }: { entity: string }) {
-  const meta = useWorkflowMeta(entity);
+export function WorkflowDesigner({ entity, subtype }: { entity: string; subtype?: string }) {
+  const meta = useWorkflowMeta(entity, subtype);
   const definitions = useWorkflowDefinitions(entity);
   const { data: access } = useWorkspaceAccess();
   const [selected, setSelected] = useState("");
@@ -1075,8 +1077,9 @@ export function WorkflowDesigner({ entity }: { entity: string }) {
   if (!meta.data || !access?.can("Workflow.View"))
     return <p role="status">برای مشاهدهٔ گردش‌کارها از مدیر سامانه دسترسی بگیرید.</p>;
   // Active first, then the standard path before the fast path, so the default selection is predictable.
+  const scopedRows = (definitions.data || []).filter((row) => !subtype || row.subtype === subtype);
   // eslint-disable-next-line unicorn/no-array-sort -- The web app targets ES2022; sorting a copy preserves the cached definitions.
-  const rows = [...(definitions.data || [])].sort(
+  const rows = [...scopedRows].sort(
     (a, b) => Number(b.is_active) - Number(a.is_active) || Number(a.kind !== "standard") - Number(b.kind !== "standard")
   );
   const current = rows.find((row) => row.id === selected) || rows[0];
@@ -1115,7 +1118,7 @@ export function WorkflowDesigner({ entity }: { entity: string }) {
             <Plus size={16} aria-hidden="true" />
             گردش‌کار جدید
           </summary>
-          <CreateWorkflowForm entity={entity} meta={meta.data} onCreated={setSelected} />
+          <CreateWorkflowForm entity={entity} fixedSubtype={subtype} meta={meta.data} onCreated={setSelected} />
         </details>
       )}
     </div>

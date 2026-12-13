@@ -1148,6 +1148,7 @@ def save_native(
                     None
                 ),
                 "actor_id": user.id,
+                "phone_interval_valid": bool(subtype and subtype.code in {"ticket-phone", "phone-call"}),
             },
         )
         # Metadata owns configurable priority choices; validate_values already checked this lookup.
@@ -1383,6 +1384,14 @@ def save_record(entity, user, payload, request=None, identifier=None):
             raise ValidationError({"routing_rule_id": "قاعدهٔ ارجاع معتبر یا فعال نیست."})
     if entity.adapter:
         try:
+            if entity.adapter == "ticket" and subtype and subtype.code in {"ticket-phone", "phone-call"}:
+                from .entity_issue_types import phone_interval
+                values.update(phone_interval(values, entity.workspace))
+                if target_duration is not None:
+                    from .ticket_duration import duration_minutes
+                    if duration_minutes(target_duration):
+                        raise ValidationError({"target_duration": "برای تماس تلفنی تاریخ و ساعت شروع و پایان را وارد کنید؛ مهلت انجام ندارد."})
+                target_duration = None
             native = save_native(
                 entity, user, values, fields, native, request, subtype, routing_rule, target_duration
             )
@@ -1471,7 +1480,10 @@ def save_record(entity, user, payload, request=None, identifier=None):
 
     save_relation_links(entity, row, user, values, fields, request)
     phone_completed = creating and entity.adapter == "ticket" and subtype and subtype.code in {"ticket-phone", "phone-call"}
+    phone_has_workflow = False
     if phone_completed:
+        from .workflow_engine import definition_for
+        phone_has_workflow = definition_for(entity, subtype, project_id=native.project_id) is not None
         from .support_activities import create as create_support_activity
         from .ticket_core import customers_of
 
@@ -1492,17 +1504,17 @@ def save_record(entity, user, payload, request=None, identifier=None):
             },
             request,
         )
-        if native.project_id:
+        if native.project_id and not phone_has_workflow:
             completed = State.objects.filter(project_id=native.project_id, group="completed").order_by("sequence").first()
             if completed is None:
                 raise ValidationError({"project": "وضعیت انجام‌شده برای این پروژه تعریف نشده است."})
             native.state = completed
             native.save(update_fields=["state", "updated_at"])
             values["ticket_state"] = str(completed.id)
-        else:
+        elif not phone_has_workflow:
             native.status = "done"
             native.save(update_fields=["status", "updated_at"])
-        if "task_status" in fields:
+        if "task_status" in fields and not phone_has_workflow:
             row.data = {**row.data, "task_status": "done"}
             row.save(update_fields=["data", "updated_at"])
             values["task_status"] = "done"
@@ -1539,7 +1551,7 @@ def save_record(entity, user, payload, request=None, identifier=None):
                 old.get(code),
                 value,
             )
-    if creating and not phone_completed and entity.view_settings.get("internal_correspondence") is not True:
+    if creating and (not phone_completed or phone_has_workflow) and entity.view_settings.get("internal_correspondence") is not True:
         from .workflow_actions import auto_start
 
         # Same transaction: a record of a type with a published workflow starts it immediately.

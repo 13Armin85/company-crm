@@ -128,7 +128,7 @@ class IssueCreateSerializer(BaseSerializer):
         return data
 
     def validate(self, attrs):
-        if self.instance is None:
+        if self.instance is None and not self.context.get("phone_interval_valid"):
             from plane.app.services.production_deadline import require_production_deadline
 
             require_production_deadline(

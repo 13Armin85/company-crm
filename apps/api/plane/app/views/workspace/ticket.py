@@ -41,7 +41,9 @@ def _card(workspace, user, issue, request):
     from plane.db.models import EntityRecord, ProjectMember, WorkspaceMember
     from plane.app.services.task_policy import is_workspace_administrator
 
-    number = EntityRecord.objects.filter(source_id=issue.id).values_list("number", flat=True).first()
+    stored = EntityRecord.objects.filter(source_id=issue.id).values("number", "data", "subtype__code").first() or {}
+    number = stored.get("number")
+    phone_values = stored.get("data") or {}
     eligible = None
     administrator = is_workspace_administrator(user, workspace)
     if issue.project_id:
@@ -56,6 +58,7 @@ def _card(workspace, user, issue, request):
     ]
     return {
         "id": str(issue.id),
+        "phone_period": {"date": phone_values.get("ticket_phone_date"), "from": phone_values.get("ticket_phone_from"), "to": phone_values.get("ticket_phone_to")} if stored.get("subtype__code") in {"ticket-phone", "phone-call"} else None,
         "title": issue.name,
         "number": number or (f"{issue.project.identifier}-{issue.sequence_id}" if issue.project_id else f"#{issue.sequence_id}"),
         "progress_percent": issue.progress_percent,

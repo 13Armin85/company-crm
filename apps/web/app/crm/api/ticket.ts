@@ -109,6 +109,7 @@ export interface TicketStatusOption {
 }
 
 export interface TicketCard {
+  phone_period?: { date: string | null; from: string | null; to: string | null } | null;
   id: string;
   progress_percent?: number;
   due_date?: string | null;

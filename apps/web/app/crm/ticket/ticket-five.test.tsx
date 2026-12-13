@@ -337,7 +337,7 @@ describe("extension dialog (section 6.3)", () => {
         approver: { id: "m", name: "مدیر تیم", relation: "مدیر مستقیم" },
       })
     );
-    expect(html).toContain("مدیران بررسی‌کننده");
+    expect(html).toContain("بخش مدیریت و مدیر فروش و خدمات");
     expect(html).toContain("تا تأیید مدیر، موعد فعلی تغییر نمی‌کند. این تمدید اضافه‌کاری یا ساعت حضور نیست.");
     expect(html).toContain("تعداد روز");
     expect(html).toContain("ساعت");

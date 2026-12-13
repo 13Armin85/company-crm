@@ -315,6 +315,7 @@ def participant_q(user, workspace=None):
         ]
     return (
         Q(deadline_extensions__approver=user, deadline_extensions__deleted_at__isnull=True)
+        | Q(deadline_extensions__recipients=user, deadline_extensions__deleted_at__isnull=True)
         | Q(deadline_extensions__approver_id__in=substitutes, deadline_extensions__status="pending")
         | Q(routing_decisions__outcome="referred", routing_decisions__assigned_user=user)
         | Q(routing_decisions__outcome="referred", routing_decisions__referred_by=user)
@@ -859,8 +860,8 @@ def approver_ok(actor, extension, workspace, request=None, now=None):
         return False
     selected = list(extension.recipients.all())
     if selected:
-        from .task_policy import is_workspace_administrator
-        return any(recipient.id == actor.id for recipient in selected) and is_workspace_administrator(actor, workspace)
+        from .ticket_actions import administrator_candidates
+        return any(recipient.id == actor.id for recipient in selected) and administrator_candidates(workspace).filter(id=actor.id).exists()
     if extension.approver_id == actor.id:
         return True
     if primary and management_relation(actor, primary, workspace, request=request) == "direct":

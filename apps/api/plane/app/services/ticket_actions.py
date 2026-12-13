@@ -4,15 +4,22 @@ from django.db.models import Exists, OuterRef, Q
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from plane.db.models import EntityRecord, Issue, IssueAssignee, User, UserOrganizationRole, WorkspaceMember, WorkflowExtension
+from plane.db.models import EntityRecord, Issue, IssueAssignee, User, OrganizationUnit, OrganizationUnitMember, WorkspaceMember, WorkflowExtension
 from plane.utils.work_statuses import WORK_STATUSES
 from . import ticket_core as core
 
 
 def administrator_candidates(workspace):
-    roles = UserOrganizationRole.objects.filter(workspace=workspace, is_active=True, role__system_key="admin", role__is_active=True, role__deleted_at__isnull=True)
+    """Eligible extension reviewers (the legacy API name is retained)."""
+    # Direct management members only: the management root contains the whole
+    # company beneath it, so traversing descendants would expose every employee.
+    management = OrganizationUnit.objects.filter(workspace=workspace, is_active=True, title="مدیریت")
+    sales = OrganizationUnit.objects.filter(workspace=workspace, is_active=True, title="فروش و خدمات")
+    people = OrganizationUnitMember.objects.filter(unit__in=management, is_active=True).values("user_id")
     members = WorkspaceMember.objects.filter(workspace=workspace, is_active=True)
-    return User.objects.filter(is_active=True, is_bot=False, id__in=roles.values("user_id"), pk__in=members.values("member_id")).order_by("display_name", "id")
+    return User.objects.filter(is_active=True, is_bot=False, pk__in=members.values("member_id")).filter(
+        Q(id__in=people) | Q(id__in=management.values("manager_id")) | Q(id__in=sales.values("manager_id"))
+    ).order_by("display_name", "id").distinct()
 
 
 def action_center(workspace, actor, request):
@@ -40,7 +47,7 @@ def selected_administrators(workspace, actor, values):
         raise ValidationError({"recipient_ids": "حداقل یک مدیر و حداکثر ۵۰ مدیر انتخاب کنید."})
     users = list(administrator_candidates(workspace).filter(id__in=ids).exclude(id=actor.id))
     if len(users) != len(ids):
-        raise ValidationError({"recipient_ids": "گیرنده باید مدیر فعال همین سازمان و شخصی غیر از درخواست‌کننده باشد."})
+        raise ValidationError({"recipient_ids": "گیرنده باید از بخش مدیریت یا مدیر فروش و خدمات همین سازمان و غیر از درخواست‌کننده باشد."})
     return users
 
 

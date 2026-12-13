@@ -177,6 +177,7 @@ export function EngineRecordForm({
 }) {
   const schemaQuery = useEngineSchema(code, subtype, id),
     recordQuery = useEngineRecord(code, id);
+  const phoneTicket = ["ticket-phone", "phone-call"].includes(recordQuery.data?.subtype || subtype || "");
   const [durationDays, setDurationDays] = useState("0");
   const [durationHours, setDurationHours] = useState("0");
   const mutation = useEngineMutation(),
@@ -265,7 +266,7 @@ export function EngineRecordForm({
           event.preventDefault();
           if (!canEdit || mutation.isPending) return;
           const invalid = validateRecordEdit(schema, values, id ? baseline.values : undefined);
-          if (code === "ticket" && !id) {
+          if (code === "ticket" && !id && !phoneTicket) {
             const durationMessage = durationError(durationDays, durationHours, true);
             if (durationMessage) invalid.target_duration = durationMessage;
             const production =
@@ -312,7 +313,7 @@ export function EngineRecordForm({
               method: id ? "patch" : "post",
               data: {
                 values: payload,
-                ...(code === "ticket" && !id
+                ...(code === "ticket" && !id && !phoneTicket
                   ? { target_duration: { days: Number(durationDays), hours: Number(durationHours) } }
                   : {}),
                 ...(relationData() ? { relation_data: relationData() } : {}),
@@ -398,7 +399,7 @@ export function EngineRecordForm({
             ) : null
           }
         />
-        {code === "ticket" && !id && (
+        {code === "ticket" && !id && !phoneTicket && (
           <DurationInput
             days={durationDays}
             hours={durationHours}

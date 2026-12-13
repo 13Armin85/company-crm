@@ -111,12 +111,11 @@ describe("design workspace capability navigation", () => {
       expect(html).toContain("پیش‌نمایش فرم");
     }
   );
-  it("opens a form-only ticket subtype directly without workflow or form tabs", () => {
+  it("offers a workflow for every ticket subtype even without a separate table", () => {
     const html = renderWorkspace(entity("ticket", "parent"), undefined, "workflow");
-    expect(html).not.toContain("engine-workspace-primary");
-    expect(html).not.toContain("engine-workspace-subnav");
-    expect(html).not.toContain("workflow-editor");
-    expect(html).toContain("form-editor");
+    expect(html).toContain("engine-workspace-primary");
+    expect(html).toContain("workflow-editor");
+    expect(html).not.toContain("table-editor");
   });
   it("keeps preview reachable without adding tabs to a form-only section", () => {
     const html = renderWorkspace(entity("unit"), surface(true, false), "preview");

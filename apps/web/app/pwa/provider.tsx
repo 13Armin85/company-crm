@@ -4,6 +4,7 @@ import { Download, RefreshCw, WifiOff } from "lucide-react";
 import { useUIStore } from "../crm/store";
 import { canApplyUpdate, isAppleMobile, secureAppUrl, visibleViewport } from "./capabilities";
 import type { InstallPromptEvent } from "./capabilities";
+import { AccessModal } from "../crm/access/components";
 
 type PwaState = {
   installed: boolean;
@@ -27,6 +28,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   const [offline, setOffline] = useState(false),
     [waiting, setWaiting] = useState<ServiceWorker | null>(null);
   const [updating, setUpdating] = useState(false);
+  const [installHint, setInstallHint] = useState(true);
   const dirtyForms = useUIStore((state) => state.dirtyForms),
     updateRequested = useRef(false);
   useEffect(() => {
@@ -153,6 +155,18 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   return (
     <PwaContext.Provider value={context}>
       {children}
+      {installHint && !installed && !secure && !offline && !waiting && (
+        <aside className="pwa-notice" aria-label="نصب نسخه موبایل">
+          <Download size={20} />
+          <span>برای نصب نسخهٔ موبایل، راهنمای اتصال امن و گواهی را باز کنید.</span>
+          <a className="button button-primary" href="/pwa-setup.html" target="_blank" rel="noopener noreferrer">
+            نصب برنامه
+          </a>
+          <button type="button" aria-label="بستن راهنمای نصب" onClick={() => setInstallHint(false)}>
+            بستن
+          </button>
+        </aside>
+      )}
       {(offline || waiting) && (
         <aside className="pwa-notice" role="status" aria-live="polite">
           {offline ? (
@@ -205,6 +219,9 @@ export function PwaInstallPanel() {
       ) : !pwa.secure ? (
         <>
           <p>برای نصب، نسخهٔ HTTPS سامانه را باز کنید. گواهی داخلی سازمان باید روی دستگاه شما مورد اعتماد باشد.</p>
+          <a className="button button-secondary" href="/pwa-setup.html" target="_blank" rel="noopener noreferrer">
+            راهنمای نصب و دریافت گواهی
+          </a>
           <a
             className="button button-primary"
             href={typeof window === "undefined" ? undefined : secureAppUrl(window.location.href)}
@@ -227,5 +244,29 @@ export function PwaInstallPanel() {
       )}
       <small>اطلاعات و تغییرات کاری روی سرور ذخیره می‌شوند. مشاهده و ثبت آن‌ها به اتصال شبکهٔ شرکت نیاز دارد.</small>
     </section>
+  );
+}
+
+export function PwaInstallAction() {
+  const pwa = useContext(PwaContext);
+  const [opened, setOpened] = useState(false);
+  if (pwa.installed) return null;
+  return (
+    <>
+      <button
+        className="icon-button"
+        type="button"
+        title="نصب برنامه"
+        aria-label="نصب برنامه"
+        onClick={() => (pwa.canInstall ? void pwa.install() : setOpened(true))}
+      >
+        <Download size={18} />
+      </button>
+      {opened && (
+        <AccessModal title="نصب برنامه روی دستگاه" onClose={() => setOpened(false)}>
+          <PwaInstallPanel />
+        </AccessModal>
+      )}
+    </>
   );
 }
