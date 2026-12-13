@@ -35,7 +35,7 @@
   min-width: 0;
   width: 100%;
   margin-block: 8px;
-  min-height: 220px;
+  min-height: 140px;
   flex: 1;
 }
 .dashboard-chart-frame > .recharts-responsive-container {
@@ -46,7 +46,10 @@
   min-width: 0;
   flex: 1;
   display: flex;
-  min-height: 236px;
+  min-height: 156px;
+}
+.dashboard-chart-viewport:not(.is-horizontal) .dashboard-chart-frame {
+  height: auto;
 }
 .dashboard-chart-viewport.is-horizontal {
   display: block;
