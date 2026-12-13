@@ -13,17 +13,19 @@ def table(org, user='admin', **params):
 
 
 def test_chart_filter_matches_counts_and_each_page_of_the_primary_table(org):
-    completed = {str(ticket(org, org['employee'], status='done').pk) for _ in range(2)}
+    completed = {str(ticket(org, org['employee'], status='done').pk) for _ in range(12)}
     ticket(org, org['employee'], status='todo')
-    first = table(org, page_size=1)
-    second = table(org, page_size=1, page=2)
+    first = table(org, page_size=10)
+    second = table(org, page_size=10, page=2)
     assert first.status_code == second.status_code == 200, first.data
-    assert first.data['count'] == second.data['count'] == 2
+    assert first.data['count'] == second.data['count'] == 12
+    assert first.data['pages'] == second.data['pages'] == 2
+    assert len(first.data['results']) == 10 and len(second.data['results']) == 2
     actual = {str(row['item']['id']) for result in [first,second] for row in result.data['results']}
     assert actual == completed
     counts = table(org, counts_only='true')
     assert counts.status_code == 200
-    assert counts.data['tab_counts']['all'] == counts.data['tab_counts']['closed'] == 2
+    assert counts.data['tab_counts']['all'] == counts.data['tab_counts']['closed'] == 12
     assert counts.data['tab_counts']['in_progress'] == 0
 
 
