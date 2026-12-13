@@ -40,9 +40,7 @@ export default function AssistantPage() {
     ? `خلاصه پروژه «${project}»`
     : (params.get("question") ?? "").slice(0, 1000);
   const allowed =
-    navigation?.categories.some((category) => category.id === "assistant") &&
-    access.data?.can("Assistant.View") &&
-    (access.data.can("Report.View") || access.data.can("Report.ViewAll"));
+    navigation?.categories.some((category) => category.id === "assistant") && access.data?.can("Assistant.View");
 
   if (!navigation || access.isPending) return <p role="status">در حال بررسی دسترسی…</p>;
   if (!allowed) return <ErrorState message="دستیار هوشمند در محدودهٔ دسترسی شما در دسترس نیست." />;
@@ -168,6 +166,9 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
               }}
             >
               <label htmlFor="assistant-question-input">چه چیزی را بررسی کنیم؟</label>
+              {capabilities.data?.mode === "personal" && (
+                <small className="assistant-scope-note">فقط اطلاعات و اقدام‌های مرتبط با خودتان بررسی می‌شود.</small>
+              )}
               <textarea
                 id="assistant-question-input"
                 ref={input}
@@ -233,6 +234,7 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
                 )}
                 {capabilities.data && (
                   <QuestionLibrary
+                    personal={capabilities.data.mode === "personal"}
                     items={capabilities.data.capabilities}
                     disabled={pending}
                     onChoose={(text) => {

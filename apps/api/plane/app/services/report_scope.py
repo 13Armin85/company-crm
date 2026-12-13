@@ -22,6 +22,9 @@ belongs to a person in scope (its active assignees, or its creator when it has n
 
 Out-of-scope ids in a filter are dropped silently (the result is narrowed, never an
 error), identically in the page, the counts and the file export.
+
+A validated personal-assistant request is always limited to the viewer and their
+personal ticket participation, regardless of report or management grants elsewhere.
 """
 
 from dataclasses import dataclass, field
@@ -75,6 +78,10 @@ def team_allowed(viewer, workspace, source=None, request=None):
 
 
 def people_scope(viewer, workspace, *, source=None, request=None, team=True, allow_all=True):
+    from .assistant_policy import personal
+    if personal(viewer, workspace, request):
+        # Personal assistant queries need no organization-wide member/delegation scan.
+        return Scope(viewer.id, frozenset({viewer.id}))
     members = _members(workspace)
     ids = {viewer.id}
     if team and allow_all and has_permission(viewer, workspace, "Report.ViewAll", request=request):
@@ -119,4 +126,8 @@ def ticket_rows(viewer, workspace, scope, request=None):
     )
     # Portal submissions may have neither a staff creator nor an assignee yet. Report.ViewAll
     # includes that queue, while ticket visibility still limits the result.
+    from .assistant_policy import personal
+    if personal(viewer, workspace, request):
+        from .task_visibility import personal_issue_q
+        return rows.filter(personal_issue_q(viewer, workspace)).distinct()
     return (rows if scope.all_people else rows.filter(owner_q(list(scope.user_ids)))).distinct()

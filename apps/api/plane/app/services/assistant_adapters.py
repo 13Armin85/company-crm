@@ -45,7 +45,12 @@ EMAIL = re.compile(r"[^\s<>]+@[^\s<>]+")
 
 
 def source_allowed(intent, viewer, workspace, request=None):
+    from .assistant_policy import PERSONAL_TITLES, is_admin
+    if not is_admin(viewer, workspace, request) and intent.key not in PERSONAL_TITLES:
+        return False
     codes = REQUIREMENTS.get(intent.source)
+    if intent.key == "workflow.inbox":
+        codes = ("Workflow.View", "Dashboard.Personal.Manage")
     if intent.source in TICKET_SOURCES | {"extensions", "customer_tickets", "ticket_events", "ticket_delay"}:
         codes = ("Issue.View",)
     return not codes or any(has_permission(viewer, workspace, code, request=request) for code in codes)
@@ -72,7 +77,11 @@ def projects_for(workspace, viewer, request):
     rows = Project.objects.filter(workspace=workspace)
     if not has_permission(viewer, workspace, "Project.View", request=request):
         return rows.none()
-    return visible_projects(rows, viewer, workspace.slug)
+    rows = visible_projects(rows, viewer, workspace.slug)
+    from .assistant_policy import personal
+    if personal(viewer, workspace, request):
+        rows = rows.filter(project_projectmember__member=viewer, project_projectmember__is_active=True).distinct()
+    return rows
 
 
 def resolve_project(workspace, viewer, request, query):

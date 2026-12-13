@@ -24,6 +24,7 @@ class AssistantEndpoint(EngineAPIView):
         return Response(
             {
                 "capabilities": assistant.capabilities(workspace, request),
+                "mode": 'organization' if assistant.assistant_policy.is_admin(request.user, workspace, request) else 'personal',
                 "can_insights": assistant_insights.allowed(workspace, request),
             }
         )

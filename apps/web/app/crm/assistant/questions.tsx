@@ -39,10 +39,12 @@ export function QuestionLibrary({
   items,
   disabled,
   onChoose,
+  personal = false,
 }: {
   items: Capability[];
   disabled: boolean;
   onChoose: (question: string) => void;
+  personal?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const [group, setGroup] = useState("all");
@@ -50,7 +52,7 @@ export function QuestionLibrary({
   return (
     <section className="assistant-library" aria-label="فهرست پرسش‌ها">
       <div className="assistant-library-heading">
-        <h2>موضوعی برای شروع</h2>
+        <h2>{personal ? "از کارهای خودتان شروع کنید" : "موضوعی برای شروع"}</h2>
         <span>{items.length.toLocaleString("fa-IR")} پرسش</span>
       </div>
       <label className="assistant-library-search">
@@ -67,7 +69,17 @@ export function QuestionLibrary({
           .filter(([key]) => key === "all" || items.some((item) => questionGroup(item.intent) === key))
           .map(([key, title]) => (
             <button type="button" key={key} aria-pressed={group === key} onClick={() => setGroup(key)}>
-              {title}
+              {personal
+                ? (
+                    {
+                      tickets: "کارهای من",
+                      daily: "گزارش‌های من",
+                      people: "برنامه و مرخصی من",
+                      workflow: "اقدام‌های من",
+                      other: "راهنمای من",
+                    } as Record<string, string>
+                  )[key] || title
+                : title}
             </button>
           ))}
       </div>

@@ -28,6 +28,7 @@ export interface Metric {
 }
 
 export interface AssistantSummary {
+  mode?: "personal" | "organization";
   as_of: string;
   metrics: Metric[];
 }
@@ -82,7 +83,9 @@ export function useAssistantCapabilities(enabled: boolean) {
     enabled: Boolean(slug) && enabled,
     retry: false,
     gcTime: 0,
-    queryFn: async ({ signal }): Promise<{ capabilities: Capability[]; can_insights: boolean }> =>
+    queryFn: async ({
+      signal,
+    }): Promise<{ capabilities: Capability[]; can_insights: boolean; mode?: "personal" | "organization" }> =>
       (await api.get(`${assistantUrl(slug)}capabilities/`, { signal })).data,
   });
 }

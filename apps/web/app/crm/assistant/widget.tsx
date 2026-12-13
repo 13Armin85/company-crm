@@ -35,7 +35,9 @@ export function AssistantChatView({
   return (
     <div className="assistant-widget assistant-chat-widget">
       <div ref={messages} className="assistant-widget-messages" role="log" aria-label="گفت‌وگو با دستیار">
-        {!turns.length && <p className="assistant-subtitle">همین‌جا دربارهٔ کارها، پروژه‌ها و گزارش‌ها سؤال کنید.</p>}
+        {!turns.length && (
+          <p className="assistant-subtitle">پرسش خود را بنویسید یا یکی از موارد نیازمند پیگیری را انتخاب کنید.</p>
+        )}
         {!turns.length && <AssistantSuggestions compact onAsk={onAsk} />}
         {turns.map((turn) => (
           <div key={turn.id} className="assistant-widget-turn">

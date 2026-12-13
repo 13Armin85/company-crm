@@ -14,6 +14,8 @@ def source(keyword):
         tickets=ctx.cap(rows.order_by('-updated_at','id'))
         numbers=report._ticket_numbers(ctx.workspace,[row.pk for row in tickets])
         results=[{'kind':'تیکت','number':report._number(numbers,row),'title':row.name,'updated_at':row.updated_at,'_link':f'/edit/ticket/{row.pk}'} for row in tickets]
+        from .assistant_policy import personal
+        if personal(ctx.viewer,ctx.workspace,ctx.request):return results
         for row in build_records(ctx,search=keyword):
             results.append({'kind':row['entity'],'number':row['number'],'title':row['title'],'updated_at':row['updated_at'],'_link':row['_link']})
         for row in build_projects(ctx):

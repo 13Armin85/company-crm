@@ -13,6 +13,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from . import report_sources as reports
 from .access_control import has_permission
+from . import assistant_policy
 from .assistant_adapters import adapter, redact_contact_labels, source_allowed
 from .assistant_query import INTENTS, QueryError, QuerySpec, date_range, parse, suggested_intents
 from .entity_view_export import jalali
@@ -38,6 +39,24 @@ BRIEFING = (
     (QuerySpec("routing.queue"), "کارهای در صف ارجاع", "کار", "medium"),
     (QuerySpec("quotes.expiring"), "برآوردهای منتظر تصمیم نزدیک انقضا", "برآورد", "medium"),
 )
+PERSONAL_BRIEFING = (
+    (QuerySpec('tickets.overdue'), 'کارهای عقب‌افتادهٔ من', 'کار', 'high'),
+    (QuerySpec('tickets.near_due'), 'مهلت‌های نزدیک من', 'کار', 'high'),
+    (QuerySpec('workflow.inbox'), 'اقدام‌های منتظر من', 'اقدام', 'high'),
+    (QuerySpec('extensions.pending'), 'تمدیدهای مرتبط با من در انتظار تصمیم', 'درخواست', 'medium'),
+    (QuerySpec('daily.missing'), 'گزارش روزانهٔ ثبت‌نشدهٔ من', 'گزارش', 'medium'),
+    (QuerySpec('tickets.not_started'), 'کارهای شروع‌نشدهٔ من', 'کار', 'medium'),
+    (QuerySpec('notifications.pending'), 'اعلان‌های نخواندهٔ من', 'اعلان', 'medium'),
+)
+PERSONAL_ACTIONS = {
+    'tickets.overdue': 'مانع کار را مشخص کنید و در صورت نیاز از صفحهٔ تیکت درخواست تمدید بفرستید.',
+    'tickets.near_due': 'کارهای نزدیک موعد را مرور کنید و رسیدگی به آن‌ها را در اولویت بگذارید.',
+    'workflow.inbox': 'پرونده را باز کنید و اقدام یا تصمیمی را که منتظر شماست انجام دهید.',
+    'extensions.pending': 'وضعیت درخواست تمدید یا تصمیم منتظر خودتان را پیگیری کنید.',
+    'daily.missing': 'گزارش روزانهٔ خود را تکمیل و ثبت نهایی کنید.',
+    'tickets.not_started': 'برای شروع کارهای واگذارشده برنامه‌ریزی کنید.',
+    'notifications.pending': 'صندوق ورودی را باز کنید و اعلان‌های نخواندهٔ خود را بررسی کنید.',
+}
 METRIC_FIELDS = {
     "daily.help": "help_count",
     "daily.blockers": "blocker_count",
@@ -91,16 +110,14 @@ def enabled(request, workspace):
     return (
         settings.CRM_ASSISTANT_ENABLED
         and has_permission(viewer, workspace, "Assistant.View", request=request)
-        and (
-            has_permission(viewer, workspace, "Report.View", request=request)
-            or has_permission(viewer, workspace, "Report.ViewAll", request=request)
-        )
+        and not viewer.is_bot
     )
 
 
 def require_enabled(request, workspace):
     if not enabled(request, workspace):
         raise PermissionDenied("دستیار هوشمند در محدودهٔ دسترسی شما در دسترس نیست.")
+    assistant_policy.bind(request, workspace)
 
 
 def context_token(workspace, viewer, spec):
@@ -119,9 +136,10 @@ def read_context(token, workspace, viewer):
 
 def capabilities(workspace, request):
     require_enabled(request, workspace)
+    items = [INTENTS[key] for key in assistant_policy.PERSONAL_TITLES] if assistant_policy.personal(request.user, workspace, request) else INTENTS.values()
     return [
-        {"intent": item.key, "title": item.title, "examples": list(item.examples)}
-        for item in INTENTS.values()
+        assistant_policy.capability(item, workspace, request)
+        for item in items
         if source_allowed(item, request.user, workspace, request)
     ]
 
@@ -171,6 +189,9 @@ def _definition(intent, spec, columns, sort, period):
 
 
 def report_plan(workspace, request, spec, now):
+    if assistant_policy.bound_mode(request.user, workspace, request) is None:
+        require_enabled(request, workspace)
+    spec = assistant_policy.authorize(spec, workspace, request)
     viewer = request.user
     intent = INTENTS[spec.intent]
     if not source_allowed(intent, viewer, workspace, request):
@@ -233,7 +254,8 @@ def briefing(workspace, request, now=None, query=None):
     require_enabled(request, workspace)
     now = now or timezone.now()
     metrics = []
-    for spec, label, unit, severity in BRIEFING:
+    personal = assistant_policy.personal(request.user, workspace, request)
+    for spec, label, unit, severity in (PERSONAL_BRIEFING if personal else BRIEFING):
         if query:
             if query.project and INTENTS[spec.intent].source not in {'tickets','created','completed','deadlines','projects'}:continue
             if query.person and INTENTS[spec.intent].source not in {'tickets','created','completed','deadlines','people_activity','daily_reports'}:continue
@@ -256,12 +278,12 @@ def briefing(workspace, request, now=None, query=None):
                 "value": count,
                 "severity": severity,
                 "method": METHODS.get(spec.intent, result["aggregates"][-1]["method"]),
-                "action": SUGGESTED_ACTIONS[spec.intent] if count else None,
-                "question": INTENTS[spec.intent].examples[0] + (" فوری" if spec.priority else ""),
+                "action": (PERSONAL_ACTIONS if personal else SUGGESTED_ACTIONS)[spec.intent] if count else None,
+                "question": assistant_policy.capability(INTENTS[spec.intent], workspace, request)['examples'][0] + (" فوری" if spec.priority else ""),
                 "evidence": [row for row in result["rows"] if row["link"]],
             }
         )
-    return {"as_of": now.astimezone(calendar_zone(workspace)).isoformat(), "metrics": metrics}
+    return {"as_of": now.astimezone(calendar_zone(workspace)).isoformat(), "mode": 'personal' if personal else 'organization', "metrics": metrics}
 
 
 def answer(workspace, request, *, question="", token="", page=1):
@@ -298,13 +320,15 @@ def answer(workspace, request, *, question="", token="", page=1):
             spec = read_context(token, workspace, viewer) if token else None
         if spec is None:
             raise QueryError("یک سؤال وارد کنید.")
+        spec = assistant_policy.authorize(spec, workspace, request)
         intent = INTENTS[spec.intent]
+        title = assistant_policy.capability(intent, workspace, request)['title']
         if intent.source == "briefing":
             return {
                 **base,
                 "status": "ok",
                 "intent": spec.intent,
-                "answer_fa": intent.title,
+                "answer_fa": title,
                 "metrics": briefing(workspace, request, now, spec)["metrics"],
             }
         if intent.source == "catalog":
@@ -312,7 +336,7 @@ def answer(workspace, request, *, question="", token="", page=1):
                 **base,
                 "status": "ok",
                 "intent": spec.intent,
-                "answer_fa": intent.title,
+                "answer_fa": title,
                 "capabilities": capabilities(workspace, request),
             }
         if intent.source == "scope":
@@ -323,7 +347,7 @@ def answer(workspace, request, *, question="", token="", page=1):
                 **base,
                 "status": "ok",
                 "intent": spec.intent,
-                "answer_fa": intent.title,
+                "answer_fa": title,
                 "scope": {"team": effective.team, "all": effective.all_people, "people": len(effective.user_ids)},
                 "limitations": ["هر منبع علاوه بر این دامنه، مجوز مشاهدهٔ رکوردهای خود را بررسی می‌کند."],
             }
@@ -339,12 +363,14 @@ def answer(workspace, request, *, question="", token="", page=1):
                 "/leave-requests",
                 "/workflow-inbox",
             }
+            if assistant_policy.personal(viewer, workspace, request):
+                allowed &= {"/my-work", "/daily-report", "/leave-requests", "/workflow-inbox"}
             document = navigation_payload(request, workspace)
             return {
                 **base,
                 "status": "ok",
                 "intent": spec.intent,
-                "answer_fa": intent.title,
+                "answer_fa": title,
                 "links": [
                     {"label": item["label"], "to": item["to"]}
                     for category in document["categories"]
@@ -355,6 +381,8 @@ def answer(workspace, request, *, question="", token="", page=1):
         result = _run(workspace, request, spec, now, page)
     except (QueryError, PermissionDenied, ValidationError, reports.TooLarge, OperationalError) as error:
         status, message = _failure(error)
+        if isinstance(error, PermissionDenied) and assistant_policy.personal(viewer, workspace, request):
+            message = "دستیار شخصی فقط اطلاعات و اقدام‌های مرتبط با خودتان را بررسی می‌کند."
         logger.info(
             "assistant_query workspace=%s actor=%s status=%s request_id=%s", workspace.id, viewer.id, status, request_id
         )
@@ -393,14 +421,14 @@ def answer(workspace, request, *, question="", token="", page=1):
         **base,
         "status": "ok" if result["total"] else "no_data",
         "intent": spec.intent,
-        "answer_fa": intent.title if result["total"] else f"{intent.title} در این دامنه یافت نشد.",
+        "answer_fa": title if result['total'] else f"{title} در این دامنه یافت نشد.",
         "scope": result["scope"],
         "range": result["range"],
         "context": context_token(workspace, viewer, spec),
         "metrics": [
             {
                 "key": spec.intent,
-                "label": intent.title,
+                "label": title,
                 "value": str(result["aggregates"][-1]["value"])
                 if spec.intent == "quotes.amounts" and result["total"]
                 else result["aggregates"][-1]["value"],

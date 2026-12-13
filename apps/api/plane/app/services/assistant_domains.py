@@ -205,6 +205,9 @@ def workflow_source(intent):
                 for item in delegation_context(ctx.workspace, ctx.now).values()
                 if item["user_id"] == ctx.viewer.id
             }
+            from .assistant_policy import personal
+            if personal(ctx.viewer, ctx.workspace, ctx.request):
+                delegates = set()
             rows = rows.filter(
                 Q(step_runs__assignee_id__in={ctx.viewer.id, *delegates})
                 | Q(step_runs__assignee__isnull=True, step_runs__candidate_ids__contains=[str(ctx.viewer.id)]),

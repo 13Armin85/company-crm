@@ -100,11 +100,12 @@ def test_signed_context_bound_to_actor_and_workspace_and_rejected_without_grants
             assistant.read_context(token, ws, user)
     unauthorized = APIClient()
     unauthorized.force_authenticate(other)
-    for path in ("assistant/capabilities/", "assistant/summary/", "assistant/insights/"):
-        assert unauthorized.get(endpoint(workspace, path)).status_code == 403
-    assert (
-        unauthorized.post(endpoint(workspace, "assistant/ask/"), {"context": token}, format="json").status_code == 403
-    )
+    for path in ("assistant/capabilities/", "assistant/summary/"):
+        assert unauthorized.get(endpoint(workspace, path)).status_code == 200
+    assert unauthorized.get(endpoint(workspace, "assistant/insights/")).status_code == 403
+    replay = unauthorized.post(endpoint(workspace, "assistant/ask/"), {"context": token}, format="json")
+    assert replay.status_code == 200 and replay.data["status"] == "clarification_required"
+    assert "table" not in replay.data
     assert client.post(endpoint(workspace, "assistant/ask/"), {"definition": {}}, format="json").status_code == 400
     separate = Workspace.objects.create(name="Separate Workspace", owner=other, slug="assistant-other-workspace")
     assert client.post(endpoint(separate, "assistant/ask/"), {"context": token}, format="json").status_code == 403

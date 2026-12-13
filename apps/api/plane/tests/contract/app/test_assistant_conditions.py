@@ -39,15 +39,17 @@ def test_activity_and_automatic_suggestions_cannot_expose_another_person(org):
     hidden=ticket(org,org['outsider'],name='اصفهان محرمانه',creator=org['outsider'])
     req=SimpleNamespace(user=viewer)
     result=assistant.answer(w,req,question='فعالیت افراد')
-    assert result['status']=='ok',result
-    assert result['table']['total']==1
+    assert result['status']=='forbidden',result
+    assert 'table' not in result
     assert 'outsider' not in str(result)
     result=assistant.answer(w,SimpleNamespace(user=viewer),question='اصفهان')
     assert result['table']['total']==1 and str(hidden.id) not in str(result)
     forbidden=assistant.answer(w,SimpleNamespace(user=viewer),question=f'فعالیت افراد فرد «{org["outsider"].id}»')
-    assert forbidden['status']=='no_data'
+    assert forbidden['status']=='forbidden'
     summary=assistant.briefing(w,SimpleNamespace(user=viewer))
-    assert {'workload.idle','workload.decline','tickets.stale'} <= {row['key'] for row in summary['metrics']}
+    assert summary['mode']=='personal'
+    assert {'tickets.overdue','tickets.near_due','daily.missing'} <= {row['key'] for row in summary['metrics']}
+    assert not {'workload.idle','workload.decline'} & {row['key'] for row in summary['metrics']}
 
 
 @override_settings(CRM_ASSISTANT_ENABLED=True)

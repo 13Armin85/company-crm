@@ -11,6 +11,7 @@ export function AssistantSuggestions({
   enabled?: boolean;
 }) {
   const result = useAssistantSummary(enabled);
+  const personal = result.data?.mode === "personal";
   const available = (result.data?.metrics || []).filter(
     (item) => item.status === "ok" && typeof item.value === "number" && item.value > 0
   );
@@ -21,10 +22,10 @@ export function AssistantSuggestions({
   return (
     <section
       className={`assistant-live-suggestions${compact ? " is-compact" : ""}`}
-      aria-label="پیشنهاد برای بهبود سازمان"
+      aria-label={personal ? "پیگیری‌های شخصی من" : "پیشنهاد برای بهبود سازمان"}
     >
-      <h3>پیشنهاد برای بهبود</h3>
-      <p>بر اساس داده‌های قابل مشاهدهٔ شما</p>
+      <h3>{personal ? "نیازمند پیگیری من" : "پیشنهاد برای بهبود"}</h3>
+      <p>{personal ? "موعدها، اقدام‌ها و موارد مربوط به خودتان" : "بر اساس داده‌های قابل مشاهدهٔ شما"}</p>
       {result.isPending ? (
         <p role="status">در حال بررسی داده‌های قابل مشاهده…</p>
       ) : result.isError ? (

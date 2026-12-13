@@ -50,6 +50,11 @@ def _spec(entry):
 
 
 def _allowed(workspace, request, spec):
+    from .assistant_policy import authorize
+    try:
+        authorize(spec, workspace, request)
+    except PermissionDenied:
+        return False
     intent = INTENTS.get(spec.intent)
     if not intent or not source_allowed(intent, request.user, workspace, request):
         return False
@@ -63,7 +68,7 @@ def list_saved(workspace, request):
     return [
         {
             "id": entry["id"],
-            "title": INTENTS[spec.intent].title,
+            "title": assistant.assistant_policy.capability(INTENTS[spec.intent], workspace, request)["title"],
             "saved_at": entry["saved_at"],
             "expires_at": entry["expires_at"],
         }

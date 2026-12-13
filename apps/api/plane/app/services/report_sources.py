@@ -1951,6 +1951,9 @@ def groups(source, definition, rows, zone):
 
 
 def require_view(viewer, workspace, request=None):
+    from .assistant_policy import bound_mode
+    if bound_mode(viewer, workspace, request) in {'self', 'admin'}:
+        return
     if not has_permission(viewer, workspace, "Report.View", request=request) and not has_permission(
         viewer, workspace, "Report.ViewAll", request=request
     ):
@@ -1965,6 +1968,9 @@ def _statement_timeout():
 
 def compute(workspace, viewer, source, definition, request=None, now=None, limit=None, scope_mode="auto"):
     """Scope + range + rows for a *validated* definition; recomputed on every call (never cached)."""
+    from .assistant_policy import personal
+    if personal(viewer, workspace, request):
+        scope_mode = 'self'
     now = now or timezone.now()
     settings = reports.policy(workspace)
     date_from, date_to = resolve_range(definition["range"], workspace, settings["report_range_days"], now)

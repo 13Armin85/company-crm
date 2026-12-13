@@ -13,7 +13,8 @@ export interface PermissionExplanation {
     | "no_access"
     | "admin_only"
     | "project_responsibility"
-    | "organizational_management";
+    | "organizational_management"
+    | "personal_assistant";
   role_ids?: string[];
   role_names?: string[];
   exception_id?: string;

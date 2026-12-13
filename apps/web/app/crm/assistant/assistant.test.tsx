@@ -119,10 +119,11 @@ it("allows typed chat and renders answers safely inside the widget", () => {
   expect(markup).toContain("ارسال");
 });
 
-it("requires both the assistant and report gates on categorized and direct paths", () => {
+it("opens personal assistant without granting the reports module", () => {
   const allowed = new Set(["Assistant.View"]);
   const can = (code: string) => allowed.has(code);
-  expect(canAccessPath("/assistant", can)).toBe(false);
+  expect(canAccessPath("/assistant", can)).toBe(true);
+  expect(canAccessPath("/reports", can)).toBe(false);
   allowed.add("Report.ViewAll");
   expect(canAccessPath("/sections/assistant/assistant", can)).toBe(true);
   allowed.delete("Assistant.View");
@@ -146,6 +147,52 @@ it("lists available questions with search and category filters", () => {
   expect(markup).toContain('aria-label="جست‌وجو در پرسش‌ها"');
   expect(markup).toContain("کارهای دیرکرده");
   expect(markup).not.toContain("<details");
+});
+
+it("labels ordinary members' questions as personal work and actions", () => {
+  const markup = renderToStaticMarkup(
+    <QuestionLibrary
+      personal
+      disabled={false}
+      onChoose={() => {}}
+      items={[
+        { intent: "tickets.overdue", title: "کدام کارهایم عقب افتاده‌اند؟", examples: ["تیکت های عقب افتاده من"] },
+        { intent: "calendar.today", title: "برنامه امروز من", examples: ["تقویم کاری من"] },
+        { intent: "workflow.inbox", title: "منتظر اقدام من", examples: ["کارتابل گردش کار من"] },
+      ]}
+    />
+  );
+  expect(markup).toContain("از کارهای خودتان شروع کنید");
+  expect(markup).toContain("کارهای من");
+  expect(markup).toContain("برنامه و مرخصی من");
+  expect(markup).toContain("اقدام‌های من");
+  expect(markup).not.toContain("تیم و سازمان");
+});
+
+it("shows personal follow-ups and evidence actions instead of organization suggestions", () => {
+  const client = new QueryClient();
+  client.setQueryData(["crm-assistant-summary", ""], {
+    mode: "personal",
+    metrics: [
+      {
+        key: "tickets.overdue",
+        label: "کار عقب‌افتاده من",
+        status: "ok",
+        value: 1,
+        severity: "high",
+        action: "درخواست تمدید را از تیکت ثبت کنید.",
+        question: "تیکت های عقب افتاده من",
+      },
+    ],
+  });
+  const markup = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <AssistantSuggestions onAsk={() => {}} />
+    </QueryClientProvider>
+  );
+  expect(markup).toContain("نیازمند پیگیری من");
+  expect(markup).toContain("درخواست تمدید را از تیکت ثبت کنید.");
+  expect(markup).not.toContain("پیشنهاد برای بهبود");
 });
 
 it("renders result rows as plain text and shows the permitted record link", () => {

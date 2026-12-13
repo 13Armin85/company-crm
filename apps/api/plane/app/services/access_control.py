@@ -188,6 +188,9 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
         for row in exceptions:
             if row["effect"] == effect:
                 sources[row["permission__code"]] = {"source": source, "exception_id": str(row["id"])}
+    # Every active member has a personal assistant, without granting the reports module.
+    if not user.is_bot and sources.get('Assistant.View', {}).get('source') != 'user_deny':
+        sources['Assistant.View'] = {'source': 'personal_assistant'}
     if "admin" not in system_roles:
         for code in ADMIN_ONLY_PERMISSIONS:
             sources[code] = {"source": "admin_only"}
