@@ -2,6 +2,8 @@
 
 import re
 import unicodedata
+from difflib import SequenceMatcher
+from functools import lru_cache
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
@@ -620,10 +622,110 @@ def _choose(text):
         ((normalize(example), intent.key) for intent in INTENTS.values() for example in intent.examples),
         key=lambda item: -len(item[0]),
     )
-    return _extract(text, ((re.escape(phrase), key) for phrase, key in candidates))
+    remainder, key = _extract(text, ((re.escape(phrase), key) for phrase, key in candidates))
+    if key and not _meaning_tokens(remainder):
+        return "", key
+    # Word order and plural spacing do not change the report being requested.
+    tokens = _meaning_tokens(text)
+    matches = [(len(words), intent) for phrase, intent in candidates
+               if (words := _meaning_tokens(phrase)) and words == tokens]
+    if matches:
+        return "", max(matches, key=lambda match: match[0])[1]
+    return remainder, key
+
+
+FILLER = frozenset((
+    "را رو لطفا لطفاً حالا فقط برای در چند چندتا تعداد فهرست چه کدام کدوم کدوما"
+    " هستند است هست هستن داریم دارم بده نشان نشون نمایش بهم بگو برام میشه میتونی"
+    " میخوام میخواهم می خواهیم یه یک همه از که هم و ها های هایی شده شو می کنید کن ببینم لیست"
+).split())
+SYNONYMS = (
+    (r"(?:سررسید|مهلت|موعد)(?:شون|شان|ش|شونم)? (?:تموم شده|تمام شده|گذشته|گذشتن)", "دیرکرده"),
+    (r"عقب\s*افتاد(?:ه|ن|ند|ه اند)|به تعویق افتاده|تاخیر خورده|تأخیر خورده|معوق(?:ه)?", "دیرکرده"),
+    (r"گزارش(?:ات)? روزان(?:ه|ه ها)|گزارش کار روزانه", "گزارش روزانه"),
+    (r"این هفته|هفته فعلی", "هفته جاری"),
+    (r"هفته پیش", "هفته قبل"),
+    (r"این ماه جاری", "این ماه"),
+    (r"(?:چه تعداد|چند تا|چنتا)", "تعداد"),
+    (r"درحال انجام|دارن انجام میشن|دارند انجام می شوند|دارم انجام میدم", "در حال انجام"),
+    (r"تسک(?: ها| های|هایی)?|وظیفه(?: ها| های)?|tickets?|tasks?", "تیکت ها"),
+    (r"تیکت(?:ام| ?هام)|کار(?:ام| ?هام|های خودم)", "تیکت های من"),
+    (r"تیکتای|تیکت هایی|تیکتهایی|تیکتهای|تیکتها", "تیکت های"),
+    (r"کارای|کارهایی|کار هایی|کارهای|کارها", "کار های"),
+    (r"پروژ(?:ه ها|ه های|ههایی|ههای)|projects?", "پروژه ها"),
+    (r"overdue", "دیرکرده"),
+    (r"today", "امروز"),
+    (r"my", "من"),
+    (r"خودمون|بچه های تیم|اعضای تیم", "تیم"),
+)
+
+
+def _meaning_tokens(text):
+    words = []
+    for word in normalize(text).split():
+        if word in FILLER:
+            continue
+        for suffix in ("هایی", "های", "ها"):
+            if word.endswith(suffix) and len(word) > len(suffix) + 1:
+                word = word[:-len(suffix)]
+                break
+        words.append(word)
+    return frozenset(words)
+
+
+@lru_cache(maxsize=1)
+def _vocabulary():
+    words = {word for intent in INTENTS.values() for phrase in intent.examples for word in normalize(phrase).split()}
+    return words | set(GROUPS) | set(PRIORITIES) | {"پروژه", "تیکت", "دیرکرده", "روزانه", "هفته", "گذشته"}
+
+
+def natural_question(question):
+    """Normalize common phrasing and unambiguous typos; quoted values stay literal."""
+    parts = re.split(r'([«"][^»"]*[»"])', normalize(question))
+    for index in range(0, len(parts), 2):
+        text = parts[index]
+        for pattern, replacement in SYNONYMS:
+            text = re.sub(rf"(?<!\w)(?:{pattern})(?!\w)", replacement, text)
+        words = []
+        for word in text.split():
+            if len(word) >= 4 and word not in _vocabulary() and word not in FILLER and not any(c.isdigit() for c in word):
+                ranked = sorted(((SequenceMatcher(None, word, candidate).ratio(), candidate)
+                                 for candidate in _vocabulary() if abs(len(candidate)-len(word)) <= 1), reverse=True)
+                if ranked and ranked[0][0] >= 0.84 and (len(ranked) == 1 or ranked[0][0]-ranked[1][0] >= 0.08):
+                    word = ranked[0][1]
+            words.append(word)
+        parts[index] = " ".join(words)
+    return " ".join(" ".join(parts).split())
+
+
+def suggested_intents(question, limit=5):
+    text = natural_question(question)
+    tokens = _meaning_tokens(re.sub(r'[«"][^»"]*[»"]', "", text))
+    ranked = []
+    for intent in INTENTS.values():
+        score = max((len(tokens & _meaning_tokens(example)) / max(1, len(tokens | _meaning_tokens(example)))
+                     for example in intent.examples), default=0)
+        if score:
+            ranked.append((score, intent.key))
+    return [key for _, key in sorted(ranked, reverse=True)[:limit]]
 
 
 def parse(question: str, previous: QuerySpec | None = None) -> QuerySpec:
+    try:
+        return _parse(question, previous)
+    except QueryError as error:
+        if "فقط برای مشاهده" in str(error):
+            raise
+        interpreted = natural_question(question)
+        if interpreted == normalize(question):
+            raise
+        try:
+            return _parse(interpreted, previous)
+        except QueryError:
+            raise error from None
+
+
+def _parse(question: str, previous: QuerySpec | None = None) -> QuerySpec:
     text = normalize(question)
     normalized_question = text
     if not text:

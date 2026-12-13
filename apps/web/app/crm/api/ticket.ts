@@ -162,6 +162,7 @@ export interface ExtensionPreview {
 }
 
 export interface InboxExtension extends TicketExtension {
+  issue_number: string;
   issue_id: string;
   issue_name: string;
   history: TicketExtension[];
@@ -207,6 +208,8 @@ function useTicketMutation<TBody, TResult = unknown>(
       void client.invalidateQueries({ queryKey: ["task-history", slug] });
       void client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
       void client.invalidateQueries({ queryKey: ["ticket-extension-inbox", slug] });
+      void client.invalidateQueries({ queryKey: ["workflow-inbox", slug] });
+      void client.invalidateQueries({ queryKey: ["ticket-action-center", slug] });
       toastSuccess(messages.success);
     },
     onError: (error) => toastError(error, messages.error),
@@ -341,6 +344,9 @@ export const useDecideTicketExtension = (id: string) => {
       void client.invalidateQueries({ queryKey: ["ticket-core", slug, id] });
       void client.invalidateQueries({ queryKey: ["ticket-history", slug, id] });
       void client.invalidateQueries({ queryKey: ["ticket-extension-inbox", slug] });
+      void client.invalidateQueries({ queryKey: ["ticket-extension-review", slug] });
+      void client.invalidateQueries({ queryKey: ["workflow-inbox", slug] });
+      void client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
       for (const key of ["issues", "entity-engine", "dashboard-widget", "ticket-action-center"])
         void client.invalidateQueries({ queryKey: [key, slug] });
       toastSuccess(body.approve ? "تمدید تأیید شد" : "تمدید رد شد");
@@ -374,8 +380,27 @@ export function useTicketExtensionInbox(enabled = true) {
   return useQuery({
     queryKey: ["ticket-extension-inbox", slug],
     enabled: Boolean(slug) && enabled,
+    staleTime: 10000,
+    refetchInterval: enabled ? 20000 : false,
+    refetchIntervalInBackground: false,
     queryFn: async ({ signal }) =>
       (await api.get<InboxExtension[]>(`/api/workspaces/${slug}/ticket-extensions/inbox/`, { signal })).data,
+  });
+}
+
+export function useTicketExtensionReview(extensionId: string) {
+  const slug = useSlug() ?? "";
+  return useQuery({
+    queryKey: ["ticket-extension-review", slug, extensionId],
+    enabled: Boolean(slug && extensionId),
+    retry: false,
+    queryFn: async ({ signal }) =>
+      (
+        await api.get<{ id: string; title: string; number: string; extension: TicketExtension; can_decide: boolean }>(
+          `/api/workspaces/${slug}/ticket-extensions/${extensionId}/decide/`,
+          { signal }
+        )
+      ).data,
   });
 }
 

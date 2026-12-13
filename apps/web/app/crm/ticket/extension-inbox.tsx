@@ -1,22 +1,23 @@
 /** Ticket-level extension requests waiting for my decision (same "waiting for me" inbox as ticket 4). */
 import { useState } from "react";
 import { Link } from "react-router";
-import { useDecideTicketExtension, useTicketExtensionInbox } from "../api/ticket";
+import { useTicketExtensionInbox } from "../api/ticket";
 import type { InboxExtension } from "../api/ticket";
 import { errorMessage } from "../api";
 import { Button, Skeleton } from "../components";
 import { ErrorState } from "../error-state";
 import { formatWorkingMinutes } from "../workflow/model";
 import { faDigits } from "./model";
+import { ExtensionNotification } from "./deadline-actions";
 
 function Row({ row }: { row: InboxExtension }) {
-  const decide = useDecideTicketExtension(row.issue_id);
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState("");
+  const [opened, setOpened] = useState(false);
   return (
     <li className="ticket-inbox-row">
       <div>
-        <Link to={`/entities/ticket/${row.issue_id}`}>{row.issue_name}</Link>
+        <Link to={`/entities/ticket/${row.issue_id}`}>
+          <bdi>{row.issue_number}</bdi> · {row.issue_name}
+        </Link>
         <small>
           {row.requested_by} · {formatWorkingMinutes(row.minutes)} · {row.reason}
         </small>
@@ -25,37 +26,10 @@ function Row({ row }: { row: InboxExtension }) {
         </span>
         {row.history.length > 0 && <small>تمدیدهای قبلی: {faDigits(row.history.length)}</small>}
       </div>
-      {rejecting ? (
-        <form
-          className="ticket-actions"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (reason.trim()) decide.mutate({ extensionId: row.id, approve: false, reason });
-          }}
-        >
-          <input
-            aria-label="دلیل رد"
-            placeholder="دلیل رد (اجباری)"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-          />
-          <Button type="submit" variant="danger" disabled={!reason.trim() || decide.isPending}>
-            ثبت رد
-          </Button>
-          <Button variant="secondary" onClick={() => setRejecting(false)}>
-            انصراف
-          </Button>
-        </form>
-      ) : (
-        <div className="ticket-actions">
-          <Button disabled={decide.isPending} onClick={() => decide.mutate({ extensionId: row.id, approve: true })}>
-            تأیید
-          </Button>
-          <Button variant="danger" onClick={() => setRejecting(true)}>
-            رد
-          </Button>
-        </div>
-      )}
+      <Button variant="secondary" onClick={() => setOpened(true)}>
+        بررسی درخواست
+      </Button>
+      {opened && <ExtensionNotification id={row.issue_id} extensionId={row.id} onClose={() => setOpened(false)} />}
     </li>
   );
 }
@@ -70,12 +44,12 @@ export function TicketExtensionInbox() {
         onRetry={() => void inbox.refetch()}
       />
     );
-  if (!inbox.data?.length) return null;
   return (
     <section className="workflow-inbox" aria-labelledby="ticket-extension-inbox">
       <h2 id="ticket-extension-inbox">درخواست‌های تمدید موعد تیکت</h2>
+      {!inbox.data?.length && <p className="workflow-muted">درخواست تمدیدی منتظر بررسی شما نیست.</p>}
       <ul className="ticket-list">
-        {inbox.data.map((row) => (
+        {inbox.data?.map((row) => (
           <Row key={row.id} row={row} />
         ))}
       </ul>

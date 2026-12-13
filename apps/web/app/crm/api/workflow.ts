@@ -274,11 +274,11 @@ export const useRecordWorkflow = (entity: string, recordId: string, enabled = tr
   });
 };
 
-export const useWorkflowInbox = () => {
+export const useWorkflowInbox = (enabled = true) => {
   const slug = useSlug();
   return useQuery({
     queryKey: ["workflow-inbox", slug],
-    enabled: Boolean(slug),
+    enabled: Boolean(slug) && enabled,
     queryFn: async ({ signal }): Promise<{ steps: InboxItem[]; extensions: (InboxItem & ExtensionView)[] }> =>
       (await api.get(`${base(slug)}inbox/`, { signal })).data,
   });

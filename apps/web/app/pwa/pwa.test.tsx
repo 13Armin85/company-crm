@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { renderToStaticMarkup } from "react-dom/server";
 import { canApplyUpdate, isAppleMobile, secureAppUrl, visibleViewport } from "./capabilities";
-import { PwaInstallPanel, PwaInstallAction } from "./provider";
+import { PwaProvider, PwaInstallPanel, PwaInstallAction } from "./provider";
 
 const origin = "https://192.168.10.20";
 function worker() {
@@ -42,6 +42,16 @@ function worker() {
   return { handlers, store, cache, caches, self, fetch };
 }
 describe("PWA", () => {
+  it("groups the insecure installation hint controls for equal sizing", () => {
+    const html = renderToStaticMarkup(
+      <PwaProvider>
+        <span>application</span>
+      </PwaProvider>
+    );
+    expect(html).toContain('class="pwa-notice-actions"');
+    expect(html).toContain("باز کردن راهنما");
+    expect(html).toContain('aria-label="بستن راهنمای نصب"');
+  });
   it("fits the keyboard's visible area while preserving pinch zoom", () => {
     expect(visibleViewport({ height: 310.2, offsetTop: 44.1, scale: 1 })).toEqual({ height: "310px", top: "44px" });
     expect(visibleViewport({ height: 200, offsetTop: 0, scale: 2 })).toBeNull();

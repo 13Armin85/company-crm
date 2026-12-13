@@ -2,12 +2,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ workflowError: false, extensionError: false }));
+const state = vi.hoisted(() => ({
+  workflowError: false,
+  extensionError: false,
+  workflowAccess: true,
+  workflowEnabled: true,
+}));
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   errorMessage: (_error: unknown, fallback: string) => fallback,
-  useWorkspaceAccess: () => ({ data: { can: () => false } }),
+  useWorkspaceAccess: () => ({ data: { can: (code: string) => code === "Workflow.View" && state.workflowAccess } }),
 }));
 vi.mock("../components", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../components")>()),
@@ -15,13 +20,16 @@ vi.mock("../components", async (importOriginal) => ({
 }));
 vi.mock("../api/workflow", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/workflow")>()),
-  useWorkflowInbox: () => ({
-    data: { steps: [], extensions: [] },
-    isLoading: false,
-    isError: state.workflowError,
-    error: new Error("network"),
-    refetch: vi.fn(),
-  }),
+  useWorkflowInbox: (enabled = true) => {
+    state.workflowEnabled = enabled;
+    return {
+      data: { steps: [], extensions: [] },
+      isLoading: false,
+      isError: state.workflowError,
+      error: new Error("network"),
+      refetch: vi.fn(),
+    };
+  },
 }));
 vi.mock("../api/ticket", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/ticket")>()),
@@ -40,9 +48,20 @@ import { TicketExtensionInbox } from "../ticket/extension-inbox";
 beforeEach(() => {
   state.workflowError = false;
   state.extensionError = false;
+  state.workflowAccess = true;
 });
 
 describe("items awaiting my action", () => {
+  it("keeps ticket actions visible and skips workflow fetching for a personal reviewer", () => {
+    state.workflowAccess = false;
+    state.workflowError = true;
+    const html = renderToStaticMarkup(
+      <RouterProvider router={createMemoryRouter([{ path: "/", element: <WorkflowInboxPage /> }])} />
+    );
+    expect(state.workflowEnabled).toBe(false);
+    expect(html).toContain("درخواست تمدیدی منتظر بررسی شما نیست");
+    expect(html).not.toContain('class="error-state"');
+  });
   it("shows the empty state only when the workflow inbox loaded successfully", () => {
     const html = renderToStaticMarkup(
       <RouterProvider router={createMemoryRouter([{ path: "/", element: <WorkflowInboxPage /> }])} />

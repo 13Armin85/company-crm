@@ -5,6 +5,7 @@ import { canAccessPath } from "../access/permission-map";
 import { NavigationContext } from "../navigation";
 import type { NavigationDocument } from "../navigation-paths";
 import { AnswerPanel } from "./page";
+import { QuestionLibrary, filterQuestions } from "./questions";
 
 const ticket = {
   code: "issues",
@@ -32,6 +33,25 @@ it("requires both the assistant and report gates on categorized and direct paths
   expect(canAccessPath("/sections/assistant/assistant", can)).toBe(true);
   allowed.delete("Assistant.View");
   expect(canAccessPath("/assistant", can)).toBe(false);
+});
+
+it("keeps personal actions reachable without giving access to workflow data", () => {
+  expect(canAccessPath("/workflow-inbox", (code) => code === "Dashboard.Personal.Manage")).toBe(true);
+  expect(canAccessPath("/workflow-inbox", () => false)).toBe(false);
+});
+
+it("lists available questions with search and category filters", () => {
+  const items = [
+    { intent: "tickets.overdue", title: "کارهای دیرکرده", examples: ["تیکت‌های عقب افتاده"] },
+    { intent: "daily.summary", title: "گزارش روزانه", examples: ["گزارش امروز تیم"] },
+  ];
+  expect(filterQuestions(items, "tickets", "تیکت های")).toEqual([items[0]]);
+  expect(filterQuestions(items, "all", "گزارش امروز")).toEqual([items[1]]);
+  const markup = renderToStaticMarkup(<QuestionLibrary items={items} disabled={false} onChoose={() => undefined} />);
+  expect(markup).toContain('<ol class="assistant-question-list">');
+  expect(markup).toContain('aria-label="جست‌وجو در پرسش‌ها"');
+  expect(markup).toContain("کارهای دیرکرده");
+  expect(markup).not.toContain("<details");
 });
 
 it("renders result rows as plain text and shows the permitted record link", () => {

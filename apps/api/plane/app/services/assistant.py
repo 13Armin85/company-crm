@@ -14,7 +14,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from . import report_sources as reports
 from .access_control import has_permission
 from .assistant_adapters import adapter, redact_contact_labels, source_allowed
-from .assistant_query import INTENTS, QueryError, QuerySpec, date_range, parse
+from .assistant_query import INTENTS, QueryError, QuerySpec, date_range, parse, suggested_intents
 from .entity_view_export import jalali
 from .work_calendar import calendar_zone, local_today
 
@@ -334,7 +334,12 @@ def answer(workspace, request, *, question="", token="", page=1):
         logger.info(
             "assistant_query workspace=%s actor=%s status=%s request_id=%s", workspace.id, viewer.id, status, request_id
         )
-        return {**base, "status": status, "answer_fa": message}
+        suggestions = []
+        if isinstance(error, QueryError) and "فقط برای مشاهده" not in str(error):
+            keys = suggested_intents(question, limit=len(INTENTS))
+            allowed = {item["intent"]: item for item in capabilities(workspace, request)}
+            suggestions = [allowed[key] for key in keys if key in allowed][:5] or list(allowed.values())[:5]
+        return {**base, "status": status, "answer_fa": message, "capabilities": suggestions}
     logger.info(
         "assistant_query workspace=%s actor=%s intent=%s status=ok request_id=%s",
         workspace.id,

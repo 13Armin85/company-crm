@@ -159,12 +159,14 @@ export function PwaProvider({ children }: { children: ReactNode }) {
         <aside className="pwa-notice" aria-label="نصب نسخه موبایل">
           <Download size={20} />
           <span>برای نصب نسخهٔ موبایل، راهنمای اتصال امن و گواهی را باز کنید.</span>
-          <a className="button button-primary" href="/pwa-setup.html" target="_blank" rel="noopener noreferrer">
-            نصب برنامه
-          </a>
-          <button type="button" aria-label="بستن راهنمای نصب" onClick={() => setInstallHint(false)}>
-            بستن
-          </button>
+          <div className="pwa-notice-actions">
+            <a className="button button-primary" href="/pwa-setup.html" target="_blank" rel="noopener noreferrer">
+              باز کردن راهنما
+            </a>
+            <button type="button" aria-label="بستن راهنمای نصب" onClick={() => setInstallHint(false)}>
+              بستن
+            </button>
+          </div>
         </aside>
       )}
       {(offline || waiting) && (

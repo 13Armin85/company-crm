@@ -123,8 +123,9 @@ function ErrorInstances() {
 }
 
 export default function WorkflowInboxPage() {
-  const inbox = useWorkflowInbox();
   const { data: access } = useWorkspaceAccess();
+  const canWorkflow = access?.can("Workflow.View") === true;
+  const inbox = useWorkflowInbox(canWorkflow);
   return (
     <div className="workflow-inbox-page">
       <PageHeader
@@ -132,17 +133,18 @@ export default function WorkflowInboxPage() {
         title="موارد منتظر اقدام من"
         description="مرحله‌هایی که مسئول آن‌ها هستید و درخواست‌های تمدیدی که باید بررسی کنید."
       />
-      {inbox.isLoading ? (
-        <Skeleton rows={5} />
-      ) : inbox.isError ? (
-        <ErrorState
-          message={errorMessage(inbox.error, "دریافت موارد منتظر اقدام انجام نشد")}
-          onRetry={() => void inbox.refetch()}
-        />
-      ) : (
-        <WorkflowInboxList steps={inbox.data?.steps || []} extensions={inbox.data?.extensions || []} />
-      )}
       <TicketExtensionInbox />
+      {canWorkflow &&
+        (inbox.isLoading ? (
+          <Skeleton rows={5} />
+        ) : inbox.isError ? (
+          <ErrorState
+            message={errorMessage(inbox.error, "دریافت موارد منتظر اقدام انجام نشد")}
+            onRetry={() => void inbox.refetch()}
+          />
+        ) : (
+          <WorkflowInboxList steps={inbox.data?.steps || []} extensions={inbox.data?.extensions || []} />
+        ))}
       {access?.can("Workflow.ViewAll") && <ErrorInstances />}
     </div>
   );

@@ -1,5 +1,183 @@
 .assistant-page {
   color: var(--text-primary);
+  max-width: 1540px;
+  margin-inline: auto;
+}
+.assistant-intro {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 8%, var(--surface)), var(--surface));
+}
+.assistant-intro > span {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 15px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.assistant-intro h2 {
+  margin: 0 0 6px;
+}
+.assistant-intro p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.9;
+}
+.assistant-library-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.assistant-library-heading h2 {
+  margin: 0;
+}
+.assistant-library-heading > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.assistant-library > p {
+  font-size: 12px;
+  line-height: 1.9;
+}
+.assistant-library-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text-secondary);
+  background: var(--surface);
+}
+.assistant-library-search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.assistant-library-search input {
+  min-width: 0;
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+.assistant-library-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 14px 10px;
+}
+.assistant-library-groups button {
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.assistant-library-groups button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+}
+.assistant-library-results {
+  color: var(--text-secondary);
+  font-size: 11px;
+  margin-block: 10px;
+}
+.assistant-question-list {
+  display: grid;
+  gap: 5px;
+  max-height: 54dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  margin: 0;
+  padding: 0 0 0 4px;
+  list-style: none;
+}
+.assistant-question-list li {
+  min-width: 0;
+}
+.assistant-question-list button {
+  display: grid;
+  grid-template-columns: 25px minmax(0, 1fr) 17px;
+  align-items: start;
+  gap: 9px;
+  width: 100%;
+  padding: 12px 9px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.assistant-question-list button:hover {
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+.assistant-question-list button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.assistant-question-list button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.assistant-question-list strong {
+  display: block;
+  font-size: 12px;
+  line-height: 1.9;
+  font-weight: 600;
+}
+.assistant-question-list small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.8;
+}
+.assistant-question-index {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 8px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  font-size: 11px;
+}
+.assistant-question-list svg {
+  margin-block-start: 5px;
+  color: var(--text-secondary);
+}
+.assistant-library-empty {
+  padding: 20px 10px;
+  text-align: center;
+}
+.assistant-library-hint {
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border);
+  font-size: 11px;
+  line-height: 1.9;
 }
 
 .assistant-subtitle,
@@ -11,7 +189,7 @@
 
 .assistant-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(14rem, 19rem);
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 23rem);
   align-items: start;
   gap: 1rem;
   margin-block: 1rem;
@@ -27,7 +205,7 @@
 }
 
 .assistant-welcome {
-  min-height: 12rem;
+  min-height: 9rem;
   display: grid;
   place-content: center;
   justify-items: center;
@@ -66,7 +244,7 @@
 }
 
 .assistant-form {
-  margin-block-start: 1.25rem;
+  margin-block: 0 1.25rem;
 }
 
 .assistant-insights {

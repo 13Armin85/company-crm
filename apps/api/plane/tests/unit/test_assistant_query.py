@@ -56,3 +56,25 @@ class TestAssistantQuery(TestCase):
                 parse(question)
         with self.assertRaises(QueryError):
             parse("حالا تیم", parse("تعداد کارهای من"))
+
+    def test_free_wording_synonyms_typos_and_changed_word_order(self):
+        cases = [
+            ('کدوم تیکت‌هام عقب افتادن؟', 'tickets.overdue', 'self', ''),
+            ('لطفا همه تسک هایی که مهلتشون گذشته رو نشون بده', 'tickets.overdue', 'auto', ''),
+            ('میخوام تیکتای فوری معوق رو ببینم', 'tickets.overdue', 'auto', 'urgent'),
+            ('کارای خودم چند تا هستن', 'tickets.count', 'self', ''),
+            ('لطفا دیرکرده تیکت ها را نمایش بده', 'tickets.overdue', 'auto', ''),
+            ('my overdue tasks', 'tickets.overdue', 'self', ''),
+        ]
+        for text, intent, scope, priority in cases:
+            with self.subTest(question=text):
+                result = parse(text)
+                self.assertEqual((result.intent, result.scope, result.priority), (intent, scope, priority))
+        self.assertEqual(parse('تیکت های دیرکرده پرروژه «سپهر»').project, 'سپهر')
+
+    def test_literal_names_are_not_fuzzily_rewritten_and_unknown_filters_are_not_dropped(self):
+        spec = parse('میخوام جستجوی گزارش روزانه عبارت «عقب افتاده پرروژه» رو ببینم')
+        self.assertEqual(spec.keyword, 'عقب افتاده پرروژه')
+        for question in ('تسک ها رو حذف کن', 'تیکت ها sql update کن', 'تیکت ها با فیلتر محرمانه ناشناخته'):
+            with self.subTest(question=question), self.assertRaises(QueryError):
+                parse(question)

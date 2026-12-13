@@ -6,7 +6,7 @@ import { ErrorNotice } from "../error-state";
 import { errorMessage, useWorkspaceAccess } from "../api";
 import { useTicketActionCenter } from "../api/ticket-actions";
 import type { OverdueTicket } from "../api/ticket-actions";
-import { useTicketCard, useDecideTicketExtension } from "../api/ticket";
+import { useTicketExtensionReview, useDecideTicketExtension } from "../api/ticket";
 import { persianDate } from "../utils";
 import { ExtensionDialog } from "./ticket-panel";
 import { DurationInput } from "./duration-input";
@@ -94,18 +94,15 @@ export function ExtensionNotification({
   extensionId: string;
   onClose: () => void;
 }) {
-  const card = useTicketCard(id);
+  const card = useTicketExtensionReview(extensionId);
   const decision = useDecideTicketExtension(id);
-  const row = card.data?.deadline.extensions.find((item) => item.id === extensionId);
+  const row = card.data?.extension;
   const [duration, setDuration] = useState<{ days: string; hours: string }>();
   const [reason, setReason] = useState("");
   const [invalid, setInvalid] = useState("");
   const initial = durationParts(row?.minutes || 0);
   const parts = duration || { days: String(initial.days), hours: String(initial.hours) };
-  const canDecide =
-    row?.status === "pending" &&
-    card.data?.deadline.pending_extension?.id === extensionId &&
-    card.data.deadline.can.decide_extension;
+  const canDecide = row?.status === "pending" && card.data?.can_decide;
   return (
     <AccessModal title="بررسی درخواست تمدید تیکت" busy={decision.isPending} onClose={onClose}>
       {card.isLoading ? (
@@ -132,7 +129,7 @@ export function ExtensionNotification({
             });
           }}
         >
-          <strong>{card.data?.title}</strong>
+          {card.data && <OverdueTicketInfo ticket={card.data} />}
           <dl>
             <dt>درخواست‌کننده</dt>
             <dd>{row.requested_by}</dd>

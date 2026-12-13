@@ -197,6 +197,15 @@ class TicketExtensionEndpoint(TicketAPIView):
 
 
 class TicketExtensionDecisionEndpoint(TicketAPIView):
+    def get(self, request, slug, extension_id):
+        workspace = self.workspace(slug)
+        row = get_object_or_404(WorkflowExtension.objects.select_related("issue", "requested_by", "approver", "decided_by").prefetch_related("recipients"), id=extension_id, issue__workspace=workspace)
+        if not core.approver_ok(request.user, row, workspace, request):
+            raise PermissionDenied("این درخواست برای بررسی شما ارسال نشده است.")
+        from plane.db.models import EntityRecord
+        number = EntityRecord.objects.filter(workspace=workspace, entity__code="ticket", source_id=row.issue_id).values_list("number", flat=True).first()
+        return Response({"id": str(row.issue_id), "title": row.issue.name, "number": number or f"#{row.issue.sequence_id}", "extension": core.serialize_extension(row, workspace), "can_decide": row.status == "pending"})
+
     def post(self, request, slug, extension_id):
         workspace = self.workspace(slug)
         row = core.decide_extension(workspace, request.user, extension_id, request.data, request)
@@ -206,13 +215,18 @@ class TicketExtensionDecisionEndpoint(TicketAPIView):
 class TicketExtensionInboxEndpoint(TicketAPIView):
     def get(self, request, slug):
         workspace = self.workspace(slug)
+        from plane.db.models import WorkspaceMember, EntityRecord
+        if not WorkspaceMember.objects.filter(workspace=workspace, member=request.user, is_active=True, member__is_active=True).exists():
+            raise PermissionDenied()
         rows = core.pending_extensions_for(request.user, workspace)
+        numbers = dict(EntityRecord.objects.filter(workspace=workspace, entity__code="ticket", source_id__in=[row.issue_id for row in rows]).values_list("source_id", "number"))
         return Response(
             [
                 {
                     **core.serialize_extension(row, workspace),
                     "issue_id": str(row.issue_id),
                     "issue_name": row.issue.name,
+                    "issue_number": numbers.get(row.issue_id) or f"#{row.issue.sequence_id}",
                     "history": [
                         core.serialize_extension(item, workspace)
                         for item in WorkflowExtension.objects.filter(issue_id=row.issue_id)

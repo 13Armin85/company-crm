@@ -18,12 +18,13 @@ import {
   useAssistantInsights,
 } from "./api";
 import type { AssistantAnswer, Metric } from "./api";
+import { QuestionLibrary } from "./questions";
 import "../../../styles/assistant.css";
 
 const AssistantChart = lazy(() => import("./chart"));
 const timestamp = (value: string) =>
-  new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(
-    new Date(`${value.slice(0, 19)}Z`)
+  new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" }).format(
+    new Date(value)
   );
 
 export default function AssistantPage() {
@@ -125,7 +126,15 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
           )
         }
       />
-      <p className="assistant-subtitle">تحلیل داده‌های ثبت‌شده در محدودهٔ دسترسی شما</p>
+      <div className="assistant-intro">
+        <span>
+          <Sparkles size={25} aria-hidden="true" />
+        </span>
+        <div>
+          <h2>از داده‌های شرکت بپرسید</h2>
+          <p>پرسش را با زبان خودتان بنویسید؛ پاسخ، جدول و نمودار از اطلاعاتی تهیه می‌شوند که اجازهٔ دیدنشان را دارید.</p>
+        </div>
+      </div>
       {capabilities.data?.can_insights && (
         <nav className="assistant-suggestions" aria-label="بخش‌های دستیار">
           <Button
@@ -157,11 +166,47 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
       ) : (
         <div className="assistant-workspace">
           <div className="assistant-conversation">
+            <form
+              className="assistant-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submit(question);
+              }}
+            >
+              <label htmlFor="assistant-question-input">چه چیزی را بررسی کنیم؟</label>
+              <textarea
+                id="assistant-question-input"
+                ref={input}
+                value={question}
+                maxLength={1000}
+                rows={4}
+                placeholder="مثلاً کدوم تیکت‌هام عقب افتادن؟ یا این هفته چه کارهایی ثبت شده؟"
+                onChange={(event) => setQuestion(event.target.value)}
+                onKeyDown={(event) => {
+                  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                    event.preventDefault();
+                    void submit(question);
+                  }
+                }}
+              />
+              <div className="assistant-actions">
+                <small>با عبارت‌های خودتان بپرسید · {toFa(question.length)} / ۱۰۰۰</small>
+                {pending ? (
+                  <Button variant="secondary" onClick={cancel}>
+                    توقف درخواست
+                  </Button>
+                ) : (
+                  <Button icon={Send} type="submit" disabled={!question.trim()}>
+                    بررسی پرسش
+                  </Button>
+                )}
+              </div>
+            </form>
             {!lastQuestion && (
               <div className="assistant-welcome">
                 <Sparkles aria-hidden="true" size={26} />
-                <h2>چه چیزی را بررسی کنیم؟</h2>
-                <p>پرسش خود را بنویسید یا یکی از پرسش‌های آماده را انتخاب کنید.</p>
+                <h2>تصویر روشن‌تری از کارها داشته باشید</h2>
+                <p>دربارهٔ تیکت‌ها، پروژه‌ها، گزارش‌ها و تیم سؤال کنید. از فهرست کنار صفحه هم می‌توانید ایده بگیرید.</p>
               </div>
             )}
             {lastQuestion && (
@@ -182,80 +227,26 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
                 }}
               />
             )}
-            <form
-              className="assistant-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void submit(question);
-              }}
-            >
-              <label htmlFor="assistant-question-input">پرسش شما</label>
-              <textarea
-                id="assistant-question-input"
-                ref={input}
-                value={question}
-                maxLength={1000}
-                rows={3}
-                placeholder="مثلاً تیکت‌های فوری دیرکرده به تفکیک اولویت"
-                onChange={(event) => setQuestion(event.target.value)}
-              />
-              <div className="assistant-actions">
-                {pending ? (
-                  <Button variant="secondary" onClick={cancel}>
-                    توقف درخواست
-                  </Button>
-                ) : (
-                  <Button icon={Send} type="submit" disabled={!question.trim()}>
-                    ارسال پرسش
-                  </Button>
-                )}
-                <small>{toFa(question.length)} از ۱۰۰۰ نویسه</small>
-              </div>
-            </form>
           </div>
           <aside className="assistant-topics" aria-label="پرسش‌های پیشنهادی">
-            <h2>پرسش‌های پیشنهادی</h2>
             {capabilities.isPending && <p role="status">در حال دریافت پرسش‌ها…</p>}
             {capabilities.isError && (
               <ErrorState message="فهرست پرسش‌ها دریافت نشد." onRetry={() => void capabilities.refetch()} />
             )}
             {capabilities.data && (
-              <>
-                <div className="assistant-suggestions">
-                  {["briefing.daily", "tickets.overdue", "daily.summary", "projects.list"].map((key) => {
-                    const capability = capabilities.data.capabilities.find((item) => item.intent === key);
-                    return (
-                      capability && (
-                        <Button
-                          key={key}
-                          variant="secondary"
-                          disabled={pending}
-                          onClick={() => void submit(capability.examples[0])}
-                        >
-                          {capability.title}
-                        </Button>
-                      )
-                    );
-                  })}
-                </div>
-                <details>
-                  <summary>همهٔ پرسش‌های قابل اجرا</summary>
-                  <div className="assistant-suggestions">
-                    {capabilities.data.capabilities.map((item) => (
-                      <Button
-                        key={item.intent}
-                        variant="ghost"
-                        disabled={pending}
-                        onClick={() => void submit(item.examples[0])}
-                      >
-                        {item.title}
-                      </Button>
-                    ))}
-                  </div>
-                </details>
-              </>
+              <QuestionLibrary
+                items={capabilities.data.capabilities}
+                disabled={pending}
+                onChoose={(text) => {
+                  setQuestion(text);
+                  input.current?.focus();
+                  input.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+                }}
+              />
             )}
-            <p>برای فیلتر پروژه، نام یا شناسهٔ آن را در گیومه بگذارید. برای نمونه «تیکت‌های دیرکرده پروژه «سپهر»».</p>
+            <p className="assistant-library-hint">
+              برای مشخص کردن پروژه یا متن جست‌وجو، نام آن را میان «گیومه» بنویسید.
+            </p>
             <details onToggle={(event) => setHistoryOpen(event.currentTarget.open)}>
               <summary>تحلیل‌های ذخیره‌شده</summary>
               {historyOpen && history.list.isPending && <p role="status">در حال دریافت تحلیل‌ها…</p>}

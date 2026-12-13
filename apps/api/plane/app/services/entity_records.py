@@ -902,7 +902,15 @@ def validate_values(
             raise ValidationError(
                 "یک فیلد الزامی خارج از دسترسی شماست؛ تنظیمات فرم باید توسط مدیر اصلاح شود."
             )
-        if not empty(value):
+        # A partial status update must not re-select an unchanged relation the
+        # actor cannot browse. Recheck dependent references when their parent
+        # changes, so changing a project still validates its subsystem.
+        unchanged_reference = (
+            not creating and code not in submitted and value == old.get(code)
+            and field["kind"] in {"relation", "user", "unit", "role", "file"}
+            and (not config.get("depends_on") or values.get(config["depends_on"]) == old.get(config["depends_on"]))
+        )
+        if not empty(value) and not unchanged_reference:
             try:
                 validate_reference(
                     entity, user, field, value, values, old.get(code), request

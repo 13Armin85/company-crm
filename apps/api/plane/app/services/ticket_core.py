@@ -851,6 +851,10 @@ def request_extension(workspace, actor, issue_id, data, request=None, now=None):
 def approver_ok(actor, extension, workspace, request=None, now=None):
     """Only the stored approver, the assignee's direct manager, or the approver's active delegate."""
     from .workflow_engine import acting_delegate
+    from plane.db.models import WorkspaceMember
+
+    if not actor.is_active or not WorkspaceMember.objects.filter(workspace=workspace, member=actor, is_active=True).exists():
+        return False
 
     owner_ids = {extension.requested_by_id}
     primary = primary_assignee(extension.issue)

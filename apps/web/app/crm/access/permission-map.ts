@@ -49,6 +49,8 @@ export function canAccessPath(pathname: string, can: (code: string) => boolean, 
   if (pathname.startsWith("/reports")) return can(reportPermissions.view) || can(reportPermissions.viewAll);
   if (pathname === "/assistant")
     return can("Assistant.View") && (can(reportPermissions.view) || can(reportPermissions.viewAll));
+  if (pathname === "/workflow-inbox" || pathname === "/workflow-inbox/")
+    return can("Workflow.View") || can("Issue.View") || can("Dashboard.Personal.Manage");
   if (pathname.startsWith("/portal-settings")) return Object.values(portalPermissions).some(can);
   if (/^\/roles\/[^/]+\/permissions\/?$/.test(pathname)) return can("Role.View") || can("Role.Permission.Assign");
   return permissionsForPath(pathname).every(can);
