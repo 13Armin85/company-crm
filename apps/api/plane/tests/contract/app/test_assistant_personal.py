@@ -11,6 +11,7 @@ from plane.app.services import assistant, assistant_history, assistant_policy, r
 from plane.app.services.access_control import has_permission
 from plane.app.services.assistant_query import INTENTS, QuerySpec, parse
 from plane.app.services.report_scope import people_scope
+from plane.app.services.work_calendar import local_today
 from plane.db.models import DailyReport, DailyReportItem, Notification, OrganizationPermission, OrganizationRole, RolePermission, UserOrganizationRole, UserPermissionException, WorkspaceMember
 from .test_ticket_five import org, ticket, grant, client_for
 
@@ -116,7 +117,7 @@ def test_personal_briefing_contains_actionable_own_deadlines_and_no_organization
 def test_daily_report_and_notifications_stay_self_scoped_for_nonadmin_with_all_access(org):
     w, user = org['workspace'], org['manager']
     grant(user, 'Report.ViewAll', 'DailyReport.Team.View')
-    today = timezone.localdate()
+    today = local_today(w)
     for owner, text in [(user, 'مانع شخصی من'), (org['employee'], 'مانع محرمانه دیگری')]:
         report = DailyReport.objects.create(workspace=w, user=owner, work_date=today, status='submitted', submitted_at=timezone.now())
         DailyReportItem.objects.create(report=report, kind='blocker', text=text, needs_help=True)

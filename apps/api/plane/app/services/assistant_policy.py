@@ -19,6 +19,7 @@ PERSONAL_TITLES = {
     'tickets.stale': 'کدام کارهایم نیاز به پیگیری دارند؟',
     'tickets.created': 'کارهای تازهٔ مرتبط با من',
     'tickets.completed': 'کارهای پایان‌یافتهٔ من',
+    'tickets.ranking': 'رتبه‌بندی اولویت‌ها بر اساس کارهای من',
     'tickets.deadline_detail': 'جزئیات مهلت کار من',
     'tickets.delay_reason': 'دلیل ثبت‌شدهٔ تأخیر کار من',
     'routing.sent_by_me': 'کارهایی که خودم ارجاع داده‌ام',
@@ -90,6 +91,7 @@ def authorize(spec, workspace, request):
     }
     if (
         spec.intent not in PERSONAL_TITLES or spec.scope in {'team', 'all'}
+        or (spec.intent == 'tickets.ranking' and spec.dimension == 'person')
         or (spec.person and spec.person not in own_names)
     ):
         raise PermissionDenied('دستیار شخصی فقط اطلاعات و اقدام‌های مرتبط با خودتان را بررسی می‌کند.')
@@ -98,6 +100,11 @@ def authorize(spec, workspace, request):
 
 def capability(intent, workspace, request):
     if personal(request.user, workspace, request):
+        if intent.key == 'tickets.ranking':
+            return {
+                'intent': intent.key, 'title': PERSONAL_TITLES[intent.key],
+                'examples': ['رتبه بندی اولویت ها بر اساس تعداد کارهای من'],
+            }
         example = intent.examples[1] if intent.key == 'tickets.count' else intent.examples[0]
         if intent.source != 'briefing' and not example.endswith(' من'):
             example += ' من'

@@ -6,6 +6,33 @@ from plane.app.services.entity_view_export import jalali
 
 
 class TestAssistantQuery(TestCase):
+    def test_composes_natural_rankings_without_matching_catalog_sentences(self):
+        completed = parse("افرادی که بیشترین کار ها رو انجام دادن رتبه بندی کن")
+        self.assertEqual((completed.dimension, completed.measure, completed.order), ("person", "completed", "desc"))
+        bottom = parse("سه نفر با کمترین تعداد کار فوری انجام شده پروژه «مالی» در هفته قبل")
+        self.assertEqual(
+            (bottom.dimension, bottom.measure, bottom.order, bottom.limit, bottom.period, bottom.project, bottom.priority),
+            ("person", "completed", "asc", 3, "هفته قبل", "مالی", "urgent"),
+        )
+        projects = parse("پروژه ها رو از بیشترین به کمترین بر اساس کارهای باز مرتب کن")
+        self.assertEqual((projects.dimension, projects.measure, projects.order), ("project", "open", "desc"))
+        self.assertEqual(parse("فقط هفته قبل", projects).period, "هفته قبل")
+        created = parse("چه کسانی بیشترین تیکت رو این هفته ثبت کردن")
+        self.assertEqual((created.measure, created.period), ("created", "هفته جاری"))
+        own = parse("اولویت های کارهای من را از زیاد به کم رتبه بندی کن")
+        self.assertEqual((own.dimension, own.scope), ("priority", "self"))
+        for invalid in (
+            "رتبه بندی افراد بر اساس تعداد تیکت های انجام شده با سختی زیاد",
+            "۰ نفر با کمترین کارهای انجام شده",
+            "رتبه بندی افراد بر اساس کارهای نگه داشته شده در وضعیت ناشناخته",
+        ):
+            with self.subTest(question=invalid), self.assertRaises(QueryError):
+                parse(invalid)
+
+    def test_composes_ticket_count_from_topic_date_and_action(self):
+        result = parse("این هفته چند کار ثبت شده")
+        self.assertEqual((result.intent, result.period), ("tickets.created", "هفته جاری"))
+
     def test_short_topic_and_status_words_are_meaningful_queries(self):
         for text,intent,category in [('پروژه','projects.list',''),('تیم','workload.by_person',''),('گزارش','reports.catalog',''),('در حال انجام','tickets.list','in_progress'),('انجام شده','tickets.completed','')]:
             with self.subTest(question=text):

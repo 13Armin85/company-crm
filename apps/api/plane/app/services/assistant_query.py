@@ -20,6 +20,7 @@ class Intent:
 
 
 EXTRA_INTENTS = (
+    Intent("tickets.ranking", "رتبه‌بندی کارها", "ticket_ranking", ("رتبه بندی افراد بر اساس تعداد تیکت های انجام شده",)),
     Intent('search.content','جست‌وجو در اطلاعات قابل مشاهده','global_search',('جستجو در اطلاعات','جستجو در همه اطلاعات'),dated=False),
     Intent('workload.activity','فعالیت ثبت‌شدهٔ افراد','people_activity',('فعالیت افراد','وضعیت فعالیت همکاران'),default_days=7),
     Intent('workload.idle','افراد بدون کار در حال انجام','people_activity',('افراد بیکار','همکاران بدون کار در حال انجام'),(('doing','eq',0),('administrator','is',False)),dated=False),
@@ -600,6 +601,10 @@ class QuerySpec:
     keyword: str = ""
     entity: str = ""
     person: str = ""
+    dimension: str = ""
+    measure: str = ""
+    order: str = ""
+    limit: int = 0
 
 
 class QueryError(ValueError):
@@ -624,7 +629,7 @@ def _extract(text, choices):
 
 def _choose(text):
     candidates = sorted(
-        ((normalize(example), intent.key) for intent in INTENTS.values() for example in intent.examples),
+        ((normalize(example), intent.key) for intent in INTENTS.values() if intent.source != "ticket_ranking" for example in intent.examples),
         key=lambda item: -len(item[0]),
     )
     remainder, key = _extract(text, ((re.escape(phrase), key) for phrase, key in candidates))
@@ -770,7 +775,7 @@ def _parse(question: str, previous: QuerySpec | None = None) -> QuerySpec:
         raise QueryError("پرسش‌های دستیار فقط برای مشاهده و تحلیل داده‌های ثبت‌شده هستند.", "unsupported")
     if text == "گزارش امروز تیم":
         return QuerySpec("daily.summary", scope="team", period="امروز")
-    exact = next((item for item in INTENTS.values() if text in map(normalize, item.examples)), None)
+    exact = next((item for item in INTENTS.values() if item.source != "ticket_ranking" and text in map(normalize, item.examples)), None)
     if exact:
         return QuerySpec(
             exact.key, scope="self" if exact.key == "tickets.count" and text.endswith(("من", "دارم")) else "auto"
@@ -780,6 +785,9 @@ def _parse(question: str, previous: QuerySpec | None = None) -> QuerySpec:
     text, keyword = _extract_quoted(text, "عبارت")
     text, entity = _extract_quoted(text, "موجودیت", ("جستجوی",))
     text, person = _extract_quoted(text, 'فرد')
+    from .assistant_analysis import normalize_quantities, ranking, ticket_question
+
+    text = normalize_quantities(text)
     text, scope = _extract(text, (("همه افراد", "all"), ("تیم(?: من)?", "team"), ("خودم|من", "self")))
     text, period = _extract(
         text,
@@ -797,6 +805,13 @@ def _parse(question: str, previous: QuerySpec | None = None) -> QuerySpec:
         + [(f"{key}(?: ها)?", value) for key, value in PRIORITIES.items()],
     )
     text = " ".join(text.split())
+    normalized_query_text = text
+    rank = ranking(
+        text, scope=scope, period=period, priority=priority, project=project,
+        person=person, ticket=ticket, keyword=keyword, entity=entity, group=group,
+    )
+    if rank:
+        return rank
     text, intent = _choose(text)
     text, category = _extract(
         text,
@@ -819,6 +834,14 @@ def _parse(question: str, previous: QuerySpec | None = None) -> QuerySpec:
     if intent and not scope and re.search(r"(?<!\S)دارم(?!\S)", normalized_question):
         scope = "self"
     if remainder.strip():
+        if not (keyword or entity):
+            composed = ticket_question(
+                normalized_query_text, scope=scope or "auto", period=period, priority=priority,
+                project=project, person=person, ticket=ticket, group=group,
+            )
+            if composed:
+                validate_spec(composed)
+                return composed
         raise QueryError(
             "این عبارت یا فیلتر قابل تشخیص نیست. یک پرسش پیشنهادی را انتخاب کنید یا فیلترها را جداگانه اضافه کنید.",
             "unsupported",
@@ -861,6 +884,11 @@ def _extract_quoted(text, noun, keep_after=()):
 
 
 def validate_spec(spec):
+    if spec.intent == "tickets.ranking":
+        from .assistant_analysis import validate_rank
+
+        validate_rank(spec)
+        return
     if spec.person and INTENTS[spec.intent].source not in TICKET_SOURCES | {'briefing','people_activity','daily_reports','daily_items','team_schedule','leave'}:
         raise QueryError('این گزارش فیلتر فرد را نمی‌پذیرد.')
     intent = INTENTS[spec.intent]

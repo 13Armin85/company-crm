@@ -13,7 +13,8 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from . import report_sources as reports
 from .access_control import has_permission
-from . import assistant_policy
+from . import assistant_policy, assistant_ranking
+from .assistant_analysis import validate_rank
 from .assistant_adapters import adapter, redact_contact_labels, source_allowed
 from .assistant_query import INTENTS, QueryError, QuerySpec, date_range, parse, suggested_intents
 from .entity_view_export import jalali
@@ -161,7 +162,7 @@ def _definition(intent, spec, columns, sort, period):
         {"field": field, "op": op, "value": list(value) if isinstance(value, tuple) else value}
         for field, op, value in intent.filters
     ]
-    for field in ("priority", "category"):
+    for field in (() if intent.source == "ticket_ranking" else ("priority", "category")):
         if value := getattr(spec, field):
             filters.append({"field": field, "op": "ne" if value.startswith("!") else "eq", "value": value.lstrip("!")})
     aggregates = [{"fn": "count"}]
@@ -323,6 +324,9 @@ def answer(workspace, request, *, question="", token="", page=1):
         spec = assistant_policy.authorize(spec, workspace, request)
         intent = INTENTS[spec.intent]
         title = assistant_policy.capability(intent, workspace, request)['title']
+        if intent.source == "ticket_ranking":
+            validate_rank(spec)
+            title = assistant_ranking.title(spec)
         if intent.source == "briefing":
             return {
                 **base,
@@ -412,6 +416,8 @@ def answer(workspace, request, *, question="", token="", page=1):
     limitations = ["شمارش محدود به رکوردهای قابل مشاهده است."]
     if intent.source=='people_activity':
         limitations.append('این داده تعداد فعالیت‌های ثبت‌شده را مقایسه می‌کند؛ حجم و سختی کار، حضور و کارهای ثبت‌نشده در آن سنجیده نمی‌شوند.')
+    if intent.source == "ticket_ranking":
+        limitations.append(assistant_ranking.method(spec))
     group = spec.group or DEFAULT_GROUPS.get(spec.intent)
     if group and sum(group["count"] for group in result["groups"]) < result["total"]:
         limitations.append(f"نمایش گروه‌ها به {reports.MAX_GROUPS} گروه اول محدود است.")

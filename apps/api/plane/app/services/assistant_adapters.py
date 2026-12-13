@@ -39,6 +39,7 @@ REQUIREMENTS = {
     "quotes": ("Quote.Manage",),
     "org_units": ("OrganizationUnit.View",),
     'people_activity': ('Issue.View',),
+    "ticket_ranking": ("Issue.View",),
     "feedback": ("Portal.Feedback.View",),
 }
 EMAIL = re.compile(r"[^\s<>]+@[^\s<>]+")
@@ -365,6 +366,17 @@ def directory_source(intent, spec):
 
 def adapter(intent, spec, workspace, viewer, request):
     code = intent.source
+    if code == "ticket_ranking":
+        from . import assistant_ranking
+        from .assistant_analysis import validate_rank
+        from rest_framework.exceptions import PermissionDenied
+
+        validate_rank(spec)
+        if spec.dimension == "project" and not has_permission(viewer, workspace, "Project.View", request=request):
+            raise PermissionDenied()
+        project_id = resolve_project(workspace, viewer, request, spec.project) if spec.project else None
+        source = assistant_ranking.source(spec, project_id)
+        return source, source.default["columns"], source.default["sort"]
     if code in TICKET_SOURCES:
         project_id = resolve_project(workspace, viewer, request, spec.project) if spec.project else None
         show_project = has_permission(viewer, workspace, "Project.View", request=request)
