@@ -20,6 +20,8 @@ import {
 import type { AssistantAnswer, Metric } from "./api";
 import { QuestionLibrary } from "./questions";
 import { AssistantSuggestions } from "./suggestions";
+import { AssistantResources } from "./resources";
+import type { ResourceTab } from "./resources";
 import "../../../styles/assistant.css";
 
 const AssistantChart = lazy(() => import("./chart"));
@@ -52,7 +54,7 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
   const [question, setQuestion] = useState(initial);
   const [lastQuestion, setLastQuestion] = useState("");
   const [lastSavedId, setLastSavedId] = useState<string>();
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [resourceTab, setResourceTab] = useState<ResourceTab>("questions");
   const [answer, setAnswer] = useState<AssistantAnswer>();
   const [context, setContext] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -60,7 +62,7 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
   const request = useRef<AbortController | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const capabilities = useAssistantCapabilities(true);
-  const history = useAssistantHistory(historyOpen);
+  const history = useAssistantHistory(resourceTab === "saved");
   const showingInsights = params.get("tab") === "insights" && capabilities.data?.can_insights;
   useEffect(() => () => request.current?.abort(), []);
 
@@ -127,15 +129,6 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
           )
         }
       />
-      <div className="assistant-intro">
-        <span>
-          <Sparkles size={25} aria-hidden="true" />
-        </span>
-        <div>
-          <h2>از داده‌های شرکت بپرسید</h2>
-          <p>پرسش را با زبان خودتان بنویسید؛ پاسخ، جدول و نمودار از اطلاعاتی تهیه می‌شوند که اجازهٔ دیدنشان را دارید.</p>
-        </div>
-      </div>
       {capabilities.data?.can_insights && (
         <nav className="assistant-suggestions" aria-label="بخش‌های دستیار">
           <Button
@@ -180,7 +173,7 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
                 ref={input}
                 value={question}
                 maxLength={1000}
-                rows={4}
+                rows={3}
                 placeholder="مثلاً کدوم تیکت‌هام عقب افتادن؟ یا این هفته چه کارهایی ثبت شده؟"
                 onChange={(event) => setQuestion(event.target.value)}
                 onKeyDown={(event) => {
@@ -191,7 +184,7 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
                 }}
               />
               <div className="assistant-actions">
-                <small>با عبارت‌های خودتان بپرسید · {toFa(question.length)} / ۱۰۰۰</small>
+                <small>Ctrl + Enter برای ارسال · {toFa(question.length)} / ۱۰۰۰</small>
                 {pending ? (
                   <Button variant="secondary" onClick={cancel}>
                     توقف درخواست
@@ -205,9 +198,8 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
             </form>
             {!lastQuestion && (
               <div className="assistant-welcome">
-                <Sparkles aria-hidden="true" size={26} />
-                <h2>تصویر روشن‌تری از کارها داشته باشید</h2>
-                <p>دربارهٔ تیکت‌ها، پروژه‌ها، گزارش‌ها و تیم سؤال کنید. از فهرست کنار صفحه هم می‌توانید ایده بگیرید.</p>
+                <Sparkles aria-hidden="true" size={20} />
+                <p>پاسخ و تحلیل اینجا نمایش داده می‌شود؛ فقط از داده‌هایی که اجازهٔ دیدنشان را دارید.</p>
               </div>
             )}
             {lastQuestion && (
@@ -229,54 +221,59 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
               />
             )}
           </div>
-          <aside className="assistant-topics" aria-label="پرسش‌های پیشنهادی">
-            <AssistantSuggestions onAsk={(text) => void submit(text)} />
-            {capabilities.isPending && <p role="status">در حال دریافت پرسش‌ها…</p>}
-            {capabilities.isError && (
-              <ErrorState message="فهرست پرسش‌ها دریافت نشد." onRetry={() => void capabilities.refetch()} />
-            )}
-            {capabilities.data && (
-              <QuestionLibrary
-                items={capabilities.data.capabilities}
-                disabled={pending}
-                onChoose={(text) => {
-                  setQuestion(text);
-                  input.current?.focus();
-                  input.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-                }}
-              />
-            )}
-            <p className="assistant-library-hint">
-              برای مشخص کردن پروژه یا متن جست‌وجو، نام آن را میان «گیومه» بنویسید.
-            </p>
-            <details onToggle={(event) => setHistoryOpen(event.currentTarget.open)}>
-              <summary>تحلیل‌های ذخیره‌شده</summary>
-              {historyOpen && history.list.isPending && <p role="status">در حال دریافت تحلیل‌ها…</p>}
-              {history.list.isError && <p role="alert">فهرست تحلیل‌ها دریافت نشد.</p>}
-              {history.remove.isError && <p role="alert">حذف تحلیل ممکن نشد.</p>}
-              {history.list.isSuccess && history.list.data.items.length === 0 && <p>تحلیل ذخیره‌شده‌ای ندارید.</p>}
-              <ul className="assistant-saved-list">
-                {history.list.data?.items.map((item) => (
-                  <li key={item.id}>
-                    <Button
-                      variant="ghost"
-                      disabled={pending}
-                      onClick={() => void submit(item.title, undefined, item.id)}
-                    >
-                      {item.title}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      icon={Trash2}
-                      aria-label={`حذف ${item.title}`}
-                      disabled={history.remove.isPending}
-                      onClick={() => history.remove.mutate(item.id)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </aside>
+          <AssistantResources
+            active={resourceTab}
+            onChange={setResourceTab}
+            suggestions={<AssistantSuggestions onAsk={(text) => void submit(text)} />}
+            questions={
+              <>
+                {capabilities.isPending && <p role="status">در حال دریافت پرسش‌ها…</p>}
+                {capabilities.isError && (
+                  <ErrorState message="فهرست پرسش‌ها دریافت نشد." onRetry={() => void capabilities.refetch()} />
+                )}
+                {capabilities.data && (
+                  <QuestionLibrary
+                    items={capabilities.data.capabilities}
+                    disabled={pending}
+                    onChoose={(text) => {
+                      setQuestion(text);
+                      input.current?.focus();
+                      input.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                    }}
+                  />
+                )}
+              </>
+            }
+            saved={
+              <>
+                <h2>تحلیل‌های ذخیره‌شده</h2>
+                {resourceTab === "saved" && history.list.isPending && <p role="status">در حال دریافت تحلیل‌ها…</p>}
+                {history.list.isError && <p role="alert">فهرست تحلیل‌ها دریافت نشد.</p>}
+                {history.remove.isError && <p role="alert">حذف تحلیل ممکن نشد.</p>}
+                {history.list.isSuccess && history.list.data.items.length === 0 && <p>تحلیل ذخیره‌شده‌ای ندارید.</p>}
+                <ul className="assistant-saved-list">
+                  {history.list.data?.items.map((item) => (
+                    <li key={item.id}>
+                      <Button
+                        variant="ghost"
+                        disabled={pending}
+                        onClick={() => void submit(item.title, undefined, item.id)}
+                      >
+                        {item.title}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        icon={Trash2}
+                        aria-label={`حذف ${item.title}`}
+                        disabled={history.remove.isPending}
+                        onClick={() => history.remove.mutate(item.id)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </>
+            }
+          />
         </div>
       )}
     </section>

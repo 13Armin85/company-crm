@@ -9,6 +9,32 @@ import { AnswerPanel } from "./page";
 import { QuestionLibrary, filterQuestions } from "./questions";
 import { AssistantChatView } from "./widget";
 import { AssistantSuggestions } from "./suggestions";
+import { AssistantResources } from "./resources";
+import type { ResourceTab } from "./resources";
+
+it.each<ResourceTab>(["questions", "suggestions", "saved"])(
+  "keeps one resource pane active with keyboard-linked tabs when %s is selected",
+  (active) => {
+    const markup = renderToStaticMarkup(
+      <AssistantResources
+        active={active}
+        onChange={() => {}}
+        questions={<p>فهرست پرسش‌ها</p>}
+        suggestions={<p>پیشنهادها</p>}
+        saved={<p>تحلیل‌ها</p>}
+      />
+    );
+    expect(markup.match(/role="tab"/g)).toHaveLength(3);
+    expect(markup.match(/role="tabpanel"/g)).toHaveLength(3);
+    expect(markup.match(/aria-selected="true"/g)).toHaveLength(1);
+    expect(markup.match(/hidden=""/g)).toHaveLength(2);
+    expect(markup).toMatch(
+      new RegExp(`class="assistant-resource-panel is-${active}" role="tabpanel"[^>]*tabindex="0"`)
+    );
+    expect(markup).toContain("aria-controls=");
+    expect(markup).toContain("aria-labelledby=");
+  }
+);
 
 it("shows actionable live suggestions with urgent items first", () => {
   const client = new QueryClient();

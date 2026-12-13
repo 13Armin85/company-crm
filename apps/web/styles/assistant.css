@@ -2,6 +2,7 @@
   color: var(--text-primary);
   max-width: 1540px;
   margin-inline: auto;
+  width: 100%;
 }
 .assistant-live-suggestions {
   margin-block: 12px;
@@ -154,7 +155,7 @@
 .assistant-question-list {
   display: grid;
   gap: 5px;
-  max-height: 54dvh;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -223,7 +224,8 @@
   text-align: center;
 }
 .assistant-library-hint {
-  padding-block-start: 12px;
+  margin: 0;
+  padding-block-start: 8px;
   border-block-start: 1px solid var(--border);
   font-size: 11px;
   line-height: 1.9;
@@ -238,10 +240,10 @@
 
 .assistant-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 23rem);
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 21rem);
   align-items: start;
   gap: 1rem;
-  margin-block: 1rem;
+  margin-block: 0.75rem 0;
 }
 
 .assistant-conversation,
@@ -254,16 +256,119 @@
 }
 
 .assistant-welcome {
-  min-height: 9rem;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 0.6rem;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  line-height: 1.9;
 }
 
 .assistant-welcome svg {
   color: var(--accent);
+  flex-shrink: 0;
+}
+.assistant-welcome p {
+  margin: 0;
+}
+.assistant-topics {
+  position: sticky;
+  top: 1rem;
+  height: clamp(20rem, calc(100dvh - 270px), 40rem);
+  max-height: calc(100dvh - 120px);
+  padding: 0;
+  overflow: hidden;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+}
+.assistant-resource-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 8px;
+  border-block-end: 1px solid var(--border);
+}
+.assistant-resource-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 7px 3px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.assistant-resource-tabs button[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+  font-weight: 700;
+}
+.assistant-resource-tabs button:focus-visible,
+.assistant-resource-panel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.assistant-resource-panel {
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 14px;
+}
+.assistant-resource-panel[hidden] {
+  display: none;
+}
+.assistant-resource-panel.is-questions:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.assistant-resource-panel .assistant-library {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  gap: 10px;
+}
+.assistant-resource-panel .assistant-library > :not(.assistant-question-list) {
+  flex-shrink: 0;
+}
+.assistant-resource-panel .assistant-question-list {
+  flex: 1;
+}
+.assistant-resource-panel :is(.assistant-library-groups, .assistant-library-results) {
+  margin: 0;
+}
+.assistant-resource-panel .assistant-library-groups {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-block: 2px 6px;
+  scrollbar-width: thin;
+}
+.assistant-resource-panel .assistant-library-groups button {
+  flex-shrink: 0;
+}
+.assistant-resource-panel .assistant-live-suggestions {
+  margin: 0;
+}
+.assistant-resource-panel .assistant-saved-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.assistant-resource-panel .assistant-saved-list > li > .button:first-child {
+  min-width: 0;
+  white-space: normal;
+  text-align: start;
 }
 
 .assistant-page h2 {
@@ -290,6 +395,9 @@
 .assistant-widget {
   display: grid;
   gap: 0.75rem;
+}
+.assistant-topics {
+  gap: 0;
 }
 .assistant-chat-widget {
   height: 100%;
@@ -451,5 +559,16 @@
 @media (max-width: 840px) {
   .assistant-workspace {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .assistant-topics {
+    position: static;
+    height: min(32rem, 75dvh);
+    max-height: none;
+  }
+  .assistant-conversation {
+    padding: 14px;
+  }
+  .assistant-welcome {
+    padding: 10px;
   }
 }

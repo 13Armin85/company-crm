@@ -50,10 +50,9 @@ export function QuestionLibrary({
   return (
     <section className="assistant-library" aria-label="فهرست پرسش‌ها">
       <div className="assistant-library-heading">
-        <h2>از کجا شروع کنیم؟</h2>
+        <h2>موضوعی برای شروع</h2>
         <span>{items.length.toLocaleString("fa-IR")} پرسش</span>
       </div>
-      <p>با زبان خودتان بپرسید؛ این فهرست برای پیدا کردن موضوع و ایده گرفتن است.</p>
       <label className="assistant-library-search">
         <Search size={17} aria-hidden="true" />
         <input
@@ -98,6 +97,7 @@ export function QuestionLibrary({
       {!visible.length && (
         <p className="assistant-library-empty">موضوع مشابهی در فهرست نیست؛ پرسش خودتان را در کادر بنویسید.</p>
       )}
+      <p className="assistant-library-hint">یک پرسش را انتخاب کنید و قبل از ارسال، به دلخواه ویرایش کنید.</p>
     </section>
   );
 }
