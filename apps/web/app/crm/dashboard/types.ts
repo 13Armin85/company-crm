@@ -15,6 +15,7 @@ export type WidgetType =
   | "age"
   | "unassigned"
   | "team-cards"
+  | "assistant"
   | "referred-by-me";
 
 export interface DashboardWidget {

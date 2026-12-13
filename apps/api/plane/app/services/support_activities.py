@@ -180,14 +180,15 @@ def update(workspace, actor, activity_id, data, request=None):
         return row
 
 
-def visible_rows(workspace, actor, request=None):
+def visible_rows(workspace, actor, request=None, *, scope=None):
     customer = _customer_entity(workspace)
     require_action(customer, actor, "view", request)
     allowed_customers = record_queryset(customer, actor, request).values("id")
     rows = SupportActivity.objects.filter(workspace=workspace, customer_id__in=allowed_customers).filter(
         Q(issue__isnull=True) | Q(issue_id__in=visible_ticket_ids(actor, workspace, request))
     )
-    rows = rows.filter(supporter_id__in=people_scope(actor, workspace, request=request).user_ids)
+    scope = scope if scope is not None else people_scope(actor, workspace, request=request)
+    rows = rows.filter(supporter_id__in=scope.user_ids)
     return rows.select_related("customer", "customer__entity", "issue", "supporter")
 
 

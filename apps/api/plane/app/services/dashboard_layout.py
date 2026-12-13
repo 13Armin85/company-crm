@@ -30,7 +30,16 @@ WIDGETS = {
     "age": "سن رکوردها",
     "unassigned": "رکوردهای بدون مسئول",
     "team-cards": "کارت‌های تیم",
+    "assistant": "دستیار هوشمند",
 }
+
+
+def gallery(request, workspace):
+    from .assistant import enabled
+
+    can_assistant = enabled(request, workspace)
+    return [{"type": kind, "title": title} for kind, title in WIDGETS.items()
+            if kind != "assistant" or can_assistant]
 
 
 def validate_tabs(tabs, *, allow_locked=False):
@@ -125,7 +134,7 @@ def make_widget(kind, existing):
         "y": max([widget.get("y", 0) + widget.get("h", 1) for widget in existing] or [0]),
         "w": 12 if kind in {"team-cards", "table"} else 6,
         "h": 5 if kind == "team-cards" else 3,
-        "config": {
+        "config": {} if kind == "assistant" else {
             "entity": "leave" if kind == "absences" else "ticket",
             "operation": "count",
             "chart": "bar",
@@ -328,6 +337,12 @@ def add_widget(workspace, user, kind, tab_id, tabs, revision, *, role=None, requ
         raise ValidationError("نوع ویجت معتبر نیست.")
     if kind == "team-cards" and not has_permission(user, workspace, "Dashboard.Team.View", request=request):
         raise PermissionDenied()
+    if kind == "assistant":
+        from .assistant import require_enabled
+
+        if request is None:
+            raise PermissionDenied()
+        require_enabled(request, workspace)
     current = (
         DashboardConfiguration.objects.filter(workspace=workspace, role=role).first()
         if role else personal_layout(workspace, user)[0]

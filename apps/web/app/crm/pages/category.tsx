@@ -1,4 +1,4 @@
-import { Link, useParams } from "react-router";
+import { Link, Navigate, useParams } from "react-router";
 import { useNavigationDocument } from "../navigation";
 import { PageHeader } from "../components";
 import { categoryEntries } from "../navigation-paths";
@@ -10,6 +10,7 @@ export default function CategoryPage() {
   const document = useNavigationDocument();
   const category = document?.categories.find((item) => item.id === code);
   if (!category) return <NotFoundPage />;
+  if (category.id === "assistant" && category.items[0]) return <Navigate to={category.items[0].to} replace />;
   if (category.items.some((item) => item.path === "/")) return <HomePage />;
   return (
     <section>

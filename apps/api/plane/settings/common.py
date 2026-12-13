@@ -351,6 +351,7 @@ CELERY_IMPORTS = (
     # scheduled tasks
     "plane.bgtasks.daily_report_reminders",
     "plane.bgtasks.dashboard_alerts",
+    "plane.bgtasks.assistant_insights",
     "plane.bgtasks.workflow_reminders",
     "plane.bgtasks.ticket_overdue",
     "plane.bgtasks.issue_automation_task",
@@ -576,6 +577,8 @@ SCRIPT_CAPABLE_MIME_TYPES: frozenset[str] = frozenset(
 SEED_DIR = os.path.join(BASE_DIR, "seeds")
 
 ENABLE_DRF_SPECTACULAR = os.environ.get("ENABLE_DRF_SPECTACULAR", "0") == "1"
+CRM_ASSISTANT_ENABLED = os.environ.get("CRM_ASSISTANT_ENABLED", "0") == "1"
+CRM_ASSISTANT_INSIGHTS_ENABLED = os.environ.get("CRM_ASSISTANT_INSIGHTS_ENABLED", "0") == "1"
 
 if ENABLE_DRF_SPECTACULAR:
     REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "drf_spectacular.openapi.AutoSchema"

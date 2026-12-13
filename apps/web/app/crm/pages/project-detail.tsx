@@ -18,6 +18,7 @@ import {
   MoreHorizontal,
   Plus,
   Settings2,
+  Sparkles,
   Target,
   Trash2,
   Users,
@@ -52,6 +53,8 @@ import { IssueKanbanBoard } from "../kanban";
 import { useDismissMenu } from "../use-dismiss-menu";
 import { persianDate, plainText, toFa } from "../utils";
 import { ProjectResponsibles } from "./project-responsibles";
+import { useNavigationDocument } from "../navigation";
+import { categoryUrl } from "../navigation-paths";
 
 const tabs = [
   { id: "overview", label: "نمای کلی" },
@@ -80,6 +83,7 @@ export default function ProjectDetailPage() {
   const membersQuery = useMembers(undefined, id);
   const workspaceMembersQuery = useMembers();
   const { data: access } = useWorkspaceAccess();
+  const navigation = useNavigationDocument();
   const { data: currentUser } = useCurrentUser();
   const canManage = access?.can("Project.Edit") === true;
   const cyclesQuery = useCycles(id);
@@ -130,6 +134,11 @@ export default function ProjectDetailPage() {
           </div>
         </div>
         <div className="page-actions">
+          {navigation?.categories.some((category) => category.id === "assistant") && (
+            <Link className="button button-secondary" to={categoryUrl(navigation, `/assistant?project=${encodeURIComponent(id)}`)}>
+              <Sparkles aria-hidden="true" size={16} /> تحلیل پروژه
+            </Link>
+          )}
           <Link className="button button-secondary" to={`/edit/project/${id}`}>
             فرم کامل پروژه
           </Link>

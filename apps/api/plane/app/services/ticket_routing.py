@@ -11,7 +11,7 @@ ticket waits in the unassigned queue (``TicketRoleQueueEntry``).
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Exists, OuterRef, Q
 from django.utils import timezone
 
 from .crm_notifications import notify_members, notify_role_queue, notify_routed_issue
@@ -23,6 +23,7 @@ from plane.db.models import (
     IssueAssignee,
     OrganizationUnit,
     OrganizationUnitMember,
+    Project,
     TicketRoleQueueEntry,
     TicketRoutingDecision,
     TicketRoutingRule,
@@ -33,6 +34,29 @@ from plane.db.models import (
 )
 
 AUTO = object()  # routing_rule_id == "auto": the first matching rule decides
+
+
+def visible_role_queue(slug, viewer, request=None):
+    from .access_control import has_permission
+    from .project_visibility import visible_projects
+    from .ticket_core import open_q
+
+    assigned = IssueAssignee.objects.filter(issue_id=OuterRef("issue_id"), deleted_at__isnull=True)
+    projects = visible_projects(Project.objects.filter(workspace__slug=slug), viewer, slug).values("id")
+    rows = TicketRoleQueueEntry.objects.filter(
+        Q(issue__project__isnull=True) | Q(issue__project_id__in=projects),
+        issue__workspace__slug=slug, status=TicketRoleQueueEntry.Status.OPEN,
+        issue__deleted_at__isnull=True, issue__archived_at__isnull=True, issue__is_draft=False,
+        issue__assignee__isnull=True,
+    ).filter(open_q("issue__"), ~Exists(assigned)).select_related(
+        "issue", "issue__project", "rule", "required_role", "claimed_by"
+    )
+    if not has_permission(viewer, slug, "Routing.Queue.ViewAll", request=request):
+        roles = UserOrganizationRole.objects.filter(
+            workspace__slug=slug, user=viewer, is_active=True, role__is_active=True,
+        )
+        return rows.filter(required_role_id__in=roles.values("role_id"))
+    return rows
 
 
 def usable_rule(workspace, rule_id):

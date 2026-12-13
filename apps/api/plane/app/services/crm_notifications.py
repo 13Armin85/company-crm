@@ -9,7 +9,7 @@ def preference_field(sender, data=None):
     """Map a CRM event to the one optional inbox switch that controls it."""
     if sender == "crm:login":
         return "crm_security"
-    if sender in {"crm:daily-idle-summary", "crm:dashboard-team"}:
+    if sender in {"crm:daily-idle-summary", "crm:dashboard-team", "crm:assistant"}:
         return "crm_team"
     if sender == "crm:workspace_task":
         field = ((data or {}).get("issue_activity") or {}).get("field")

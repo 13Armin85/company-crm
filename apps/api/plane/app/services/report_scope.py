@@ -74,10 +74,10 @@ def team_allowed(viewer, workspace, source=None, request=None):
     return any(has_permission(viewer, workspace, code, request=request) for code in codes)
 
 
-def people_scope(viewer, workspace, *, source=None, request=None, team=True):
+def people_scope(viewer, workspace, *, source=None, request=None, team=True, allow_all=True):
     members = _members(workspace)
     ids = {viewer.id}
-    if team and has_permission(viewer, workspace, "Report.ViewAll", request=request):
+    if team and allow_all and has_permission(viewer, workspace, "Report.ViewAll", request=request):
         ids = members | {viewer.id}
         return Scope(viewer.id, frozenset(ids & (members | {viewer.id})), all_people=True, team=True)
     widened = False

@@ -278,7 +278,9 @@ export function presentNotification(item: Record<string, unknown>): Notification
     projectName: projectName ? localizeTerms(projectName) : undefined,
     entityName: !login && entityName ? localizeTerms(entityName) : undefined,
     changes: changes.length ? changes : undefined,
-    actionHref: login
+    actionHref: sender === "crm:assistant"
+      ? "/assistant?tab=insights"
+      : login
       ? "/settings?section=profile"
       : dailyReminder
         ? /^\/daily-report\?date=\d{4}-\d{2}-\d{2}$/.test(dailyLink)
@@ -289,7 +291,9 @@ export function presentNotification(item: Record<string, unknown>): Notification
           : item.entity_name === "workspace_task"
             ? "/my-work"
             : undefined,
-    actionLabel: login
+    actionLabel: sender === "crm:assistant"
+      ? "مشاهدهٔ پیشنهادها"
+      : login
       ? "مشاهده حساب کاربری"
       : dailyReminder
         ? "ثبت گزارش روزانه"

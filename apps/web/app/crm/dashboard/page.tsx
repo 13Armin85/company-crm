@@ -19,6 +19,7 @@ import {
   Search,
   Settings2,
   Share2,
+  Sparkles,
   Trash2,
   UsersRound,
   X,
@@ -53,6 +54,7 @@ const galleryGroup: Record<WidgetType, string> = {
   "team-cards": "زمان و تیم",
   links: "شخصی",
   note: "شخصی",
+  assistant: "شاخص و نمودار",
 };
 const galleryPreview: Partial<Record<WidgetType, string>> = {
   counter: "۲۴",
@@ -82,6 +84,7 @@ const widgetIcons: Record<WidgetType, typeof LayoutDashboard> = {
   activity: Activity,
   links: LayoutDashboard,
   note: LayoutDashboard,
+  assistant: Sparkles,
 };
 
 export default function DashboardPage() {

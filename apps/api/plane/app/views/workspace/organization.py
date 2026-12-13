@@ -625,35 +625,9 @@ class TicketRouteEndpoint(BaseAPIView):
 class TicketRoleQueueEndpoint(BaseAPIView):
     @require_permission("Routing.Queue.View")
     def get(self, request, slug):
-        from plane.app.services.project_visibility import visible_projects
-        from plane.app.services.ticket_core import open_q
-        from django.db.models import Exists, OuterRef
+        from plane.app.services.ticket_routing import visible_role_queue
 
-        assigned = IssueAssignee.objects.filter(issue_id=OuterRef("issue_id"), deleted_at__isnull=True)
-
-        rows = TicketRoleQueueEntry.objects.filter(
-            Q(issue__project__isnull=True)
-            | Q(
-                issue__project_id__in=visible_projects(
-                    Project.objects.filter(workspace__slug=slug), request.user, slug,
-                ).values("id")
-            ),
-            issue__workspace__slug=slug, status=TicketRoleQueueEntry.Status.OPEN,
-            issue__deleted_at__isnull=True, issue__archived_at__isnull=True, issue__is_draft=False,
-            issue__assignee__isnull=True,
-        ).filter(open_q("issue__")).annotate(has_assignee=Exists(assigned)).filter(has_assignee=False).select_related(
-            "issue", "issue__project", "rule", "required_role", "claimed_by"
-        )
-        if not has_permission(request.user, slug, "Routing.Queue.ViewAll", request=request):
-            active_roles = UserOrganizationRole.objects.filter(
-                workspace__slug=slug,
-                user=request.user,
-                is_active=True,
-                role__is_active=True,
-            )
-            rows = rows.filter(
-                required_role_id__in=active_roles.values_list("role_id", flat=True),
-            )
+        rows = visible_role_queue(slug, request.user, request)
         return Response(TicketRoleQueueEntrySerializer(rows, many=True).data)
 
 

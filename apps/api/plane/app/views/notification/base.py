@@ -54,12 +54,24 @@ def notification_entity_title():
     )
 
 
+def visible_assistant_notifications(rows, request, slug):
+    from django.conf import settings
+    from plane.app.services.assistant_insights import allowed
+    from plane.db.models import Workspace
+
+    if settings.CRM_ASSISTANT_ENABLED and settings.CRM_ASSISTANT_INSIGHTS_ENABLED:
+        workspace = Workspace.objects.filter(slug=slug).first()
+        if workspace and allowed(workspace, request):
+            return rows
+    return rows.exclude(sender="crm:assistant")
+
+
 class NotificationViewSet(BaseViewSet, BasePaginator):
     model = Notification
     serializer_class = NotificationSerializer
 
     def get_queryset(self):
-        return (
+        rows = (
             super()
             .get_queryset()
             .filter(
@@ -69,6 +81,7 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
             .select_related("workspace", "project", "triggered_by", "receiver")
             .annotate(entity_title=notification_entity_title())
         )
+        return visible_assistant_notifications(rows, self.request, self.kwargs.get("slug"))
 
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def list(self, request, slug):
@@ -81,10 +94,11 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
         all_notifications = request.GET.get("all_notifications", "false").lower() == "true"
         if all_notifications and request.GET.get("summary") == "unread":
             # The navigation badge only needs a count; serializing every notification is wasteful.
-            unread = Notification.objects.filter(
+            unread_rows = Notification.objects.filter(
                 workspace__slug=slug, receiver_id=request.user.id, read_at__isnull=True
-            ).count()
-            return Response({"unread": unread}, status=status.HTTP_200_OK)
+            )
+            return Response({"unread": visible_assistant_notifications(unread_rows, request, slug).count()},
+                            status=status.HTTP_200_OK)
         q_filters = Q()
 
         intake_issue = Issue.objects.filter(
@@ -111,7 +125,7 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
         if not all_notifications:
             notifications = notifications.filter(entity_name="issue")
         else:
-            notifications = notifications.order_by("-created_at", "-id")
+            notifications = visible_assistant_notifications(notifications, request, slug).order_by("-created_at", "-id")
 
         # Filters based on query parameters
         snoozed_filters = {
@@ -243,7 +257,7 @@ class UnreadNotificationEndpoint(BaseAPIView):
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def get(self, request, slug):
         # Watching Issues Count
-        unread_notifications_count = (
+        unread_notifications = (
             Notification.objects.filter(
                 workspace__slug=slug,
                 receiver_id=request.user.id,
@@ -252,8 +266,8 @@ class UnreadNotificationEndpoint(BaseAPIView):
                 snoozed_till__isnull=True,
             )
             .exclude(sender__icontains="mentioned")
-            .count()
         )
+        unread_notifications_count = visible_assistant_notifications(unread_notifications, request, slug).count()
 
         mention_notifications_count = Notification.objects.filter(
             workspace__slug=slug,

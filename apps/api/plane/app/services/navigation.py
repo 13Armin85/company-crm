@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from plane.app.services.access_control import has_permission
 from plane.app.services.entity_records import permission
-from plane.app.services.navigation_defaults import DEFAULT_NAVIGATION
+from plane.app.services.navigation_defaults import ASSISTANT_CATEGORY, DEFAULT_NAVIGATION
 from plane.app.services.surface_config import DESIGNABLE_SURFACES, SURFACES
 from plane.app.services.task_policy import is_workspace_administrator
 from plane.db.models import EntityType, SurfaceConfiguration
@@ -59,7 +59,7 @@ PAGE_PERMISSIONS = {
 }
 REGISTERED_ITEMS = {
     item["code"]: item
-    for category in DEFAULT_NAVIGATION["categories"]
+    for category in [*DEFAULT_NAVIGATION["categories"], ASSISTANT_CATEGORY]
     for item in category["items"]
 }
 
@@ -78,6 +78,8 @@ def navigation_document(workspace):
 
 
 def navigation_payload(request, workspace):
+    from plane.app.services.assistant import enabled as assistant_enabled
+
     document = navigation_document(workspace).definition
     can = lambda code: has_permission(request.user, workspace, code, request=request)
     is_admin = is_workspace_administrator(request.user, workspace)
@@ -85,7 +87,11 @@ def navigation_payload(request, workspace):
     categories, routes, seen = [], [], set()
     # Codes and paths are validated against the application route registry. Database
     # titles are plain text; an edited document cannot introduce executable/external URLs.
-    for raw in document.get("categories", []):
+    stored_categories = [raw for raw in document.get("categories", []) if raw.get("id") != "assistant"]
+    can_assistant = assistant_enabled(request, workspace)
+    if can_assistant:
+        stored_categories.append(ASSISTANT_CATEGORY)
+    for raw in stored_categories:
         code = raw.get("id", "")
         if (
             not isinstance(code, str)
@@ -105,6 +111,8 @@ def navigation_payload(request, workspace):
             if not registered:
                 continue
             path = registered["path"]
+            if path == "/assistant" and (not can_assistant or code != "assistant"):
+                continue
             if path == "/issues" and not (can_all_work and can("Issue.View")):
                 continue
             item = {

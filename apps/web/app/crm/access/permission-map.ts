@@ -15,6 +15,7 @@ export const pagePermissions: Record<string, string> = {
   "/leave-requests": "Workflow.View",
   "/leave-templates": "LeaveTemplate.Manage",
   "/signatures": "Signature.Manage",
+  "/assistant": "Assistant.View",
 };
 
 export function permissionsForPath(pathname: string): string[] {
@@ -46,6 +47,8 @@ export function canAccessPath(pathname: string, can: (code: string) => boolean, 
     return can(reportPermissions.submit) || can(reportPermissions.manageReminders);
   if (pathname.startsWith("/daily-report")) return can(reportPermissions.submit) || can(reportPermissions.teamDaily);
   if (pathname.startsWith("/reports")) return can(reportPermissions.view) || can(reportPermissions.viewAll);
+  if (pathname === "/assistant")
+    return can("Assistant.View") && (can(reportPermissions.view) || can(reportPermissions.viewAll));
   if (pathname.startsWith("/portal-settings")) return Object.values(portalPermissions).some(can);
   if (/^\/roles\/[^/]+\/permissions\/?$/.test(pathname)) return can("Role.View") || can("Role.Permission.Assign");
   return permissionsForPath(pathname).every(can);

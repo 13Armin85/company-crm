@@ -32,13 +32,15 @@ def visible_titles(entity, viewer, identifiers, request=None):
     return {row["id"]: str(row["title"]) for row in result["results"]}
 
 
-def build_records(ctx):
+def build_records(ctx, *, entity_codes=None):
     from .report_sources import TooLarge, _person
 
     rows = []
     entities = EntityType.objects.filter(
         workspace=ctx.workspace, parent__isnull=True, adapter="", is_active=True
     ).order_by("title", "code")
+    if entity_codes is not None:
+        entities = entities.filter(code__in=entity_codes)
     for entity in entities:
         if not permission(entity, ctx.viewer, "view", ctx.request):
             continue
@@ -68,7 +70,7 @@ def build_records(ctx):
     return rows
 
 
-def build_projects(ctx):
+def build_projects(ctx, *, project_id=None):
     from .report_sources import _person
     from .report_scope import ticket_rows
     from .ticket_core import DONE, category_expression
@@ -76,6 +78,8 @@ def build_projects(ctx):
     if not has_permission(ctx.viewer, ctx.workspace, "Project.View", request=ctx.request):
         return []
     projects = visible_projects(Project.objects.filter(workspace=ctx.workspace), ctx.viewer, ctx.workspace.slug)
+    if project_id:
+        projects = projects.filter(pk=project_id)
     if not ctx.scope.all_people:
         projects = projects.filter(
             Q(created_by_id__in=list(ctx.scope.user_ids))

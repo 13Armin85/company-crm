@@ -250,6 +250,10 @@ def widget_data(widget, request, workspace):
     kind = widget.get("type")
     if kind not in WIDGETS:
         raise ValidationError("نوع ویجت شناخته نشده است.")
+    if kind == "assistant":
+        from .assistant import briefing
+
+        return {"type": kind, **briefing(workspace, request)}
     config = widget.get("config", {})
     if kind in {"links", "note"}:
         return {"type": kind, "value": config.get("links", []) if kind == "links" else str(config.get("text", ""))[:10000]}

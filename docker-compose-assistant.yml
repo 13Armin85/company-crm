@@ -1,0 +1,21 @@
+# Local CRM web runtime. Build the React Router client before starting this override.
+services:
+  plane-minio:
+    image: ${CRM_ASSISTANT_MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z}
+    build: !reset null
+  frontend:
+    image: caddy:2.10.2-alpine
+    build: !reset null
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    environment: !override {}
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./apps/web/build/client:/srv/crm:ro
+      - ./docker/dev/Caddyfile.assistant:/etc/caddy/Caddyfile:ro
+    develop: !reset null
+    healthcheck: !override
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/instances/"]
+      interval: 10s
+      timeout: 10s
+      retries: 20

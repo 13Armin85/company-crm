@@ -9,7 +9,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.response import Response
 
 from plane.app.services.access_control import has_permission
-from plane.app.services.dashboard_layout import WIDGETS, add_tab, add_widget, default_layout, make_tab, personal_layout, reset_layout, save_layout, shared_tabs, starter_widgets
+from plane.app.services.dashboard_layout import add_tab, add_widget, default_layout, gallery, make_tab, personal_layout, reset_layout, save_layout, shared_tabs, starter_widgets
 from plane.app.services.dashboard_team import settings_for, save_team_settings, subordinate_units, team_cards, validate_rules, color_for
 from plane.app.services.dashboard_widgets import widget_data
 from plane.app.services.work_calendar import calendar_zone
@@ -36,7 +36,7 @@ class DashboardEndpoint(EngineAPIView):
         return Response({
             "tabs": tabs, "revision": config.revision,
             "default_updated": added, "shared_tabs": shared,
-            "gallery": [{"type": key, "title": title} for key, title in WIDGETS.items()],
+            "gallery": gallery(request, workspace),
             "can_share": has_permission(request.user, workspace, "Dashboard.Share", request=request),
             "can_team": can_team,
             "can_manage_defaults": has_permission(request.user, workspace, "Dashboard.Default.Manage", request=request),
@@ -64,7 +64,7 @@ class DashboardRoleEndpoint(EngineAPIView):
         starter["widgets"] = starter_widgets()
         return Response({
             "role": str(role.id), "tabs": row.tabs if row else [starter], "revision": row.revision if row else 0,
-            "gallery": [{"type": key, "title": title} for key, title in WIDGETS.items()],
+            "gallery": gallery(request, workspace),
             "can_team": has_permission(request.user, workspace, "Dashboard.Team.View", request=request),
             "can_manage_defaults": True,
         })

@@ -2,6 +2,13 @@
 
 import json
 
+ASSISTANT_CATEGORY = {
+    "id": "assistant", "label": "دستیار هوشمند", "title": "دستیار هوشمند", "icon": "Sparkles",
+    "items": [
+        {"code": "assistant", "path": "/assistant", "label": "گفت‌وگو و تحلیل", "icon": "Sparkles", "end": True},
+    ],
+}
+
 DEFAULT_NAVIGATION = json.loads(r"""
 {
   "categories": [

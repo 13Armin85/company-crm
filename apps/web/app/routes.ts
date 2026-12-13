@@ -44,6 +44,7 @@ const crmPages: RouteConfig = [
   route("support-activities", "./crm/support-activity/page.tsx"),
   route("daily-report/settings", "./crm/daily-report/settings-page.tsx"),
   route("reports", "./crm/reports/reports-page.tsx"),
+  route("assistant", "./crm/assistant/page.tsx"),
   route("reports/source/:code", "./crm/reports/report-page.tsx", { id: "report-source" }),
   route("reports/saved/:id", "./crm/reports/report-page.tsx", { id: "report-saved" }),
   route("settings", "./crm/pages/settings.tsx"),

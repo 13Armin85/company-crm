@@ -56,7 +56,7 @@ from . import daily_reports as reports
 from . import report_absences
 from .access_control import has_permission
 from .entity_view_export import jalali, status_label
-from .report_scope import Scope, people_scope, ticket_rows
+from .report_scope import Scope, people_scope, team_allowed, ticket_rows
 from .ticket_core import CATEGORY_TITLES, DONE, category_of, deadline_states, overdue_q
 from .work_calendar import bulk_resolvers, calendar_zone, local_today
 
@@ -1963,12 +1963,17 @@ def _statement_timeout():
             cursor.execute(f"SET LOCAL statement_timeout = {int(STATEMENT_TIMEOUT_MS)}")
 
 
-def compute(workspace, viewer, source, definition, request=None, now=None, limit=None):
+def compute(workspace, viewer, source, definition, request=None, now=None, limit=None, scope_mode="auto"):
     """Scope + range + rows for a *validated* definition; recomputed on every call (never cached)."""
     now = now or timezone.now()
     settings = reports.policy(workspace)
     date_from, date_to = resolve_range(definition["range"], workspace, settings["report_range_days"], now)
-    scope = people_scope(viewer, workspace, source=source.team_source, request=request)
+    if scope_mode == "team" and not team_allowed(viewer, workspace, source.team_source, request):
+        raise PermissionDenied("مجوز مشاهدهٔ گزارش تیم را ندارید.")
+    if scope_mode == "all" and not has_permission(viewer, workspace, "Report.ViewAll", request=request):
+        raise PermissionDenied("مجوز مشاهدهٔ گزارش همهٔ افراد را ندارید.")
+    scope = people_scope(viewer, workspace, source=source.team_source, request=request,
+                         team=scope_mode != "self", allow_all=scope_mode != "team")
     ctx = Context(
         workspace=workspace,
         viewer=viewer,
@@ -2001,12 +2006,21 @@ def columns_payload(source, definition):
 
 
 def run(workspace, viewer, source_code, raw_definition, *, page=1, page_size=50, request=None, now=None, saved=None):
+    return run_source(
+        workspace, viewer, source_code, raw_definition, page=page, page_size=page_size,
+        request=request, now=now, saved=saved,
+    )
+
+
+def run_source(workspace, viewer, source, raw_definition, *, page=1, page_size=50, request=None, now=None,
+               saved=None, scope_mode="auto"):
     require_view(viewer, workspace, request)
-    source = get_source(source_code)
+    if not isinstance(source, Source):
+        source = get_source(source)
     definition = validate(
         source, raw_definition, saved=saved is not None, schema_version=getattr(saved, "schema_version", None)
     )
-    ctx, rows = compute(workspace, viewer, source, definition, request, now)
+    ctx, rows = compute(workspace, viewer, source, definition, request, now, scope_mode=scope_mode)
     page = max(1, int(page or 1))
     page_size = min(200, max(1, int(page_size or 50)))
     total = len(rows)

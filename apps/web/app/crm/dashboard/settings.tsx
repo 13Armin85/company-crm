@@ -31,15 +31,16 @@ export function DashboardWidgetSettings({
   const periodStartId = useId();
   const periodEndId = useId();
   const entity = String(widget.config.entity || "ticket");
+  const configurableSource = !["referred-by-me", "events", "assistant"].includes(widget.type);
   const views = useQuery({
     queryKey: ["dashboard-views", slug, entity],
-    enabled: Boolean(slug && entity) && !["referred-by-me", "events"].includes(widget.type),
+    enabled: Boolean(slug && entity) && configurableSource,
     queryFn: async (): Promise<{ results: ViewOption[]; system: ViewOption[] }> =>
       (await api.get(`/api/workspaces/${slug}/engine/entities/${entity}/views/`)).data,
   });
   const schema = useQuery({
     queryKey: ["dashboard-fields", slug, entity],
-    enabled: Boolean(slug && entity) && !["referred-by-me", "events"].includes(widget.type),
+    enabled: Boolean(slug && entity) && configurableSource,
     queryFn: async (): Promise<{ fields: FieldOption[] }> =>
       (await api.get(`/api/workspaces/${slug}/engine/entities/${entity}/view-schema/`)).data,
   });
@@ -57,14 +58,16 @@ export function DashboardWidgetSettings({
     }
     set("filter", { field: filter?.field || "", op: filter?.op || "eq", value: filter?.value || "", [key]: value });
   }
-  if (widget.type === "events")
+  if (widget.type === "events" || widget.type === "assistant")
     return (
       <div className="dashboard-settings">
         <label>
           عنوان
           <input value={widget.title || ""} onChange={(event) => update({ ...widget, title: event.target.value })} />
         </label>
-        <p>رویدادها با تقویم کاری هماهنگ‌اند. رویدادهای انجام‌شده در انتهای فهرست نمایش داده می‌شوند.</p>
+        {widget.type === "events" && (
+          <p>رویدادها با تقویم کاری هماهنگ‌اند. رویدادهای انجام‌شده در انتهای فهرست نمایش داده می‌شوند.</p>
+        )}
       </div>
     );
   if (widget.type === "referred-by-me")

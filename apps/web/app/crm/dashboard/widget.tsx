@@ -34,6 +34,7 @@ import {
   tableValueLabel,
 } from "./chart-labels";
 import { AutoScrollText } from "../auto-scroll-text";
+import { AssistantWidget } from "../assistant/widget";
 
 const colors = ["#5865d9", "#33a187", "#e4a93a", "#d57577", "#8c76d4"];
 const displayDate = (value: unknown) =>
@@ -63,6 +64,8 @@ export function WidgetContent({
     <DashboardCalendar widget={widget} />
   ) : widget.type === "events" ? (
     <EventsWidget />
+  ) : widget.type === "assistant" ? (
+    <AssistantWidget />
   ) : (
     <DataWidget widget={widget} />
   );

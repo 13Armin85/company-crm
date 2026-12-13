@@ -1,0 +1,176 @@
+.assistant-page {
+  color: var(--text-primary);
+}
+
+.assistant-subtitle,
+.assistant-page small,
+.assistant-welcome p,
+.assistant-topics p {
+  color: var(--text-secondary);
+}
+
+.assistant-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, 19rem);
+  align-items: start;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+
+.assistant-conversation,
+.assistant-topics {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: clamp(0.75rem, 2vw, 1.5rem);
+  min-width: 0;
+}
+
+.assistant-welcome {
+  min-height: 12rem;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.6rem;
+  text-align: center;
+}
+
+.assistant-welcome svg {
+  color: var(--accent);
+}
+
+.assistant-page h2 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.assistant-suggestions,
+.assistant-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.assistant-actions {
+  justify-content: space-between;
+}
+
+.assistant-topics,
+.assistant-form,
+.assistant-answer,
+.assistant-result,
+.assistant-widget {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.assistant-form {
+  margin-block-start: 1.25rem;
+}
+
+.assistant-insights {
+  margin-block: 1rem;
+  max-width: 62rem;
+}
+
+.assistant-form textarea {
+  width: 100%;
+  padding: 0.75rem;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  resize: vertical;
+}
+
+.assistant-form textarea:focus-visible,
+.assistant-table:focus-visible,
+.assistant-page summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.assistant-question {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.65rem 0.9rem;
+  margin-block-end: 1rem;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border-radius: var(--radius-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.assistant-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.5rem;
+}
+
+.assistant-metric {
+  display: grid;
+  align-content: start;
+  gap: 0.3rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.assistant-table {
+  overflow-x: auto;
+}
+
+.assistant-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.assistant-table :is(td, th) {
+  padding: 0.55rem;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.assistant-table a,
+.assistant-metric a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.assistant-widget {
+  padding: 0.65rem;
+}
+
+.assistant-widget > a {
+  justify-self: start;
+}
+
+.assistant-widget dl > div,
+.assistant-group-counts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-block: 0.35rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.assistant-widget dd {
+  font-weight: 700;
+}
+
+.assistant-saved-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  border-block-end: 1px solid var(--border);
+}
+
+@media (max-width: 840px) {
+  .assistant-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

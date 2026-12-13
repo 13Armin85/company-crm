@@ -55,6 +55,10 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.daily_report_reminders.send_daily_report_reminders",
         "schedule": crontab(minute="*/15"),
     },
+    "assistant-insights": {
+        "task": "plane.bgtasks.assistant_insights.schedule_assistant_insights",
+        "schedule": crontab(minute="*/15"),
+    },
     "workflow-due-reminders": {
         "task": "plane.bgtasks.workflow_reminders.send_workflow_reminders",
         "schedule": crontab(minute="*/5"),
