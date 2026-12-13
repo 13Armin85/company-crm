@@ -7,6 +7,11 @@ import type { TicketCard } from "../api/ticket";
 vi.mock("@headlessui/react", async (original) => ({
   ...(await original<object>()),
   DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+  Popover: ({ children }: { children: (props: { close: () => void }) => ReactNode }) => (
+    <div>{children({ close: () => {} })}</div>
+  ),
+  PopoverButton: ({ children }: { children: ReactNode }) => <button>{children}</button>,
+  PopoverPanel: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div>,
 }));
 vi.mock("@plane/ui", async (original) => ({
   ...(await original<object>()),
@@ -14,14 +19,53 @@ vi.mock("@plane/ui", async (original) => ({
 }));
 vi.mock("../api/workspace", () => ({ useMembers: () => ({ data: [] }) }));
 vi.mock("../api/ticket", () => ({
+  useTicketCard: () => ({
+    data: {
+      progress_percent: 0,
+      details: {},
+      deadline: { target_minutes: 4500 },
+      status: { current: "todo", can_change: true, options: [] },
+    },
+  }),
   useReferTicket: () => ({ mutate: vi.fn(), isPending: false }),
   useRespondReferral: () => ({ mutate: vi.fn(), isPending: false }),
   useSetTicketTarget: () => ({ mutate: vi.fn(), isPending: false }),
+  useChangeTicketStatus: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 import { ReferDialog, TargetDialog, TargetCard } from "./ticket-panel";
+import { TicketRowDialog } from "./row-dialogs";
+import { TicketHeader } from "./ticket-header";
 import { isTicketTimelineEvent, referralDurationErrors, scheduleDays, scheduleEnd } from "./model";
 
 describe("referral form and concise timeline", () => {
+  it("puts the combined action inside the ticket overflow menu and not among header buttons", () => {
+    const card = {
+      id: "ticket",
+      title: "تیکت",
+      details: {},
+      read_only: false,
+      can: { refer: true, refer_with_deadline: true },
+    } as TicketCard;
+    const renderHeader = () => renderToStaticMarkup(<TicketHeader card={card} onAction={() => {}} />);
+    const html = renderHeader();
+    expect(html.match(/انتخاب مهلت و ارجاع/g)).toHaveLength(1);
+    expect(html).toMatch(/role="menu"[\s\S]*role="menuitem"[\s\S]*انتخاب مهلت و ارجاع/);
+    card.can.refer_with_deadline = false;
+    expect(renderHeader()).not.toContain("انتخاب مهلت و ارجاع");
+  });
+  it("opens the combined row action with the existing budget while keeping plain referral unchanged", () => {
+    const renderRowDialog = (kind: "refer" | "refer_with_deadline") =>
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <TicketRowDialog issueId="ticket" kind={kind} onClose={() => {}} />
+        </MemoryRouter>
+      );
+    const combined = renderRowDialog("refer_with_deadline");
+    expect(combined).toContain("انتخاب مهلت و ارجاع");
+    expect(combined).toMatch(/aria-label="مدت انجام — روز"[^>]*value="3"/);
+    expect(combined).toMatch(/aria-label="مدت انجام — ساعت"[^>]*value="3"/);
+    expect(renderRowDialog("refer")).not.toContain('aria-label="مدت انجام — روز"');
+  });
   it("prefills days and hours only in the combined deadline and referral action", () => {
     const card = {
       progress_percent: 0,

@@ -6,7 +6,7 @@ import { errorMessage } from "../api";
 import { Button, Skeleton } from "../components";
 import { ContactDialog, ReferDialog } from "./ticket-panel";
 
-export type RowDialog = "contact" | "refer";
+export type RowDialog = "contact" | "refer" | "refer_with_deadline";
 
 export function TicketRowDialog({ issueId, kind, onClose }: { issueId: string; kind: RowDialog; onClose: () => void }) {
   const card = useTicketCard(issueId);
@@ -33,5 +33,13 @@ export function TicketRowDialog({ issueId, kind, onClose }: { issueId: string; k
       </ModalCore>
     );
   if (kind === "contact") return <ContactDialog id={issueId} card={card.data} onClose={onClose} />;
-  return <ReferDialog id={issueId} card={card.data} mode="refer" onClose={onClose} />;
+  return (
+    <ReferDialog
+      id={issueId}
+      card={card.data}
+      mode="refer"
+      withDeadline={kind === "refer_with_deadline"}
+      onClose={onClose}
+    />
+  );
 }

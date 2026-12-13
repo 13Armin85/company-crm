@@ -3,12 +3,24 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Issue } from "./types";
+import type { TicketCard } from "./api/ticket";
 
-const state = vi.hoisted(() => ({ allowed: true, pending: false }));
+const state = vi.hoisted(() => ({
+  allowed: true,
+  pending: false,
+  card: undefined as TicketCard | undefined,
+  cardError: false,
+  targetAllowed: true,
+}));
+vi.mock("./api/ticket", () => ({
+  useTicketCard: () => ({ data: state.card, isError: state.cardError }),
+}));
 vi.mock("./api", async (original) => ({
   ...(await original<object>()),
   useCurrentUser: () => ({ data: { id: "owner" } }),
-  useWorkspaceAccess: () => ({ data: { can: () => state.allowed } }),
+  useWorkspaceAccess: () => ({
+    data: { can: (code: string) => state.allowed && (code !== "Ticket.TargetSet" || state.targetAllowed) },
+  }),
   useUpdateIssueStatus: () => ({ isPending: state.pending, mutate: vi.fn() }),
 }));
 vi.mock("@headlessui/react", async (original) => ({
@@ -47,6 +59,9 @@ describe("compact status picker in row and kanban menus", () => {
   beforeEach(() => {
     state.allowed = true;
     state.pending = false;
+    state.card = undefined;
+    state.cardError = false;
+    state.targetAllowed = true;
   });
   it("uses one searchable dropdown and retains the exact current status", () => {
     const html = render();
@@ -67,5 +82,32 @@ describe("compact status picker in row and kanban menus", () => {
   it("blocks repeated choices while saving", () => {
     state.pending = true;
     expect(render()).toMatch(/<input[^>]*disabled/);
+  });
+  it("offers deadline and referral for a server-authorized unit manager who is not the recipient", () => {
+    state.card = {
+      read_only: false,
+      active_referral: { id: "existing-referral" },
+      can: { refer: true, refer_with_deadline: true, replace_referral: true },
+    } as TicketCard;
+    expect(render({ assignee: { id: "another-user" } as Issue["assignee"] })).toContain("انتخاب مهلت و ارجاع");
+  });
+  it("requires the ticket capability rather than a general target or referral permission", () => {
+    state.card = { read_only: false, can: { refer: true, refer_with_deadline: false } } as TicketCard;
+    expect(render()).not.toContain("انتخاب مهلت و ارجاع");
+    state.card.can.refer_with_deadline = true;
+    state.card.read_only = true;
+    expect(render()).not.toContain("انتخاب مهلت و ارجاع");
+    state.card.read_only = false;
+    state.card.can.refer = false;
+    expect(render()).not.toContain("انتخاب مهلت و ارجاع");
+  });
+  it("hides the action on failed capability checks, read-only surfaces or a revoked target grant", () => {
+    state.card = { read_only: false, can: { refer: true, refer_with_deadline: true } } as TicketCard;
+    state.cardError = true;
+    expect(render()).not.toContain("انتخاب مهلت و ارجاع");
+    state.cardError = false;
+    expect(render({}, { readOnly: true })).not.toContain("انتخاب مهلت و ارجاع");
+    state.targetAllowed = false;
+    expect(render()).not.toContain("انتخاب مهلت و ارجاع");
   });
 });

@@ -6,6 +6,7 @@ import { ChoiceLabelsContext } from "../choice-label-context";
 import { Link, useNavigate } from "react-router";
 import { CircleDot, Clock3, FileText, FolderKanban, Inbox, MoreHorizontal, Phone, Share2 } from "lucide-react";
 import { TicketRowDialog } from "../ticket/row-dialogs";
+import { useTicketCard } from "../api/ticket";
 import type { RowDialog } from "../ticket/row-dialogs";
 import { useCurrentUser, useUpdateIssueStatus, useWorkspaceAccess } from "../api";
 import { useUIStore } from "../store";
@@ -142,6 +143,26 @@ export function IssueRow({
   );
 }
 
+/** Mounted inside the open menu, so rows never prefetch ticket cards on table load. */
+function DeadlineReferralMenuItem({ issueId, onSelect }: { issueId: string; onSelect: () => void }) {
+  const { data: card, isError } = useTicketCard(issueId);
+  if (
+    !card ||
+    isError ||
+    card.read_only ||
+    !card.can.refer ||
+    !card.can.refer_with_deadline ||
+    (card.active_referral && !card.can.replace_referral)
+  )
+    return null;
+  return (
+    <button className="issue-action-item" role="menuitem" onClick={onSelect}>
+      <Clock3 size={15} aria-hidden="true" />
+      انتخاب مهلت و ارجاع
+    </button>
+  );
+}
+
 export function IssueActionsMenu({
   issue,
   readOnly = false,
@@ -243,6 +264,15 @@ export function IssueActionsMenu({
                   <Share2 size={15} aria-hidden="true" />
                   {issue.assignee ? "ارجاع" : "ارجاع تیکت بدون مسئول"}
                 </button>
+              )}
+              {canRefer && can("Ticket.TargetSet") && (
+                <DeadlineReferralMenuItem
+                  issueId={issue.id}
+                  onSelect={() => {
+                    setTicketDialog("refer_with_deadline");
+                    close();
+                  }}
+                />
               )}
               {canChangeStatus && showStatus && (
                 <section className="issue-action-section" aria-label="تغییر وضعیت">

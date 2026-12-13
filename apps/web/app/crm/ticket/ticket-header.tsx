@@ -75,7 +75,17 @@ export function TicketHeader({
     ["پروژه", d.project || "بدون پروژه"],
     ["ثبت‌کننده", d.creator || (page ? null : "—")],
   ];
-  const menu: [HeaderAction, string, boolean][] = [["contact", "حل در تماس", !card.read_only && card.can.contact]];
+  const menu: [HeaderAction, string, boolean][] = [
+    [
+      "refer_with_deadline",
+      "انتخاب مهلت و ارجاع",
+      !card.read_only &&
+        card.can.refer &&
+        card.can.refer_with_deadline === true &&
+        (!card.active_referral || card.can.replace_referral === true),
+    ],
+    ["contact", "حل در تماس", !card.read_only && card.can.contact],
+  ];
   const Heading = page ? "h1" : "h2";
   return (
     <header className="ticket-header">
@@ -114,11 +124,6 @@ export function TicketHeader({
             </Button>
           )}
           {card.can.reclaim && <ReclaimButton id={card.id} />}
-          {!card.read_only && card.can.refer && card.can.refer_with_deadline && (
-            <Button variant="secondary" onClick={() => onAction("refer_with_deadline")}>
-              انتخاب مهلت و ارجاع
-            </Button>
-          )}
           {onEdit && (
             <Button icon={Pencil} variant="secondary" onClick={onEdit}>
               ویرایش
