@@ -12,6 +12,7 @@ Decisions (see docs/TICKET-4-DELIVERY.fa.md):
 """
 
 from collections import deque
+from copy import deepcopy
 from uuid import UUID
 
 from django.conf import settings as django_settings
@@ -22,6 +23,7 @@ from rest_framework.exceptions import APIException, ValidationError
 from plane.db.models import (
     EntityRecord,
     EntityType,
+    FieldDefinition,
     LookupValue,
     OrganizationRole,
     OrganizationUnitDelegate,
@@ -38,7 +40,7 @@ from plane.db.models import (
 )
 from .access_control import delegation_context, has_permission, management_relation, manager_chains
 from .entity_rules import compute, condition, condition_fields, empty, validate_condition
-from .entity_schema import schema_fields
+from .entity_schema import schema_fields, is_ticket_recipient_alias
 from .work_calendar import (
     add_available_time,
     add_working_time,
@@ -299,6 +301,61 @@ def entity_fields(entity, subtype=None):
     return fields
 
 
+def form_graph(definition, graph):
+    """Resolve old bindings against the published form, without adding form inputs.
+
+    Removed library fields cannot become invisible requirements. A removed user
+    input also cannot keep supplying an implicit assignee; that step is unassigned
+    until the designer selects another rule. Unknown field codes remain errors.
+    Published version snapshots are never changed here.
+    """
+    result = deepcopy(graph)
+    if not isinstance(result, dict) or not isinstance(result.get("steps"), list):
+        return result
+    referenced = set()
+    for step in result["steps"]:
+        if not isinstance(step, dict):
+            continue
+        for key in ("required_fields", "editable_fields"):
+            if isinstance(step.get(key), list):
+                referenced.update(code for code in step[key] if isinstance(code, str))
+        rule = step.get("assignee")
+        if isinstance(rule, dict) and rule.get("type") == "record_field" and isinstance(rule.get("field"), str):
+            referenced.add(rule["field"])
+    if not referenced:
+        return result
+    fields = entity_fields(definition.entity, definition.subtype)
+    library = set(FieldDefinition.all_objects.filter(workspace=definition.workspace, code__in=referenced).values_list("code", flat=True))
+    recipients = [code for code, field in fields.items() if field.get("is_active") and field["kind"] == "user"
+                  and (field.get("binding", {}).get("source") in {"assignee_id", "assignee_ids"}
+                       or is_ticket_recipient_alias(definition.entity, field))]
+
+    def current(code):
+        if code in fields and fields[code].get("is_active"):
+            return code
+        # Compatibility for existing work forms, never a required/default receiver.
+        if definition.entity.adapter in {"ticket", "task"} and code in {"assignee", "ticket_assignees"} and len(recipients) == 1:
+            return recipients[0]
+        return None if code in library else code
+
+    for step in result["steps"]:
+        if not isinstance(step, dict):
+            continue
+        for key in ("required_fields", "editable_fields"):
+            if isinstance(step.get(key), list):
+                normalized = []
+                for code in step[key]:
+                    value = current(code) if isinstance(code, str) else code
+                    if value is not None and value not in normalized:
+                        normalized.append(value)
+                step[key] = normalized
+        rule = step.get("assignee")
+        if isinstance(rule, dict) and rule.get("type") == "record_field" and isinstance(rule.get("field"), str):
+            code = current(rule["field"])
+            step["assignee"] = {**rule, "field": code} if code else {"type": "none"}
+    return result
+
+
 def status_field(entity, definition_settings=None):
     """Code of the form field that carries the record status (for history labels and locks)."""
     fields = entity_fields(entity)
@@ -348,6 +405,7 @@ def _issue(issues, message, step=None, transition=None):
 def validate_graph(definition, graph):
     """Pre-publish report. Each issue names the step or transition it belongs to."""
     issues = []
+    graph = form_graph(definition, graph)
     if not isinstance(graph, dict) or not isinstance(graph.get("steps"), list):
         _issue(issues, "ساختار گردش‌کار معتبر نیست؛ فهرست مرحله‌ها پیدا نشد.")
         return issues
@@ -399,7 +457,8 @@ def validate_graph(definition, graph):
                 continue
             for field in selected:
                 if not isinstance(field, str) or field not in fields:
-                    _issue(issues, f"فیلد {label} «{field}» در فرم این رکورد وجود ندارد.", step=code)
+                    _issue(issues, f"در مرحلهٔ «{title}»، ورودی {label} «{field}» شناخته‌شده نیست. "
+                           "آن را از فهرست فیلدهای مرحله بردارید و ورودی موردنظر را از فرم منتشرشدهٔ همین نوع کار دوباره انتخاب کنید.", step=code)
         reminder = step.get("reminder") or {}
         if not isinstance(reminder, dict):
             _issue(issues, f"آستانهٔ یادآوری مرحلهٔ «{title}» معتبر نیست.", step=code)
@@ -564,7 +623,7 @@ def assignee_rule_problem(definition, rule, fields):
         field_code = rule.get("field")
         field = fields.get(field_code) if isinstance(field_code, str) else None
         if not field or field["kind"] != "user":
-            return "فیلد مسئول باید یکی از فیلدهای «کاربر» همین فرم باشد."
+            return "ورودی انتخاب‌شده برای مسئول مرحله در فرم منتشرشده وجود ندارد یا از نوع کاربر نیست؛ از فهرست ورودی‌های کاربر همین فرم انتخاب کنید یا قاعدهٔ دیگری برای مسئول مرحله تعیین کنید."
     return None
 
 
@@ -808,7 +867,7 @@ def calendar_user(step_run):
 
 
 def current_step(instance):
-    return steps_of(instance.version.graph).get(instance.current_step) or {}
+    return steps_of(form_graph(instance.definition, instance.version.graph)).get(instance.current_step) or {}
 
 
 def active_run(instance):
@@ -950,7 +1009,8 @@ def allowed_transitions(instance, step_run, actor, values, now=None):
 
 
 def missing_required(instance, step, values):
-    fields = entity_fields(instance.entity)
+    fields = entity_fields(instance.entity, instance.definition.subtype)
+    step = form_graph(instance.definition, {"steps": [step]})["steps"][0]
     return {
         code: f"تکمیل فیلد «{fields.get(code, {}).get('title', code)}» پیش از ادامه الزامی است."
         for code in step.get("required_fields") or []
@@ -1069,6 +1129,7 @@ def simulate(definition, graph, values, *, subject=None, creator=None, now=None)
         values = compute(fields, dict(values or {}), strict=False)
     except ValidationError:
         values = dict(values or {})
+    graph = form_graph(definition, graph)
     steps = steps_of(graph)
     step = start_step(graph)
     path, moment, guard = [], now, 0
@@ -1129,7 +1190,7 @@ def serialize_version(version, workspace=None):
         "id": str(version.id),
         "number": version.number,
         "status": version.status,
-        "graph": version.graph,
+        "graph": form_graph(version.definition, version.graph),
         "settings_snapshot": version.settings_snapshot,
         "change_note": version.change_note,
         "published_at": iso(version.published_at, workspace),
@@ -1462,7 +1523,7 @@ def migration_preview(instance, version, step_map=None, now=None):
     now = now or timezone.now()
     workspace = instance.workspace
     step_map = step_map or {}
-    target_steps = steps_of(version.graph)
+    target_steps = steps_of(form_graph(version.definition, version.graph))
     mapped = step_map.get(instance.current_step) or instance.current_step
     problems = []
     if version.definition_id != instance.definition_id:

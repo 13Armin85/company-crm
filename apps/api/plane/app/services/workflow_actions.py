@@ -208,7 +208,7 @@ def _fail(instance, actor, message, now):
 
 def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
     """Enter a step: status, assignee, deadline, then any automatic transitions (bounded)."""
-    steps = engine.steps_of(instance.version.graph)
+    steps = engine.steps_of(engine.form_graph(instance.definition, instance.version.graph))
     while True:
         step = steps[step_code]
         instance.current_step = step_code
@@ -425,7 +425,7 @@ def create_definition(workspace, actor, data):
     )
     if isinstance(data.get("graph"), dict):
         graph = _clean_graph(data["graph"])
-    version = WorkflowVersion.objects.create(definition=definition, number=1, graph=graph, created_by=actor)
+    version = WorkflowVersion.objects.create(definition=definition, number=1, graph=engine.form_graph(definition, graph), created_by=actor)
     _audit_definition(
         workspace, actor, "workflow.definition.created", definition, None, engine.serialize_definition(definition)
     )
@@ -495,7 +495,7 @@ def save_draft(workspace, actor, version_id, data):
     if version.status != WorkflowVersion.Status.DRAFT:
         raise ValidationError("نسخهٔ منتشرشده یا بازنشسته قابل ویرایش نیست؛ «ساخت نسخهٔ جدید» را بزنید.")
     before = version.graph
-    version.graph = _clean_graph(data.get("graph"))
+    version.graph = engine.form_graph(version.definition, _clean_graph(data.get("graph")))
     if isinstance(data.get("change_note"), str):
         version.change_note = data["change_note"][:2000]
     version.save()
@@ -513,6 +513,7 @@ def publish(workspace, actor, version_id, data):
     WorkflowDefinition.objects.select_for_update().get(id=version.definition_id)
     if version.status != WorkflowVersion.Status.DRAFT:
         raise ValidationError("فقط پیش‌نویس قابل انتشار است.")
+    version.graph = engine.form_graph(version.definition, version.graph)
     issues = engine.validate_graph(version.definition, version.graph)
     if issues:
         raise ValidationError({"detail": "پیش از انتشار، خطاهای گزارش بررسی را برطرف کنید.", "issues": issues})

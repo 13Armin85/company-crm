@@ -161,6 +161,13 @@ def value_labels(query, records):
                 for v in objects
             }
         elif field["kind"] == "relation":
+            if "." not in path:
+                from .table_reference_labels import reference_labels
+
+                labels = reference_labels(query.entity.workspace, query.user, {path: field},
+                                          [row["values"] for row in records], query.request).get(path, {})
+                result[path] = labels
+                continue
             child = query.child(field)
             title = (
                 child.scalar(child.entity.title_field)

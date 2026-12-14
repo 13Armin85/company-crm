@@ -38,6 +38,7 @@ def work_table_values(entity, user, rows, columns, request=None):
     # Older imported work can lack its entity sidecar; preserve the native reader.
     stored_ids = {str(row.source_id) for row in sidecars}
     for identifier in by_id.keys() - stored_ids:
-        values = record_payload(entity, user, native=by_id[identifier], request=request, include_form_hidden=True)["values"]
+        values = record_payload(entity, user, native=by_id[identifier], request=request, include_form_hidden=True,
+                                contextual_labels=request is not None and request.query_params.get("include_labels") == "true")["values"]
         result[identifier] = {code: values[code] for code in columns if code in values}
     return result

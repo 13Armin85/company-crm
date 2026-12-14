@@ -215,7 +215,18 @@ class SurfaceValuesEndpoint(SurfaceEndpoint):
             identifiers = [UUID(value) for value in raw if value]
         except (ValueError, TypeError) as exc:
             raise ValidationError("حداکثر صد شناسه معتبر ارسال کنید.") from exc
-        return Response({"values": read_values(request, workspace, code, identifiers)})
+        values = read_values(request, workspace, code, identifiers)
+        result = {"values": values}
+        if request.query_params.get("include_labels") == "true":
+            from plane.app.services.entity_schema import field_dict
+            from plane.app.services.table_reference_labels import reference_labels
+
+            codes = {key for row in values.values() for key in row}
+            fields = {field.code: field_dict(field) for field in FieldDefinition.objects.filter(
+                workspace=workspace, code__in=codes,
+            ).select_related("lookup", "relation_entity")}
+            result["labels"] = reference_labels(workspace, request.user, fields, list(values.values()), request)
+        return Response(result)
 
 
 class SurfaceOptionsEndpoint(SurfaceEndpoint):

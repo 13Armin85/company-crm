@@ -317,11 +317,12 @@ def participant_q(user, workspace=None):
             item["manager_id"] for item in delegation_context(workspace).values() if item["user_id"] == user.id
         ]
     return (
-        Q(deadline_extensions__approver=user, deadline_extensions__deleted_at__isnull=True)
-        | Q(deadline_extensions__recipients=user, deadline_extensions__deleted_at__isnull=True)
-        | Q(deadline_extensions__approver_id__in=substitutes, deadline_extensions__status="pending")
-        | Q(routing_decisions__outcome="referred", routing_decisions__assigned_user=user)
-        | Q(routing_decisions__outcome="referred", routing_decisions__referred_by=user)
+        Q(Exists(WorkflowExtension.objects.filter(issue_id=OuterRef("pk")).filter(
+            Q(approver=user) | Q(recipients=user) | Q(approver_id__in=substitutes, status="pending")
+        )))
+        | Q(Exists(TicketRoutingDecision.objects.filter(issue_id=OuterRef("pk"), outcome="referred").filter(
+            Q(assigned_user=user) | Q(referred_by=user)
+        )))
     )
 
 

@@ -114,6 +114,33 @@ describe("persistent table operations", () => {
 });
 
 describe("native form customization", () => {
+  it("renders names from the authorized page batch without waiting for cell option requests", () => {
+    const client = new QueryClient();
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <SurfaceFieldValue
+          code="ticket"
+          recordId="work-one"
+          value="municipality-one"
+          field={{
+            id: "city",
+            code: "city",
+            title: "شهرداری",
+            kind: "relation",
+            config: {},
+            binding: { field: "city" },
+            is_active: true,
+          }}
+          labels={{ "municipality-one": { title: "شهرداری مرکزی" } }}
+        />
+      </QueryClientProvider>
+    );
+    expect(html).toContain("شهرداری مرکزی");
+    expect(html).not.toContain("municipality-one");
+    expect(html).not.toContain("در حال دریافت نام");
+    expect(client.isFetching()).toBe(0);
+    expect(client.getQueryCache().findAll({ queryKey: ["entity-engine", "", "surface-labels"] })).toHaveLength(0);
+  });
   it("shows the configured lookup color beside a table value", () => {
     const client = new QueryClient();
     client.setQueryData(
@@ -261,7 +288,10 @@ describe("native form customization", () => {
       },
     };
     client.setQueryData(["entity-engine", slug, "surface", "surfaces/roles/"], data);
-    client.setQueryData(["entity-engine", slug, "surface-values", "roles", id], { [id]: { score: 7 } });
+    client.setQueryData(["entity-engine", slug, "surface-values", "roles", id, "labels"], {
+      values: { [id]: { score: 7 } },
+      labels: {},
+    });
     const renderTable = () =>
       renderToStaticMarkup(
         <QueryClientProvider client={client}>

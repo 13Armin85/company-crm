@@ -309,7 +309,7 @@ def all_values(entity, row=None, native=None, subtype=None):
     return values
 
 
-def record_payload(entity, user, row=None, native=None, request=None, include_form_hidden=False):
+def record_payload(entity, user, row=None, native=None, request=None, include_form_hidden=False, contextual_labels=False):
     subtype = row.subtype if row else None
     values = all_values(entity, row, native)
     version = row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None
@@ -368,12 +368,18 @@ def record_payload(entity, user, row=None, native=None, request=None, include_fo
             continue
         value = values.get(code)
         if field["kind"] == "relation" and value:
-            target = EntityType.objects.filter(
+            target = None if contextual_labels else EntityType.objects.filter(
                 workspace=entity.workspace, code=field["relation_entity"]
             ).first()
             identifiers = value if isinstance(value, list) else [value]
             allowed = set()
-            if target and permission(target, user, "view", request):
+            if contextual_labels:
+                from .table_reference_labels import relation_label_rows
+
+                scope = relation_label_rows(entity.workspace, user, field, request)
+                if scope is not None:
+                    allowed = set(map(str, scope[2].filter(id__in=identifiers).values_list("id", flat=True)))
+            elif target and permission(target, user, "view", request):
                 targets = (
                     native_queryset(target, user, request)
                     if target.adapter

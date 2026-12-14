@@ -243,8 +243,12 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
 
 
 def has_permission(user, workspace, permission_code, *, request=None):
+    from .entity_schema import schema_request_cache
+
+    read_cache = schema_request_cache.get()
     if isinstance(workspace, str):
-        workspaces = getattr(request, "_crm_workspaces", {}) if request is not None else {}
+        workspaces = (read_cache.setdefault("permission_workspaces", {}) if read_cache is not None
+                      else getattr(request, "_crm_workspaces", {}) if request is not None else {})
         if workspace not in workspaces:
             workspaces[workspace] = Workspace.objects.filter(slug=workspace).first()
         if request is not None:
@@ -261,12 +265,14 @@ def has_permission(user, workspace, permission_code, *, request=None):
         if not EntityType.objects.filter(workspace=workspace, code=parts[1], adapter="", parent__isnull=True, is_active=True).exists():
             return False
     key = (str(user.id), str(getattr(workspace, "id", workspace)))
-    if request is None:
+    if request is None and read_cache is None:
         return permission_code in get_effective_permissions(user, workspace)["permissions"]
-    cache = getattr(request, "_crm_permissions", {})
+    cache = (read_cache.setdefault("effective_permissions", {}) if read_cache is not None
+             else getattr(request, "_crm_permissions", {}))
     if key not in cache:
         cache[key] = set(get_effective_permissions(user, workspace)["permissions"])
-    request._crm_permissions = cache
+    if request is not None:
+        request._crm_permissions = cache
     return permission_code in cache[key]
 
 
@@ -279,7 +285,11 @@ def explain_permission(user, workspace, permission_code):
 
 def _org_scope(workspace, request=None):
     """Active units and each user's units (membership or management), cached per request."""
-    scopes = getattr(request, "_crm_absence_scope", {}) if request is not None else {}
+    from .entity_schema import schema_request_cache
+
+    read_cache = schema_request_cache.get()
+    scopes = (read_cache.setdefault("organization_scope", {}) if read_cache is not None
+              else getattr(request, "_crm_absence_scope", {}) if request is not None else {})
     key = str(workspace.id)
     if key not in scopes:
         units = {unit.id: unit for unit in OrganizationUnit.objects.filter(workspace=workspace, is_active=True)}

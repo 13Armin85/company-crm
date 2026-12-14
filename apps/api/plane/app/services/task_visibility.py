@@ -1,8 +1,8 @@
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from .access_control import has_permission
 from .project_visibility import visible_projects
-from plane.db.models import IssueAssignee, IssueActivity, Notification, Project, TicketRoutingDecision, UserOrganizationRole, Workspace
+from plane.db.models import IssueAssignee, IssueActivity, Notification, Project, TicketRoutingDecision, TicketRoleQueueEntry, WorkflowExtension, UserOrganizationRole, Workspace
 
 
 def managed_issue_q(user, workspace, request=None):
@@ -73,14 +73,12 @@ def visible_issues(queryset, user, workspace, *, request=None):
             workspace=workspace_row, user=user, is_active=True,
             role__is_active=True, deleted_at__isnull=True,
         ).values("role_id")
-        queue = Q(
-            role_queue_entries__status="open",
-            role_queue_entries__deleted_at__isnull=True,
-            role_queue_entries__required_role_id__in=roles,
-        )
+        queue = Q(Exists(TicketRoleQueueEntry.objects.filter(
+            issue_id=OuterRef("pk"), status="open", required_role_id__in=roles,
+        )))
     # Queue/approval access is explicit and scoped to that particular record.
     return queryset.filter(
         granted | managed_issue_q(user, workspace_row, request) | manager_ticket_q(user, workspace_row, request)
-        | Q(deadline_extensions__recipients=user, deadline_extensions__status="pending", deadline_extensions__deleted_at__isnull=True)
+        | Q(Exists(WorkflowExtension.objects.filter(issue_id=OuterRef("pk"), recipients=user, status="pending")))
         | (project_ok & (personal_issue_q(user, workspace) | queue | participant_q(user, workspace_row)))
     ).distinct()

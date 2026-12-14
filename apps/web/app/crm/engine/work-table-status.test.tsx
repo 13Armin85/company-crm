@@ -84,8 +84,9 @@ function renderStatus(scope: "project" | "workspace", readonly = false, locked =
   } as Issue;
   const client = new QueryClient();
   client.setQueryData(["entity-engine", "", "surface", "surfaces/ticket/"], schema);
-  client.setQueryData(["entity-engine", "", "surface-values", "ticket", issue.id, field.code], {
-    [issue.id]: { [field.code]: "todo" },
+  client.setQueryData(["entity-engine", "", "surface-values", "ticket", issue.id, field.code, "labels"], {
+    values: { [issue.id]: { [field.code]: "todo" } },
+    labels: {},
   });
   const html = renderToStaticMarkup(
     <QueryClientProvider client={client}>

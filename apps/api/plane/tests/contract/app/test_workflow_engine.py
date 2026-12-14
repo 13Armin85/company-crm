@@ -504,8 +504,12 @@ def test_record_panel_offers_latest_version_and_migration_can_pick_the_target_st
 
 
 def test_workflow_participants_can_read_but_not_edit_the_record(org):
-    workspace, manager, colleague = org["workspace"], org["manager"], org["colleague"]
-    issue, instance = submitted(org)
+    workspace, manager = org["workspace"], org["colleague"]
+    colleague = person(workspace, "workflow-outsider")
+    graph = approval_graph()
+    # A workflow reviewer has no organizational management authority.
+    graph["steps"][1]["assignee"] = {"type": "user", "user_id": str(manager.id)}
+    issue, instance = submitted(org, graph)
     record = f"/api/workspaces/{workspace.slug}/engine/entities/ticket/records/{issue.id}/"
     # The approver is not the creator or an assignee, yet must open the record to decide.
     response = client_for(manager).get(record)
@@ -1128,12 +1132,19 @@ def test_automatic_transition_cap_stops_with_visible_error(org, settings):
 
 def test_required_fields_and_locked_fields_are_enforced_on_the_server(org):
     workspace, admin, manager = org["workspace"], org["admin"], org["manager"]
+    from .test_unit_manager_followup import publish
+    from plane.db.models import FormLayout
+
+    target = entity(workspace)
+    FieldDefinition.objects.create(workspace=workspace, code="review_note", title="یادداشت بررسی", kind="long_text")
+    layout = deepcopy(FormLayout.objects.get(entity=target).published.schema)
+    layout["sections"][0]["bindings"].append({"field": "review_note"})
+    publish(client_for(admin), workspace, target, layout)
     issue, instance = submitted(
-        org, approval_graph(required_fields=["due_date"], lock_fields=True, editable_fields=["due_date"])
+        org, approval_graph(required_fields=["review_note"], lock_fields=True, editable_fields=["review_note"])
     )
     response = act(manager, instance, "transition", workspace, transition="approve")
-    assert response.status_code == 400 and "تکمیل فیلد «سررسید» پیش از ادامه الزامی است" in fa(response.data)
-    target = entity(workspace)
+    assert response.status_code == 400 and "تکمیل فیلد «یادداشت بررسی» پیش از ادامه الزامی است" in fa(response.data)
     from rest_framework.exceptions import PermissionDenied
 
     def revision():
@@ -1146,11 +1157,14 @@ def test_required_fields_and_locked_fields_are_enforced_on_the_server(org):
     with pytest.raises(PermissionDenied) as error:
         save_record(target, admin, {"revision": revision(), "values": {"ticket_state": "done"}}, identifier=issue.id)
     assert "گردش‌کار تعیین می‌کند" in fa(error.value.detail)
-    save_record(target, admin, {"revision": revision(), "values": {"due_date": "2027-02-01"}}, identifier=issue.id)
+    with pytest.raises(PermissionDenied) as error:
+        save_record(target, admin, {"revision": revision(), "values": {"due_date": "2027-02-01"}}, identifier=issue.id)
+    assert "در مرحلهٔ «تأیید مدیر مستقیم» قابل ویرایش نیست" in fa(error.value.detail)
+    save_record(target, admin, {"revision": revision(), "values": {"review_note": "بررسی کامل شد"}}, identifier=issue.id)
     response = act(manager, instance, "transition", workspace, transition="approve")
     assert response.status_code == 200, response.data
     decision = WorkflowDecision.objects.get(instance=instance, kind="approve")
-    assert decision.changed_values["due_date"]["after"] == "2027-02-01"
+    assert decision.changed_values["review_note"]["after"] == "بررسی کامل شد"
 
 
 # ------------------------------------------------------------------ 14. leave readiness

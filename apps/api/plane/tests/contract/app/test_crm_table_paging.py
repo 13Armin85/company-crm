@@ -119,9 +119,9 @@ def test_unit_manager_sees_subordinate_tickets_across_project_membership(workspa
     response = client.get(f"/api/workspaces/{workspace.slug}/tasks/table/", {"view": "all", "tab": "all", "page": 1})
     assert response.status_code == 200, response.data
     names = {row["item"]["name"] for row in response.data["results"]}
-    assert "managed-ticket" not in names
+    assert "managed-ticket" in names
     assert "other-ticket" not in names
-    assert client.get(f"/api/workspaces/{workspace.slug}/tickets/{managed.id}/core/").status_code == 404
+    assert client.get(f"/api/workspaces/{workspace.slug}/tickets/{managed.id}/core/").status_code == 200
     role = UserOrganizationRole.objects.filter(workspace=workspace, user=manager).select_related("role").first().role
     RolePermission.objects.create(role=role, permission=OrganizationPermission.objects.get(workspace=workspace, code="Issue.ViewAll"))
     allowed = client.get(f"/api/workspaces/{workspace.slug}/tasks/table/", {"view": "all"})

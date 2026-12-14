@@ -118,7 +118,7 @@ def custom_values(request, entity, identifiers, fields):
     values = work_table_values(entity, request.user, native, codes, request)
     query = EntityQuery(entity, request.user, request)
     definitions = {key.split(":", 1)[1]: definition for key, definition in fields.items()}
-    adapter = SimpleNamespace(entity=entity, describe=lambda code: definitions[code], child=query.child, time_zone=query.time_zone)
+    adapter = SimpleNamespace(entity=entity, user=request.user, request=request, describe=lambda code: definitions[code], child=query.child, time_zone=query.time_zone)
     labels = value_labels(adapter, [{"values": row} for row in values.values()])
     result = {}
     for identifier, row in values.items():

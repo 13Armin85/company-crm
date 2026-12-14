@@ -244,8 +244,10 @@ def test_relation_options_and_grid_respect_target_record_scope(engine):
     query = EntityQuery(source, member)
     query.prepare({"version": 1, "columns": [{"field": "municipality_relation", "width": 180}]})
     projected = query.execute(1, 10)["results"]
-    assert projected[0]["values"]["municipality_relation"] is None
-    assert str(created["id"]) not in value_labels(query, projected)["municipality_relation"]
+    assert projected[0]["values"]["municipality_relation"] == str(created["id"])
+    assert value_labels(query, projected)["municipality_relation"][str(created["id"])]["title"] == "شهرداری مرکز"
+    # The visible source can display its linked title; destination CRUD and option search stay scoped.
+    assert client.get(endpoint(workspace, f"entities/{municipality.code}/records/{created['id']}/")).status_code == 404
 
     permission = OrganizationPermission.objects.get(workspace=workspace, code="Page.Record.ViewAll")
     UserPermissionException.objects.create(workspace=workspace, user=member, permission=permission, effect="ALLOW")

@@ -949,13 +949,18 @@ def read_values(request, workspace, code, identifiers):
                 for r in EntityRecord.objects.filter(entity=entity, source_id__in=[r.id for r in rows])
             }
             for row in rows:
-                result[str(row.id)] = record_payload(entity, request.user, sidecars.get(str(row.id)), row, request, include_form_hidden=True)[
+                result[str(row.id)] = record_payload(entity, request.user, sidecars.get(str(row.id)), row, request, include_form_hidden=True,
+                                                     contextual_labels=request.query_params.get("include_labels") == "true")[
                     "values"
                 ]
         return result
     rows = list(scoped_objects(workspace, code, request.user, request).filter(id__in=identifiers))
     if SURFACES[code].get("engine"):
         entity = EntityType.objects.get(workspace=workspace, code=code, parent__isnull=True)
+        if request.query_params.get("include_labels") == "true":
+            from .work_table_values import work_table_values
+
+            return work_table_values(entity, request.user, rows, list(schema_fields(entity)[1]), request)
         sidecars = {
             str(r.source_id): r for r in EntityRecord.objects.filter(entity=entity, source_id__in=[r.id for r in rows])
         }

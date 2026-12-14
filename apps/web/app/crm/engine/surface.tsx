@@ -84,7 +84,15 @@ export interface SurfaceDesigner {
 export const useSurface = (code: string, enabled = true) =>
   useEngineQuery<SurfaceSchema>("surface", `surfaces/${code}/`, Boolean(code && enabled));
 
+type ReferenceLabels = Record<string, Record<string, Pick<SchemaOption, "title" | "color">>>;
+type SurfaceData = { values: Record<string, FormValues>; labels?: ReferenceLabels };
+
 export function useSurfaceValues(code: string, ids: string[], columns?: string[]) {
+  const query = useSurfaceData(code, ids, columns);
+  return { ...query, data: query.data?.values };
+}
+
+function useSurfaceData(code: string, ids: string[], columns?: string[], includeLabels = false) {
   const slug = useEngineSlug();
   // eslint-disable-next-line unicorn/no-array-sort -- Sort a private copy for browsers without toSorted.
   const key = [...new Set(ids)].sort().join(",");
@@ -92,9 +100,17 @@ export function useSurfaceValues(code: string, ids: string[], columns?: string[]
   // oxlint-disable-next-line unicorn/no-array-sort -- Sort a private copy for ES2022 browsers.
   const projection = columns ? [...new Set(columns)].sort().join(",") : undefined;
   return useQuery({
-    queryKey: ["entity-engine", slug, "surface-values", code, key, ...(projection ? [projection] : [])],
+    queryKey: [
+      "entity-engine",
+      slug,
+      "surface-values",
+      code,
+      key,
+      ...(projection ? [projection] : []),
+      ...(includeLabels ? ["labels"] : []),
+    ],
     enabled: Boolean(slug && key && code),
-    queryFn: async ({ signal }): Promise<Record<string, FormValues>> => {
+    queryFn: async ({ signal }): Promise<SurfaceData> => {
       const identifiers = key.split(","),
         batches: string[][] = [];
       for (let i = 0; i < identifiers.length; i += 100) batches.push(identifiers.slice(i, i + 100));
@@ -103,13 +119,21 @@ export function useSurfaceValues(code: string, ids: string[], columns?: string[]
           async (batch) =>
             (
               await api.get(`${enginePath(slug)}/surfaces/${code}/values/`, {
-                params: { ids: batch.join(","), columns: projection },
+                params: {
+                  ids: batch.join(","),
+                  columns: projection,
+                  ...(includeLabels ? { include_labels: true } : {}),
+                },
                 signal,
               })
-            ).data.values as Record<string, FormValues>
+            ).data as SurfaceData
         )
       );
-      return Object.assign({}, ...responses);
+      const labels: ReferenceLabels = {};
+      for (const response of responses)
+        for (const [field, names] of Object.entries(response.labels || {}))
+          labels[field] = { ...labels[field], ...names };
+      return { values: Object.assign({}, ...responses.map((response) => response.values)), labels };
     },
   });
 }
@@ -441,19 +465,33 @@ export function SurfaceFields({
   );
 }
 
-export function SurfaceFieldValue({
-  field,
-  value,
-  code,
-  recordId,
-  recordValues,
-}: {
+type SurfaceFieldValueProps = {
   field: SchemaField & { options_surface?: string; options_subtype?: string };
   value: FormValues[string] | undefined;
   code: string;
   recordId: string;
   recordValues?: FormValues;
-}) {
+  labels?: ReferenceLabels[string];
+  labelsLoading?: boolean;
+};
+
+export function SurfaceFieldValue(props: SurfaceFieldValueProps) {
+  const reference = Boolean(
+    props.field.lookup || ["select", "multi_select", "user", "unit", "role", "relation"].includes(props.field.kind)
+  );
+  return props.labels === undefined && reference ? (
+    <QueriedSurfaceValue {...props} />
+  ) : (
+    <ResolvedSurfaceValue
+      {...props}
+      options={props.labels || {}}
+      pending={props.labelsLoading === true}
+      failed={false}
+    />
+  );
+}
+
+function QueriedSurfaceValue({ field, value, code, recordId, recordValues }: SurfaceFieldValueProps) {
   const transport = useSurfaceTransport(field.options_surface || code, recordId, Boolean(field.options_surface));
   const slug = useEngineSlug();
   const reference = Boolean(
@@ -479,7 +517,37 @@ export function SurfaceFieldValue({
       return Object.fromEntries(response.results.map((option) => [option.id, option])) as Record<string, SchemaOption>;
     },
   });
-  const options = labelQuery.data || {};
+  return (
+    <ResolvedSurfaceValue
+      field={field}
+      value={value}
+      code={code}
+      recordId={recordId}
+      options={labelQuery.data || {}}
+      pending={labelQuery.isPending}
+      failed={labelQuery.isError}
+    />
+  );
+}
+
+function ResolvedSurfaceValue({
+  field,
+  value,
+  code,
+  recordId,
+  options,
+  pending,
+  failed,
+}: SurfaceFieldValueProps & {
+  options: ReferenceLabels[string];
+  pending: boolean;
+  failed: boolean;
+}) {
+  const transport = useSurfaceTransport(field.options_surface || code, recordId, Boolean(field.options_surface));
+  const reference = Boolean(
+    field.lookup || ["select", "multi_select", "user", "unit", "role", "relation"].includes(field.kind)
+  );
+  const ids = Array.isArray(value) ? value : value == null ? [] : [String(value)];
   if (value == null || value === "" || (Array.isArray(value) && !value.length)) return <>—</>;
   if (field.kind === "file")
     return (
@@ -496,11 +564,7 @@ export function SurfaceFieldValue({
       id,
       label: plainText(
         options[id]?.title ||
-          (labelQuery.isPending
-            ? "در حال دریافت نام…"
-            : labelQuery.isError
-              ? "نام دریافت نشد"
-              : "مورد حذف‌شده یا خارج از دسترسی")
+          (pending ? "در حال دریافت نام…" : failed ? "نام دریافت نشد" : "مورد حذف‌شده یا خارج از دسترسی")
       ),
       color: /^#[\da-fA-F]{3}(?:[\da-fA-F]{3})?(?:[\da-fA-F]{2})?$/.test(options[id]?.color || "")
         ? options[id].color
@@ -658,11 +722,13 @@ function ConnectedTable({
     ...(config.data?.schema.fields || []),
     ...(config.data?.engine_fields || []),
   ];
-  const values = useSurfaceValues(
+  const tableData = useSurfaceData(
     code,
     columns.some((c) => !c.startsWith("native:")) ? rows.map(surfaceRowId) : [],
-    workValueColumns(code, columns, fields)
+    workValueColumns(code, columns, fields),
+    true
   );
+  const values = { ...tableData, data: tableData.data?.values };
   const columnChoices = [
     ...new Set(
       [
@@ -788,8 +854,11 @@ function ConnectedTable({
           }}
           cellText={(row, column) => {
             if (!column.startsWith("native:")) {
-              const value = values.data?.[row.id]?.[column.slice(column.indexOf(":") + 1)];
-              return Array.isArray(value) ? value.map(plainText).join("، ") : plainText(value);
+              const name = column.slice(column.indexOf(":") + 1);
+              const value = values.data?.[row.id]?.[name];
+              const names = tableData.data?.labels?.[name];
+              const items = Array.isArray(value) ? value : value == null ? [] : [value];
+              return items.map((item) => plainText(names?.[String(item)]?.title ?? item)).join("، ");
             }
             const cell = Children.toArray(row.element.props.children)[providedColumns.indexOf(column)];
             const content = textOf(cell);
@@ -816,6 +885,8 @@ function ConnectedTable({
                   field={field}
                   value={values.data?.[row.id]?.[name]}
                   recordValues={values.data?.[row.id]}
+                  labels={tableData.data?.labels?.[name] || {}}
+                  labelsLoading={tableData.isFetching}
                 />
               );
             if (!column.startsWith("native:")) return plainText(values.data?.[row.id]?.[name]) || "بدون مقدار";
@@ -849,6 +920,8 @@ function ConnectedTable({
                   field={field}
                   value={values.data?.[row.id]?.[name]}
                   recordValues={values.data?.[row.id]}
+                  labels={tableData.data?.labels?.[name] || {}}
+                  labelsLoading={tableData.isFetching}
                 />
               </AutoScrollText>
             ) : (

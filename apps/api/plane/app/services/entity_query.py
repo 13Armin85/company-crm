@@ -567,11 +567,34 @@ class EntityQuery:
 
     def display(self, path):
         head, *tail = path.split(".", 1)
-        if not tail:
+        field = self.describe(path)
+        if not tail and field["kind"] != "relation":
             return self.scalar(path)
         key = f"display:{path}"
         if key in self.aliases:
             return self.aliases[key]
+        if not tail:
+            from .table_reference_labels import relation_label_rows
+
+            scope = relation_label_rows(self.entity.workspace, self.user, field, self.request)
+            alias = f"_ev{len(self.aliases)}"
+            self.aliases[key] = alias
+            if scope is None:
+                expression = Value(None, output_field=models.JSONField())
+            else:
+                _, _, rows = scope
+                raw = f"_ref{len(self.aliases)}"
+                self.rows = self.rows.annotate(**{raw: ToJSON(self.source_expression(field))})
+                rows = rows.annotate(_reference=OuterRef(raw), _public_id=Cast(F("id"), models.TextField())).filter(
+                    RelationMatch(F("id"), F("_reference"), field["config"].get("multiple", False))
+                )
+                expression = (ToJSON(ArraySubquery(rows.order_by("id").values("_public_id")))
+                              if field["config"].get("multiple") else ToJSON(Subquery(rows.order_by("id").values("_public_id")[:1])))
+                if field["config"].get("visible_if"):
+                    expression = Case(When(self.predicate(field["config"]["visible_if"], visibility=True), then=expression),
+                                      default=Value(None), output_field=models.JSONField())
+            self.rows = self.rows.annotate(**{alias: expression})
+            return alias
         child = self.relation_query(head)
         final = child.display(tail[0])
         value = (
