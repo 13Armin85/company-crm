@@ -30,7 +30,8 @@ def engine_field(field):
 def engine_column(rows, field, request, workspace):
     """Reuse the entity query's field, relation and conditional-read policies."""
     from django.contrib.postgres.expressions import ArraySubquery
-    from .entity_query import EntityQuery, ToJSON
+    from .entity_query import EntityQuery
+    from .entity_query_expressions import ToJSON
     entity = EntityType.objects.get(workspace__slug=workspace, code="ticket", parent__isnull=True)
     query = EntityQuery(entity, request.user, request)
     code = field.removeprefix("engine:")

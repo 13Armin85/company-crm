@@ -44,6 +44,26 @@ describe("work table value projections", () => {
 });
 
 describe("persistent table operations", () => {
+  it.each(["project", "workspace"])("shows every current %s receiver in the table", (scope) => {
+    const recipients = [
+      { id: "first", display_name: "گیرندهٔ یک" },
+      { id: "second", display_name: "گیرندهٔ دو" },
+      { id: "third", display_name: "گیرندهٔ سه" },
+    ];
+    const raw = { id: "multiple", name: "Multiple recipients", assignee_details: recipients };
+    const issue = scope === "project" ? mapIssue(raw, "project") : mapWorkspaceTask(raw, []);
+    const client = new QueryClient();
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <WorkTable issues={[issue]} readOnly />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const cell = html.split('<td data-column="native:مسئول"')[1]?.split("</td>")[0] || html;
+    for (const recipient of recipients) expect(cell).toContain(recipient.display_name);
+    expect(cell).toContain("data-overflow-text");
+  });
   it.each(["project", "workspace"])(
     "renders the immutable creator separately from the current %s recipient",
     (scope) => {

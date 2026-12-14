@@ -1,28 +1,26 @@
+import { useSurfaceValues, useSurfaceData } from "./surface-data";
+import { useSurfaceTransport } from "./surface-transport";
+import { SurfaceFieldValue } from "./surface-field-value";
+import { surfaceValueText } from "./table-values";
+export { useSurfaceValues } from "./surface-data";
+export { useSurfaceTransport } from "./surface-transport";
+export { SurfaceFieldValue } from "./surface-field-value";
 import { ScrollableTable } from "@plane/ui";
 import { ErrorNotice } from "../error-state";
 import { Children, cloneElement, isValidElement, useContext, useEffect, useState } from "react";
 import type { CSSProperties, FormEvent, FormHTMLAttributes, ReactElement, ReactNode } from "react";
-import { QueryClientContext, useIsFetching, useQuery } from "@tanstack/react-query";
+import { QueryClientContext, useIsFetching } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { Settings2 } from "lucide-react";
 import { MainTableGrid } from "./main-table-grid";
 import type { GridExportOptions } from "./main-table-grid";
 import { canonicalSurfaceColumn, canonicalSurfaceColumns } from "./column-aliases";
 import { SchemaDrivenForm, validateSchemaValues, fieldVisible } from "@plane/ui";
-import type {
-  EntityFormSchema,
-  FieldBinding,
-  FormValues,
-  SchemaField,
-  OptionsLoader,
-  SchemaOption,
-  FormLayoutSchema,
-} from "@plane/ui";
-import { api, errorMessage, useWorkspaceAccess, useCurrentUser } from "../api";
+import type { EntityFormSchema, FieldBinding, FormValues, SchemaField, FormLayoutSchema } from "@plane/ui";
+import { errorMessage, useWorkspaceAccess, useCurrentUser } from "../api";
 import { useUIStore } from "../store";
-import { useEngineQuery, useEngineSlug, enginePath } from "./api";
-import { EngineRichText } from "./record-form";
-import { persianDate, plainText } from "../utils";
+import { useEngineQuery, useEngineSlug } from "./api";
+import { plainText } from "../utils";
 import { RecordSummaryDrawer } from "./record-drawer";
 import { AutoScrollText } from "../auto-scroll-text";
 import {
@@ -84,60 +82,6 @@ export interface SurfaceDesigner {
 }
 export const useSurface = (code: string, enabled = true) =>
   useEngineQuery<SurfaceSchema>("surface", `surfaces/${code}/`, Boolean(code && enabled));
-
-type ReferenceLabels = Record<string, Record<string, Pick<SchemaOption, "title" | "color">>>;
-type SurfaceData = { values: Record<string, FormValues>; labels?: ReferenceLabels };
-
-export function useSurfaceValues(code: string, ids: string[], columns?: string[]) {
-  const query = useSurfaceData(code, ids, columns);
-  return { ...query, data: query.data?.values };
-}
-
-function useSurfaceData(code: string, ids: string[], columns?: string[], includeLabels = false) {
-  const slug = useEngineSlug();
-  // eslint-disable-next-line unicorn/no-array-sort -- Sort a private copy for browsers without toSorted.
-  const key = [...new Set(ids)].sort().join(",");
-  // Keep the full-record cache separate from the table's smaller projection.
-  // oxlint-disable-next-line unicorn/no-array-sort -- Sort a private copy for ES2022 browsers.
-  const projection = columns ? [...new Set(columns)].sort().join(",") : undefined;
-  return useQuery({
-    queryKey: [
-      "entity-engine",
-      slug,
-      "surface-values",
-      code,
-      key,
-      ...(projection ? [projection] : []),
-      ...(includeLabels ? ["labels"] : []),
-    ],
-    enabled: Boolean(slug && key && code),
-    queryFn: async ({ signal }): Promise<SurfaceData> => {
-      const identifiers = key.split(","),
-        batches: string[][] = [];
-      for (let i = 0; i < identifiers.length; i += 100) batches.push(identifiers.slice(i, i + 100));
-      const responses = await Promise.all(
-        batches.map(
-          async (batch) =>
-            (
-              await api.get(`${enginePath(slug)}/surfaces/${code}/values/`, {
-                params: {
-                  ids: batch.join(","),
-                  columns: projection,
-                  ...(includeLabels ? { include_labels: true } : {}),
-                },
-                signal,
-              })
-            ).data as SurfaceData
-        )
-      );
-      const labels: ReferenceLabels = {};
-      for (const response of responses)
-        for (const [field, names] of Object.entries(response.labels || {}))
-          labels[field] = { ...labels[field], ...names };
-      return { values: Object.assign({}, ...responses.map((response) => response.values)), labels };
-    },
-  });
-}
 
 function textOf(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
@@ -287,42 +231,6 @@ function ConnectedFields({ code, children }: { code: string; children: ReactNode
   return <>{configureNativeFields(children, config.data?.native_fields || [], surfaceFormColumns(config.data))}</>;
 }
 
-export function useSurfaceTransport(code: string, record = "", engine = false) {
-  const slug = useEngineSlug();
-  const base = `${enginePath(slug)}/${engine ? "entities" : "surfaces"}/${code}`;
-  const loadOptions: OptionsLoader = async (field, search, page, parent, selected, resolve) =>
-    (
-      await api.get(`${base}/options/${field.code}/`, {
-        params: {
-          search,
-          page,
-          parent,
-          selected: selected?.join(","),
-          resolve,
-          page_size: resolve ? 100 : 30,
-          subtype: (field as SchemaField & { options_subtype?: string }).options_subtype,
-        },
-      })
-    ).data;
-  return {
-    loadOptions,
-    uploadFile: async (field: SchemaField, file: File) => {
-      const data = new FormData();
-      data.append("file", file);
-      return (await api.post(`${base}/files/${field.code}/`, data)).data;
-    },
-    fileHref: (field: SchemaField, id: string) =>
-      `${engine ? `${enginePath(slug)}/entities/${code}` : base}/files/${field.code}/${id}/?${new URLSearchParams({ record, subtype: (field as SchemaField & { options_subtype?: string }).options_subtype || "" })}`,
-    relationHref: (field: SchemaField, id: string) =>
-      ["task", "ticket", "project", "leave"].includes(field.relation_entity || "")
-        ? `/edit/${field.relation_entity}/${id}`
-        : "#",
-    renderRichText: (field: SchemaField, value: string, onChange: (value: string) => void, disabled: boolean) => (
-      <EngineRichText field={field} value={value} onChange={onChange} disabled={disabled} />
-    ),
-  };
-}
-
 export function SurfaceForm({
   code,
   recordId = "",
@@ -464,138 +372,6 @@ export function SurfaceFields({
       )}
     </>
   );
-}
-
-type SurfaceFieldValueProps = {
-  field: SchemaField & { options_surface?: string; options_subtype?: string };
-  value: FormValues[string] | undefined;
-  code: string;
-  recordId: string;
-  recordValues?: FormValues;
-  labels?: ReferenceLabels[string];
-  labelsLoading?: boolean;
-};
-
-export function SurfaceFieldValue(props: SurfaceFieldValueProps) {
-  const reference = Boolean(
-    props.field.lookup || ["select", "multi_select", "user", "unit", "role", "relation"].includes(props.field.kind)
-  );
-  return props.labels === undefined && reference ? (
-    <QueriedSurfaceValue {...props} />
-  ) : (
-    <ResolvedSurfaceValue
-      {...props}
-      options={props.labels || {}}
-      pending={props.labelsLoading === true}
-      failed={false}
-    />
-  );
-}
-
-function QueriedSurfaceValue({ field, value, code, recordId, recordValues }: SurfaceFieldValueProps) {
-  const transport = useSurfaceTransport(field.options_surface || code, recordId, Boolean(field.options_surface));
-  const slug = useEngineSlug();
-  const reference = Boolean(
-    field.lookup || ["select", "multi_select", "user", "unit", "role", "relation"].includes(field.kind)
-  );
-  const ids = Array.isArray(value) ? value : value == null ? [] : [String(value)];
-  const key = ids.join(",");
-  const parent = field.config.depends_on ? String(recordValues?.[field.config.depends_on] || "") : undefined;
-  const labelQuery = useQuery({
-    queryKey: [
-      "entity-engine",
-      slug,
-      "surface-labels",
-      field.options_surface || code,
-      field.options_subtype || "",
-      field.code,
-      parent,
-      key,
-    ],
-    enabled: Boolean(slug && reference && key),
-    queryFn: async () => {
-      const response = await transport.loadOptions(field, "", 1, parent, key.split(","), true);
-      return Object.fromEntries(response.results.map((option) => [option.id, option])) as Record<string, SchemaOption>;
-    },
-  });
-  return (
-    <ResolvedSurfaceValue
-      field={field}
-      value={value}
-      code={code}
-      recordId={recordId}
-      options={labelQuery.data || {}}
-      pending={labelQuery.isPending}
-      failed={labelQuery.isError}
-    />
-  );
-}
-
-function ResolvedSurfaceValue({
-  field,
-  value,
-  code,
-  recordId,
-  options,
-  pending,
-  failed,
-}: SurfaceFieldValueProps & {
-  options: ReferenceLabels[string];
-  pending: boolean;
-  failed: boolean;
-}) {
-  const transport = useSurfaceTransport(field.options_surface || code, recordId, Boolean(field.options_surface));
-  const reference = Boolean(
-    field.lookup || ["select", "multi_select", "user", "unit", "role", "relation"].includes(field.kind)
-  );
-  const ids = Array.isArray(value) ? value : value == null ? [] : [String(value)];
-  if (value == null || value === "" || (Array.isArray(value) && !value.length)) return <>—</>;
-  if (field.kind === "file")
-    return (
-      <>
-        {ids.map((id, i) => (
-          <a key={id} href={transport.fileHref(field, id)} target="_blank" rel="noreferrer">
-            پیوست {(i + 1).toLocaleString("fa-IR")}{" "}
-          </a>
-        ))}
-      </>
-    );
-  if (reference) {
-    const items = ids.map((id) => ({
-      id,
-      label: plainText(
-        options[id]?.title ||
-          (pending ? "در حال دریافت نام…" : failed ? "نام دریافت نشد" : "مورد حذف‌شده یا خارج از دسترسی")
-      ),
-      color: /^#[\da-fA-F]{3}(?:[\da-fA-F]{3})?(?:[\da-fA-F]{2})?$/.test(options[id]?.color || "")
-        ? options[id].color
-        : undefined,
-    }));
-    if (!items.some((item) => item.color)) return <>{items.map((item) => item.label).join("، ")}</>;
-    return (
-      <span className="surface-reference-values">
-        {items.map((item) => (
-          <span key={item.id} className="surface-value-chip">
-            {item.color && <i aria-hidden="true" style={{ backgroundColor: item.color }} />}
-            {item.label}
-          </span>
-        ))}
-      </span>
-    );
-  }
-  if (field.kind === "date" || field.kind === "datetime")
-    return (
-      <>{persianDate(String(value), field.kind === "datetime" ? { hour: "2-digit", minute: "2-digit" } : undefined)}</>
-    );
-  if (typeof value === "boolean") return <>{value ? "بله" : "خیر"}</>;
-  if (typeof value === "object" && !Array.isArray(value))
-    return (
-      <>
-        {persianDate(value.start)} تا {persianDate(value.end)}
-      </>
-    );
-  if (field.kind === "rich_text") return <>{plainText(value)}</>;
-  return <>{Array.isArray(value) ? value.map(plainText).join("، ") : plainText(value)}</>;
 }
 
 const surfaceRowId = (row: ReactElement) =>
@@ -858,8 +634,8 @@ function ConnectedTable({
               const name = column.slice(column.indexOf(":") + 1);
               const value = values.data?.[row.id]?.[name];
               const names = tableData.data?.labels?.[name];
-              const items = Array.isArray(value) ? value : value == null ? [] : [value];
-              return items.map((item) => plainText(names?.[String(item)]?.title ?? item)).join("، ");
+              const field = fields.find((item) => item.code === name);
+              return field ? surfaceValueText(field, value, names) : plainText(value);
             }
             const cell = Children.toArray(row.element.props.children)[providedColumns.indexOf(column)];
             const content = textOf(cell);

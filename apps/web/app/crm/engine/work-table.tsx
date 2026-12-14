@@ -21,6 +21,8 @@ import { ChoiceLabelsContext } from "../choice-label-context";
 import { downloadWorkTable } from "./work-table-export";
 import type { TableParams } from "../table-query";
 import { durationLabel } from "../ticket/duration";
+import { issueRecipients } from "../api/work-recipients";
+import { AutoScrollText } from "../auto-scroll-text";
 
 const semanticStatus = WORK_STATUS_UI;
 
@@ -154,6 +156,7 @@ export const WorkTable = memo(function WorkTable({
       <tbody>
         {issues.map((issue) => {
           const end = ticketEndAt(issue.deadline);
+          const recipients = issueRecipients(issue);
           return (
             <tr
               key={issue.id}
@@ -241,9 +244,11 @@ export const WorkTable = memo(function WorkTable({
               </td>
               <td>
                 <div className="surface-work-assignee">
-                  <Avatar member={issue.assignee} size="sm" />
-                  {issue.assignee ? (
-                    <span>{issue.assignee.displayName}</span>
+                  <Avatar member={recipients[0]} size="sm" />
+                  {recipients.length ? (
+                    <AutoScrollText title={recipients.map((recipient) => recipient.displayName).join("، ")}>
+                      {recipients.map((recipient) => recipient.displayName).join("، ")}
+                    </AutoScrollText>
                   ) : (
                     <span className="ticket-pill ticket-pill-warning">بدون مسئول</span>
                   )}

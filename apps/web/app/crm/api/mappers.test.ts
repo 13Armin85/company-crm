@@ -1,7 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { mapIssue } from "./mappers";
+import { mapIssue, mapWorkspaceTask, mapMember } from "./mappers";
+import { issueRecipients } from "./work-recipients";
 
 describe("project ticket mapping", () => {
+  it.each(["project", "workspace"])(
+    "keeps all %s recipients while preserving the original primary receiver",
+    (scope) => {
+      const recipients = [
+        { id: "one", display_name: "گیرندهٔ اول" },
+        { id: "two", display_name: "گیرندهٔ دوم" },
+        { id: "three", first_name: "نام", last_name: "کامل", display_name: "" },
+      ];
+      const raw = {
+        id: "work",
+        assignee_details: recipients,
+        assignees: ["one"],
+        assignee_detail: recipients[0],
+        assignee_id: "one",
+      };
+      const issue = scope === "project" ? mapIssue(raw, "project") : mapWorkspaceTask(raw, []);
+      expect(issue.assignee?.id).toBe("one");
+      expect(issueRecipients(issue).map((recipient) => recipient.id)).toEqual(["one", "two", "three"]);
+      expect(issueRecipients(issue)[2].displayName).toBe("نام کامل");
+      expect(issueRecipients({ assignee: mapMember(recipients[0]) })).toHaveLength(1);
+      expect(issueRecipients({ assignee: mapMember(recipients[0]), assignees: [] })).toEqual([]);
+    }
+  );
   it("keeps the server's state and color when the project state list is not accessible", () => {
     const issue = mapIssue(
       {

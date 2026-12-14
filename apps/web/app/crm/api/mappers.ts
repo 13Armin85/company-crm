@@ -1,3 +1,6 @@
+import { mapMember } from "./member-mapper";
+import { mapWorkRecipients } from "./work-recipients";
+export { mapMember } from "./member-mapper";
 import { WORK_STATUS_LABELS, WORK_STATUS_UI } from "../work-statuses";
 /** Pure functions that translate raw API payloads into the CRM domain models. */
 import { presentNotification } from "../notification-presentation";
@@ -75,32 +78,6 @@ export const mapTicketRoleQueueEntry = (item: Record<string, unknown>): TicketRo
   createdAt: item.created_at ? String(item.created_at) : undefined,
 });
 
-const initials = (name: string) =>
-  name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => word[0])
-    .join(" ");
-export const mapMember = (row: Record<string, unknown>, index = 0): Member => {
-  const person = (row.member ?? row) as Record<string, unknown>;
-  const name = String(person.display_name ?? `${person.first_name ?? ""} ${person.last_name ?? ""}`).trim() || "کاربر";
-  return {
-    id: String(person.id),
-    membershipId: row.id ? String(row.id) : undefined,
-    displayName: name,
-    email: String(person.email ?? ""),
-    timeZone: typeof person.user_timezone === "string" ? person.user_timezone : undefined,
-    initials: initials(name),
-    avatarUrl: person.avatar_url ? String(person.avatar_url) : person.avatar ? String(person.avatar) : undefined,
-    role: Array.isArray(row.organization_roles)
-      ? row.organization_roles.map((role) => String((role as { name: string }).name)).join("، ")
-      : "",
-    roles: Array.isArray(row.organization_roles) ? (row.organization_roles as Member["roles"]) : [],
-    isActive: row.is_active !== false && person.is_active !== false,
-    avatarColor: ["#2a4bd0", "#be185d", "#0e7490", "#b45309"][index % 4],
-  };
-};
 export const mapState = (item: Record<string, unknown>): ProjectState => ({
   id: String(item.id),
   name: stateNameFa(item.name ?? "بدون وضعیت"),
@@ -159,13 +136,7 @@ export const mapIssue = (
           ? String(item.state_id)
           : undefined;
   const knownState = states.find((state) => state.id === stateId);
-  const assigneeRaw = Array.isArray(item.assignees)
-    ? item.assignees[0]
-    : Array.isArray(item.assignee_details)
-      ? item.assignee_details[0]
-      : undefined;
-  const assigneeId =
-    Array.isArray(item.assignee_ids) && item.assignee_ids[0] ? String(item.assignee_ids[0]) : undefined;
+  const assignees = mapWorkRecipients(item, members);
   const rawPriority = String(item.priority ?? "none").toLowerCase();
   return {
     id: String(item.id),
@@ -204,10 +175,8 @@ export const mapIssue = (
     priority: (["urgent", "high", "medium", "low", "none"].includes(rawPriority)
       ? `${rawPriority[0].toUpperCase()}${rawPriority.slice(1)}`
       : "None") as Issue["priority"],
-    assignee:
-      assigneeRaw && typeof assigneeRaw === "object"
-        ? mapMember(assigneeRaw as Record<string, unknown>)
-        : members.find((member) => member.id === assigneeId),
+    assignee: assignees[0],
+    assignees,
     senderId: item.created_by
       ? String(typeof item.created_by === "object" ? (item.created_by as { id?: string }).id : item.created_by)
       : undefined,
@@ -228,8 +197,7 @@ export const mapIssue = (
 };
 const workspaceTaskStatus = WORK_STATUS_UI;
 export const mapWorkspaceTask = (item: Record<string, unknown>, members: Member[]): Issue => {
-  const assigneeRaw = item.assignee_detail;
-  const assigneeId = item.assignee_id ? String(item.assignee_id) : undefined;
+  const assignees = mapWorkRecipients(item, members);
   const rawPriority = String(item.priority ?? "none").toLowerCase();
   return {
     id: String(item.id),
@@ -247,10 +215,8 @@ export const mapWorkspaceTask = (item: Record<string, unknown>, members: Member[
     priority: (["urgent", "high", "medium", "low", "none"].includes(rawPriority)
       ? `${rawPriority[0].toUpperCase()}${rawPriority.slice(1)}`
       : "None") as Issue["priority"],
-    assignee:
-      assigneeRaw && typeof assigneeRaw === "object"
-        ? mapMember(assigneeRaw as Record<string, unknown>)
-        : members.find((member) => member.id === assigneeId),
+    assignee: assignees[0],
+    assignees,
     senderId: item.created_by
       ? String(typeof item.created_by === "object" ? (item.created_by as { id?: string }).id : item.created_by)
       : undefined,

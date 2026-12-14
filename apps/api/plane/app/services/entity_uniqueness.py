@@ -80,7 +80,7 @@ def candidates(entity, codes, fields):
             elif entity.adapter == "user" and source == "role_ids":
                 from django.contrib.postgres.expressions import ArraySubquery
                 from plane.db.models import UserOrganizationRole
-                from .entity_query import ToJSON
+                from .entity_query_expressions import ToJSON
 
                 expression = ToJSON(
                     ArraySubquery(

@@ -73,6 +73,8 @@ export interface Issue {
   stateId?: string;
   priority: Priority;
   assignee?: Member;
+  /** Complete ordered list; assignee remains the primary receiver for existing flows. */
+  assignees?: Member[];
   sender?: Member;
   senderId?: string;
   wasAssignedToMe?: boolean;

@@ -10,13 +10,12 @@ import json
 from datetime import timedelta
 from uuid import UUID
 
-from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 
 from plane.app.permissions.crm import require_permission
-from plane.app.serializers.workspace_task import WorkspaceTaskSerializer
 from plane.app.services.access_control import has_permission
 from plane.app.services.project_visibility import visible_projects
 from plane.app.services.table_filters import UNASSIGNED, WORKSPACE_TASKS, deadline_q, parse_day, status_q
@@ -24,8 +23,8 @@ from plane.app.services.table_page import count_by_filters, list_values, normali
 from plane.app.services.task_policy import is_workspace_administrator
 from plane.app.services.task_visibility import visible_issues, personal_issue_q
 from plane.app.views.base import BaseAPIView
-from plane.app.views.workspace.task_history import PersonalIssueSerializer
-from plane.db.models import Issue, IssueActivity, IssueAssignee, Notification, Project, Workspace, WorkspaceTask, TicketRoutingDecision
+from plane.app.services.work_table_serialization import serialize_work_rows
+from plane.db.models import Issue, IssueActivity, IssueAssignee, Notification, Project, Workspace, TicketRoutingDecision
 
 STANDALONE_STATUS = {
     "Todo": "todo",
@@ -255,7 +254,7 @@ class TaskTableEndpoint(BaseAPIView):
             return Response(column_options(rows, options_for, request, workspace=slug), headers={"Cache-Control": "private, no-store"})
         # Ticket 5 ready filters (من / بدون مسئول / عقب‌افتاده / بسته‌شده) on top of the same visibility,
         # tab and filters; counts are computed on the server before the preset narrows the rows.
-        from plane.app.services.ticket_core import category_expression, deadline_badges, preset_counts, preset_filter
+        from plane.app.services.ticket_core import preset_counts, preset_filter
 
         if include_counts and not flat_tabs:
             extra["preset_counts"] = preset_counts(rows, user)
@@ -269,59 +268,7 @@ class TaskTableEndpoint(BaseAPIView):
         project_states = {}
         def serialize(chunk):
             chunk = list(chunk.only("id").annotate(was_assigned_to_me=was_assigned))
-            ids = [row.id for row in chunk]
-            project_items = {
-                row.id: row
-                for row in Issue.objects.filter(id__in=ids, project__isnull=False)
-                .annotate(was_assigned_to_me=Exists(IssueAssignee.all_objects.filter(issue_id=OuterRef("pk"), assignee=user)))
-                .select_related("project", "state", "created_by")
-                .defer("description_html", "description_binary", "description_stripped")
-                .prefetch_related(
-                    Prefetch(
-                        "issue_assignee",
-                        queryset=IssueAssignee.objects.select_related("assignee"),
-                        to_attr="current_assignments",
-                    )
-                )
-            }
-            flags = {row.id: row.was_assigned_to_me for row in chunk}
-            for item in project_items.values():
-                item.was_assigned_to_me = flags[item.id]
-            project_data = {
-                str(item["id"]): item
-                for item in PersonalIssueSerializer(list(project_items.values()), many=True, context={"user_id": user.id}).data
-            }
-            from plane.db.models import State
-            for state in State.objects.filter(workspace__slug=slug, project_id__in={item.project_id for item in project_items.values()}).order_by("sequence", "id").values("id", "project_id", "name", "group", "color"):
-                project_states.setdefault(str(state.pop("project_id")), []).append(state)
-            tasks = list(WorkspaceTask.all_objects.filter(id__in=ids).select_related("assignee", "created_by").defer("description_html", "description_binary", "description_stripped"))
-            for task in tasks:
-                task.was_assigned_to_me = flags[task.id]
-            task_data = {
-                str(item["id"]): {**item, "archived": bool(task.archived_at)}
-                for item, task in zip(WorkspaceTaskSerializer(tasks, many=True).data, tasks)
-            }
-            results = []
-            deadlines = deadline_badges(ids, Workspace.objects.get(slug=slug)) if ids else {}
-            categories = dict(
-                Issue.objects.filter(id__in=ids).annotate(work_category=category_expression()).values_list("id", "work_category")
-            )
-            for row in chunk:
-                if row.id in project_items:
-                    data = project_data[str(row.id)]
-                    results.append(
-                        {"kind": "issue", "item": data, "deadline": deadlines.get(str(row.id)), "category": categories.get(row.id)}
-                    )
-                elif str(row.id) in task_data:
-                    results.append(
-                        {
-                            "kind": "task",
-                            "item": task_data[str(row.id)],
-                            "deadline": deadlines.get(str(row.id)),
-                            "category": categories.get(row.id),
-                        }
-                    )
-            return results
+            return serialize_work_rows(chunk, user, slug, project_states)
 
         if exporting:
             from plane.app.services.work_table_export import work_table_csv

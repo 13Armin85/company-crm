@@ -10,6 +10,7 @@ from django.db import IntegrityError
 
 # Third Party imports
 from rest_framework import serializers
+from .work_presentation import WorkNumberListSerializer
 
 # Module imports
 from .base import BaseSerializer, DynamicBaseSerializer
@@ -881,21 +882,6 @@ class IssueSerializer(DynamicBaseSerializer):
                 "وضعیت معتبر نیست؛ یک state_id معتبر ارسال کنید"
             )
         return data
-
-
-class WorkNumberListSerializer(serializers.ListSerializer):
-    def to_representation(self, data):
-        items = list(data)
-        from plane.db.models import EntityRecord
-
-        self.child._work_numbers = {
-            row["source_id"]: row["number"]
-            for row in EntityRecord.objects.filter(
-                entity__code="ticket", entity__parent__isnull=True,
-                source_id__in=[item.id for item in items],
-            ).values("source_id", "number")
-        }
-        return super().to_representation(items)
 
 
 class IssueListDetailSerializer(serializers.Serializer):

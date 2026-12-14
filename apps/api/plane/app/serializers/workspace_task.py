@@ -8,7 +8,7 @@ from plane.db.models import WorkspaceMember, WorkspaceTask
 from .base import BaseSerializer
 from .user import UserLiteSerializer
 from plane.app.services.entity_choices import ConfiguredChoiceField
-from .issue import WorkNumberListSerializer
+from .work_presentation import WorkNumberListSerializer
 
 
 class WorkspaceTaskSerializer(BaseSerializer):
@@ -16,6 +16,7 @@ class WorkspaceTaskSerializer(BaseSerializer):
     status = ConfiguredChoiceField(adapter="ticket",original_choices=WorkspaceTask.Status.values,required=False,max_length=50)
     assignee_id = serializers.UUIDField()
     assignee_detail = UserLiteSerializer(source="assignee", read_only=True)
+    assignee_details = serializers.SerializerMethodField()
 
     created_by_detail = UserLiteSerializer(source="created_by", read_only=True)
     was_assigned_to_me = serializers.BooleanField(read_only=True)
@@ -34,6 +35,7 @@ class WorkspaceTaskSerializer(BaseSerializer):
             "completed_at",
             "assignee_id",
             "assignee_detail",
+            "assignee_details",
             "created_at",
             "updated_at",
             "created_by",
@@ -58,6 +60,11 @@ class WorkspaceTaskSerializer(BaseSerializer):
         from plane.db.models import EntityRecord
 
         return EntityRecord.objects.filter(entity__code="ticket", entity__parent__isnull=True, source_id=issue.id).values_list("number", flat=True).first()
+
+    def get_assignee_details(self, issue):
+        from plane.app.services.work_recipients import current_recipients
+
+        return UserLiteSerializer(current_recipients(issue), many=True, context=self.context).data
 
     def validate(self, attrs):
         if self.instance is None:
