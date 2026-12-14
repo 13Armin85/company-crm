@@ -244,7 +244,8 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
             instance.save()
             return
         resolved = explicit or engine.resolve_assignee(
-            step, workspace=instance.workspace, subject=instance.subject, values=values, now=now
+            step, workspace=instance.workspace, subject=instance.subject, values=values, now=now,
+            entity=instance.entity, subtype=instance.definition.subtype,
         )
         explicit = None
         target = None

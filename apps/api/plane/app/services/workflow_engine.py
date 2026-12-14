@@ -301,6 +301,20 @@ def entity_fields(entity, subtype=None):
     return fields
 
 
+def recipient_field(entity, field):
+    return bool(entity.adapter in {"ticket", "task"} and field and field["kind"] == "user" and (
+        field.get("binding", {}).get("source") in {"assignee_id", "assignee_ids"}
+        or is_ticket_recipient_alias(entity, field)
+    ))
+
+
+def form_requires(field, values, fields):
+    config = field["config"]
+    if config.get("hidden") or field.get("hidden_from_form") or not condition(config.get("visible_if"), values, fields):
+        return False
+    return bool(config.get("required") or config.get("required_if") and condition(config["required_if"], values, fields))
+
+
 def form_graph(definition, graph):
     """Resolve old bindings against the published form, without adding form inputs.
 
@@ -326,9 +340,7 @@ def form_graph(definition, graph):
         return result
     fields = entity_fields(definition.entity, definition.subtype)
     library = set(FieldDefinition.all_objects.filter(workspace=definition.workspace, code__in=referenced).values_list("code", flat=True))
-    recipients = [code for code, field in fields.items() if field.get("is_active") and field["kind"] == "user"
-                  and (field.get("binding", {}).get("source") in {"assignee_id", "assignee_ids"}
-                       or is_ticket_recipient_alias(definition.entity, field))]
+    recipients = [code for code, field in fields.items() if field.get("is_active") and recipient_field(definition.entity, field)]
 
     def current(code):
         if code in fields and fields[code].get("is_active"):
@@ -346,6 +358,10 @@ def form_graph(definition, graph):
                 normalized = []
                 for code in step[key]:
                     value = current(code) if isinstance(code, str) else code
+                    if key == "required_fields" and isinstance(value, str) and value in recipients and not (
+                        fields[value]["config"].get("required") or fields[value]["config"].get("required_if")
+                    ):
+                        continue
                     if value is not None and value not in normalized:
                         normalized.append(value)
                 step[key] = normalized
@@ -748,7 +764,7 @@ def acting_delegate(user, workspace, now=None):
     return None
 
 
-def resolve_assignee(step, *, workspace, subject, values, now=None):
+def resolve_assignee(step, *, workspace, subject, values, now=None, entity=None, subtype=None):
     """Who is responsible for a step.
 
     Returns ``{"assignee": User|None, "candidates": [ids], "reason": text,
@@ -776,6 +792,12 @@ def resolve_assignee(step, *, workspace, subject, values, now=None):
         result.update(assignee=subject, reason="فرد رکورد")
     elif kind == "record_field":
         raw = values.get(rule.get("field") or "")
+        if empty(raw) and entity is not None:
+            fields = entity_fields(entity, subtype)
+            field = fields.get(rule.get("field"))
+            if recipient_field(entity, field) and not form_requires(field, values, fields):
+                result["reason"] = "گیرنده در فرم اختیاری است و انتخاب نشده؛ مسئول خودکار تعیین نشد."
+                return result
         ids = [str(item) for item in (raw if isinstance(raw, list) else [raw] if raw else [])]
         users = list(User.objects.filter(id__in=ids, is_active=True, member_workspace__workspace=workspace, member_workspace__is_active=True, member_workspace__deleted_at__isnull=True).distinct())
         if not users:
@@ -1015,6 +1037,7 @@ def missing_required(instance, step, values):
         code: f"تکمیل فیلد «{fields.get(code, {}).get('title', code)}» پیش از ادامه الزامی است."
         for code in step.get("required_fields") or []
         if empty(values.get(code))
+        and not (recipient_field(instance.entity, fields.get(code)) and not form_requires(fields[code], values, fields))
     }
 
 
@@ -1136,7 +1159,8 @@ def simulate(definition, graph, values, *, subject=None, creator=None, now=None)
     limit = max(len(steps) * 2, max_auto_steps())
     while step is not None and guard <= limit:
         guard += 1
-        resolved = resolve_assignee(step, workspace=workspace, subject=subject, values=values, now=moment)
+        resolved = resolve_assignee(step, workspace=workspace, subject=subject, values=values, now=moment,
+                                    entity=definition.entity, subtype=definition.subtype)
         target = None
         if step.get("target_minutes") and not resolved["error"]:
             target = target_for(resolved["assignee"], moment, step["target_minutes"], workspace)
@@ -1552,7 +1576,8 @@ def migration_preview(instance, version, step_map=None, now=None):
     if step is not None:
         row, native = record_parts(instance.entity, instance.record_id)
         values = record_values(instance.entity, row, native) if (row or native) else {}
-        resolved = resolve_assignee(step, workspace=workspace, subject=instance.subject, values=values, now=now)
+        resolved = resolve_assignee(step, workspace=workspace, subject=instance.subject, values=values, now=now,
+                                    entity=instance.entity, subtype=version.definition.subtype)
         if resolved["error"]:
             problems.append(resolved["error"])
         target = None

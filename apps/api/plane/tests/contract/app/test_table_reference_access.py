@@ -111,7 +111,8 @@ def test_workflow_uses_published_form_and_removal_does_not_leave_hidden_receiver
     definition = SimpleNamespace(entity=root, subtype=subtype, workspace=workspace, settings={})
     normalized = workflows.form_graph(definition, graph)
     assert graph == original
-    assert normalized["steps"][0]["required_fields"] == ([receiver] if present else [])
+    required = present and workflows.entity_fields(root, subtype)[receiver]["config"].get("required")
+    assert normalized["steps"][0]["required_fields"] == ([receiver] if required else [])
     assert normalized["steps"][0]["assignee"] == ({"type": "record_field", "field": receiver} if present else {"type": "none"})
     assert not workflows.validate_graph(definition, graph)
     base = f"/api/workspaces/{workspace.slug}/"
@@ -171,6 +172,59 @@ def test_unknown_workflow_field_has_actionable_persian_error(org):
     graph = {"steps": [{"code": "start", "title": "بررسی مدیر", "type": "start", "status_code": "review", "required_fields": ["not_a_field"]}], "transitions": []}
     message = next(issue["message"] for issue in workflows.validate_graph(definition, graph) if "not_a_field" in issue["message"])
     assert "بررسی مدیر" in message and "بردارید" in message and "فرم منتشرشده" in message
+
+
+@pytest.mark.parametrize("receiver", ["ticket_assignees", "assignee"])
+def test_empty_optional_receiver_does_not_fail_workflow_or_assign_someone_implicitly(org, receiver):
+    workspace, admin = org["workspace"], client_for(org["admin"])
+    root = EntityType.objects.get(workspace=workspace, code="ticket")
+    subtype = EntityType.objects.get(workspace=workspace, code="ticket-administrative")
+    binding = {"field": receiver, "required": False}
+    if receiver == "ticket_assignees":
+        binding["source"] = "assignee_ids"
+    layout = {"independent": True, "sections": [{"id": "main", "bindings": [
+        {"field": "title", "source": "name", "required": True},
+        {"field": "ticket_state", "source": "work_status"}, binding,
+    ]}]}
+    publish(admin, workspace, subtype, layout)
+    graph = {"steps": [
+        {"code": "start", "title": "ثبت", "type": "start", "status_code": "review", "assignee": {"type": "subject"}},
+        {"code": "review", "title": "بررسی", "type": "normal", "status_code": "review",
+         "required_fields": [receiver], "assignee": {"type": "record_field", "field": receiver}},
+        {"code": "end", "title": "پایان", "type": "end", "status_code": "done"},
+    ], "transitions": [
+        {"code": "submit", "from": "start", "to": "review", "kind": "advance", "label": "ارسال"},
+        {"code": "finish", "from": "review", "to": "end", "kind": "end", "label": "پایان"},
+    ]}
+    base = f"/api/workspaces/{workspace.slug}/"
+    definition = admin.post(base + "workflows/definitions/", {
+        "entity": root.code, "subtype": subtype.code, "title": "Optional form receiver", "graph": graph,
+    }, format="json")
+    assert definition.status_code == 201, definition.data
+    version_id = definition.data["versions"][0]["id"]
+    assert admin.post(base + f"workflows/versions/{version_id}/publish/", {}, format="json").status_code == 200
+    member = client_for(org["employee"])
+    created = member.post(base + "engine/entities/ticket/records/", {
+        "subtype": subtype.code, "values": {"title": "No receiver selected"},
+    }, format="json")
+    assert created.status_code == 201, created.data
+    instance = WorkflowInstance.objects.get(entity=root, record_id=created.data["id"])
+    advanced = member.post(base + f"workflows/runs/{instance.pk}/transition/", {
+        "revision": instance.revision, "transition": "submit",
+    }, format="json")
+    assert advanced.status_code == 200, advanced.data
+    instance.refresh_from_db()
+    assert instance.current_step == "review" and instance.status == "running" and not instance.error_message
+    assert instance.step_runs.get(step_code="review").assignee_id is None
+    assert not workflows.missing_required(instance, graph["steps"][1], {})
+    assert not IssueAssignee.objects.filter(issue_id=created.data["id"]).exists()
+    # Mandatory input configuration is still enforced by the form itself.
+    binding["required"] = True
+    publish(admin, workspace, subtype, layout)
+    rejected = member.post(base + "engine/entities/ticket/records/", {
+        "subtype": subtype.code, "values": {"title": "Explicitly required by designer"},
+    }, format="json")
+    assert rejected.status_code == 400 and receiver in str(rejected.data)
 
 
 def test_permission_cache_is_shared_only_inside_one_read_request(org):
