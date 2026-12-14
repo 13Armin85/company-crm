@@ -31,10 +31,12 @@ export function NewPageDialog({
   onClose,
   initialTitle = "",
   initialCategory,
+  designAfterCreate = false,
 }: {
   onClose: () => void;
   initialTitle?: string;
   initialCategory?: string;
+  designAfterCreate?: boolean;
 }) {
   const slug = useEngineSlug();
   const client = useQueryClient();
@@ -68,7 +70,9 @@ export function NewPageDialog({
       await client.invalidateQueries({ queryKey: ["crm-navigation", slug] });
       useUIStore.getState().toast(`صفحهٔ «${title.trim()}» ساخته شد`);
       onClose();
-      navigate(created.to);
+      navigate(
+        designAfterCreate ? `/settings/engine?${new URLSearchParams({ page: code, tab: "workflow" })}` : created.to
+      );
     } catch (failure) {
       setError(failure);
     } finally {

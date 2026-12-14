@@ -26,7 +26,7 @@ import { OfficialTableDesigner } from "./official-table-designer";
 import { EntityRules, GovernanceSettings } from "./governance-settings";
 import { FieldLifecycleSettings } from "./field-lifecycle-settings";
 import { RelationSettings } from "./relation-settings";
-import { WorkflowDesigner } from "../workflow/designer";
+import { WorkflowDesigner, WorkflowTargetDesigner } from "../workflow/designer";
 import { useEngineCatalog, useEngineDefinitions, useEngineForm, useEngineQuery } from "./api";
 import type { FieldDefinition } from "./api";
 import { visibleDesignPages } from "./design-sidebar";
@@ -61,7 +61,7 @@ export function DesignWorkspace() {
   const [creatingPage, setCreatingPage] = useState(false);
   const form = useEngineForm(
     code,
-    Boolean(catalog.data?.entities.some((item) => item.code === code && item.adapter !== "leave_request"))
+    Boolean(catalog.data?.entities.some((item) => item.code === code && item.design_capabilities?.form !== false))
   );
   const entities = (catalog.data?.entities || []).filter((item) => item.is_active && item.code !== "task");
   const entity = entities.find((item) => item.code === code);
@@ -575,22 +575,50 @@ export function DesignWorkspace() {
                 <ArrowUpLeft size={16} aria-hidden="true" />
               </Link>
             </header>
+            {capabilities.workflow && (
+              <nav className="engine-workspace-primary" aria-label="انتخاب فرم، جدول یا گردش‌کار">
+                {(capabilities.form || capabilities.table) && (
+                  <button
+                    type="button"
+                    className={tab !== "workflow" ? "active" : ""}
+                    onClick={() => selectTab(capabilities.form ? "layout" : "table")}
+                  >
+                    <LayoutTemplate size={20} aria-hidden="true" />
+                    <strong>
+                      {capabilities.form && capabilities.table ? "فرم و جدول" : capabilities.form ? "فرم" : "جدول"}
+                    </strong>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={tab === "workflow" ? "active" : ""}
+                  onClick={() => selectTab("workflow")}
+                >
+                  <GitBranch size={20} aria-hidden="true" />
+                  <strong>گردش‌کار</strong>
+                </button>
+              </nav>
+            )}
             <section
               className="engine-workspace-panel engine-workspace-surface-panel"
               aria-label={`تنظیمات طراحی ${surface.title}`}
             >
               <div className="engine-workspace-panel-heading">
                 <h3>
-                  {capabilities.form && capabilities.table
-                    ? "طراحی فرم و جدول"
-                    : capabilities.form
-                      ? "طراحی فرم"
-                      : capabilities.table
-                        ? "طراحی جدول"
-                        : "تنظیمات طراحی"}
+                  {tab === "workflow"
+                    ? "طراحی گردش‌کار"
+                    : capabilities.form && capabilities.table
+                      ? "طراحی فرم و جدول"
+                      : capabilities.form
+                        ? "طراحی فرم"
+                        : capabilities.table
+                          ? "طراحی جدول"
+                          : "تنظیمات طراحی"}
                 </h3>
               </div>
-              {capabilities.form || capabilities.table ? (
+              {tab === "workflow" && capabilities.workflow ? (
+                <WorkflowTargetDesigner targets={surface.workflow_targets || []} />
+              ) : capabilities.form || capabilities.table ? (
                 <PageEditor key={surfaceCode} code={surfaceCode} embedded />
               ) : (
                 <p>این بخش فرم، جدول یا گردش‌کار قابل طراحی ندارد.</p>

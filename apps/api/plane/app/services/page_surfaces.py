@@ -2,7 +2,7 @@
 
 
 def page_surfaces(native):
-    def spec(title, path, permission, columns=(), fields=()):
+    def spec(title, path, permission, columns=(), fields=(), workflow_adapter=None):
         return {
             "title": title,
             "path": path,
@@ -10,6 +10,7 @@ def page_surfaces(native):
             "columns": list(columns),
             "native": list(fields),
             "presentation_only": True,
+            "workflow_adapter": workflow_adapter,
         }
 
     result = {
@@ -26,6 +27,7 @@ def page_surfaces(native):
                 native("reason", "دلیل مرخصی (اختیاری)", "long_text", aliases=("دلیل",)),
                 native("substitute", "جانشین پیشنهادی (اختیاری)", "user"),
             ],
+            workflow_adapter="leave_request",
         ),
         "daily-team": spec(
             "جدول گزارش روزانهٔ تیم",
@@ -57,7 +59,8 @@ def page_surfaces(native):
             "تصویر امضای کاربران", "/signatures", "Signature.Manage", ["کاربر", "وضعیت تصویر", "اجازهٔ کاربر", "اقدام"]
         ),
         "leave-versions": spec(
-            "نسخه‌های درخواست مرخصی", "/leave-requests", "Workflow.View", ["نسخه", "بازه", "مدت", "امضا", "قالب", "سند"]
+            "نسخه‌های درخواست مرخصی", "/leave-requests", "Workflow.View", ["نسخه", "بازه", "مدت", "امضا", "قالب", "سند"],
+            workflow_adapter="leave_request",
         ),
         "leave-placeholders": spec(
             "راهنمای جایگاه‌های Word مرخصی", "/leave-templates", "LeaveTemplate.Manage", ["جایگاه", "معنا", "الزامی"]

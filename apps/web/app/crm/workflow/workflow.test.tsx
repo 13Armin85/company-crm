@@ -22,6 +22,7 @@ import {
   renameStep,
   splitMinutes,
   visibleActions,
+  workflowConditionFields,
 } from "./model";
 import {
   ContactResolveForm,
@@ -37,6 +38,28 @@ import {
 import { WorkflowInboxList } from "./inbox-page";
 
 const noop = () => undefined;
+
+describe("workflow source metadata", () => {
+  it("keeps native choices, field types and configured titles without requiring global form-library entries", () => {
+    const fields = workflowConditionFields(
+      [
+        { code: "mode", title: "شیوهٔ درخواست", kind: "select", choices: [{ id: "daily", title: "روزانه" }] },
+        { code: "duration_days", title: "روز کاری", kind: "integer" },
+        { code: "__record_creator", title: "ارسال‌کنندهٔ درخواست", kind: "user" },
+      ],
+      [],
+      [{ id: "request-owner", name: "درخواست‌دهنده" }]
+    );
+    expect(fields[0].choices).toEqual([{ id: "daily", title: "روزانه" }]);
+    expect(fields.map((field) => [field.code, field.title, field.kind])).toEqual([
+      ["mode", "شیوهٔ درخواست", "select"],
+      ["duration_days", "روز کاری", "integer"],
+      ["__record_creator", "ارسال‌کنندهٔ درخواست", "user"],
+    ]);
+    expect(fields.every((field) => field.is_active)).toBe(true);
+    expect(fields[2].choices).toEqual([{ id: "request-owner", title: "درخواست‌دهنده" }]);
+  });
+});
 
 const graph: WorkflowGraph = {
   steps: [

@@ -3,7 +3,7 @@ import type { SurfaceSchema } from "./surface";
 
 export type DesignTab = "fields" | "layout" | "preview" | "versions" | "table" | "rules" | "relations" | "workflow";
 export type DesignCapabilities = { form: boolean; table: boolean; workflow: boolean };
-type Entity = Pick<EntityDefinition, "adapter" | "parent">;
+type Entity = Pick<EntityDefinition, "adapter" | "parent" | "design_capabilities">;
 
 export function designCapabilities(
   entity?: Entity,
@@ -11,14 +11,16 @@ export function designCapabilities(
   parent?: Entity
 ): DesignCapabilities {
   const adapter = (parent || entity)?.adapter;
-  if (entity && adapter === "leave_request") return { form: false, table: false, workflow: true };
+  if ((parent || entity)?.design_capabilities) return (parent || entity)!.design_capabilities!;
   return {
     form: Boolean(entity || surface?.native_fields?.length || surface?.form || surface?.definition?.fields.length),
     // Native subtypes share their parent's page; custom entities have their own record list.
     table: entity
       ? (!entity.parent || !adapter) && (surface ? Boolean(surface.native_columns?.length) : !adapter)
       : Boolean(surface?.native_columns?.length),
-    workflow: Boolean(entity && !["user", "unit", "project"].includes(adapter || "")),
+    workflow: Boolean(
+      surface?.workflow_targets?.length || (entity && !["user", "unit", "project"].includes(adapter || ""))
+    ),
   };
 }
 

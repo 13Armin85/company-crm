@@ -5,6 +5,7 @@ import { useUIStore } from "../store";
 import type { BusinessChoices } from "../choice-label-context";
 
 export interface EntityDefinition {
+  design_capabilities?: { form: boolean; table: boolean; workflow: boolean };
   id: string;
   code: string;
   title: string;
@@ -50,6 +51,7 @@ export interface LookupOptionDefinition {
   parent: string | null;
 }
 export interface FieldDefinition {
+  choices?: { id: string; title: string }[];
   id: string;
   code: string;
   title: string;

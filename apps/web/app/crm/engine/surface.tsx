@@ -56,6 +56,7 @@ export interface SurfaceDefinition {
   table_tabs?: { id: string; title: string; columns: string[] }[];
 }
 export interface SurfaceSchema {
+  workflow_targets?: { code: string; title: string }[];
   form_columns?: 1 | 2 | 3 | null;
   code: string;
   title: string;

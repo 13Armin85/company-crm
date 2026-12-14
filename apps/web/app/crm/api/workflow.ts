@@ -104,6 +104,8 @@ export interface SimulatedStep {
 }
 
 export interface WorkflowMeta {
+  status_field?: string;
+  status_fields?: { code: string; title: string }[];
   projects?: { id: string; name: string }[];
   entities: {
     code: string;
@@ -129,7 +131,8 @@ export interface WorkflowMeta {
   roles: Person[];
   members: Person[];
   statuses?: { code: string; title: string }[];
-  fields?: { code: string; title: string; kind: string }[];
+  fields?: (Pick<import("../engine/api").FieldDefinition, "code" | "title" | "kind"> &
+    Partial<import("../engine/api").FieldDefinition>)[];
 }
 
 export interface StepRunView {
@@ -244,13 +247,18 @@ export interface InboxItem {
 
 const base = (slug?: string) => `/api/workspaces/${slug}/workflows/`;
 
-export const useWorkflowMeta = (entity?: string, subtype?: string) => {
+export const useWorkflowMeta = (entity?: string, subtype?: string, statusField?: string) => {
   const slug = useSlug();
   return useQuery({
-    queryKey: ["workflow-meta", slug, entity ?? "", subtype ?? ""],
+    queryKey: ["workflow-meta", slug, entity ?? "", subtype ?? "", ...(statusField !== undefined ? [statusField] : [])],
     enabled: Boolean(slug),
     queryFn: async ({ signal }): Promise<WorkflowMeta> =>
-      (await api.get(`${base(slug)}meta/`, { params: { entity: entity || undefined, subtype }, signal })).data,
+      (
+        await api.get(`${base(slug)}meta/`, {
+          params: { entity: entity || undefined, subtype, status_field: statusField },
+          signal,
+        })
+      ).data,
   });
 };
 

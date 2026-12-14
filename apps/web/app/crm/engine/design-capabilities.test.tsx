@@ -31,10 +31,21 @@ vi.mock("../navigation", () => ({
 vi.mock("./form-designer", () => ({ FormDesigner: () => <div>form-editor</div>, independentTicketLayout: vi.fn() }));
 vi.mock("./official-table-designer", () => ({ OfficialTableDesigner: () => <div>table-editor</div> }));
 vi.mock("./page-studio", () => ({ PageEditor: () => <div>surface-editor</div> }));
-vi.mock("../workflow/designer", () => ({ WorkflowDesigner: () => <div>workflow-editor</div> }));
+vi.mock("../workflow/designer", () => ({
+  WorkflowDesigner: () => <div>workflow-editor</div>,
+  WorkflowTargetDesigner: () => <div>workflow-target-editor</div>,
+}));
 
 const entity = (adapter = "", parent: string | null = null) =>
-  ({ id: "root", code: "sample", title: "نمونه", is_active: true, adapter, parent }) as EntityDefinition;
+  ({
+    id: "root",
+    code: "sample",
+    title: "نمونه",
+    is_active: true,
+    adapter,
+    parent,
+    ...(adapter === "leave_request" ? { design_capabilities: { form: false, table: false, workflow: true } } : {}),
+  }) as EntityDefinition;
 const surface = (form: boolean, table: boolean) =>
   ({
     code: "sample",
@@ -96,6 +107,23 @@ function renderWorkspace(
 }
 
 describe("design workspace capability navigation", () => {
+  it("opens a page's configured workflow source without matching its code or adapter in the frontend", () => {
+    const page = surface(true, true);
+    page.workflow_targets = [{ code: "configured-approval", title: "مسیر درخواست" }];
+    const html = renderWorkspace(undefined, page, "workflow");
+    expect(html).toContain("workflow-target-editor");
+    expect(html).not.toContain("surface-editor");
+    expect(html).toContain("<strong>گردش‌کار</strong>");
+    page.native_fields = [];
+    const tableOnly = renderWorkspace(undefined, page, "workflow");
+    expect(tableOnly).toContain("<strong>جدول</strong>");
+    expect(tableOnly).not.toContain("<strong>فرم و جدول</strong>");
+    const native = entity("independent-source");
+    native.design_capabilities = { form: false, table: false, workflow: true };
+    const dedicated = renderWorkspace(native, undefined, "workflow");
+    expect(dedicated).toContain("workflow-editor");
+    expect(dedicated).not.toContain("form-editor");
+  });
   it.each(["layout", "workflow"])("opens the dedicated leave workflow for URL tab=%s", (tab) => {
     const html = renderWorkspace(entity("leave_request"), undefined, tab);
     expect(html).toContain("workflow-editor");

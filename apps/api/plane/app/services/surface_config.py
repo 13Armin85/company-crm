@@ -458,6 +458,11 @@ def surface_schema(workspace, code, user, request=None):
         "path": spec["path"],
         "engine": spec.get("engine"),
         "presentation_only": spec.get("presentation_only", False),
+        "workflow_targets": [
+            {"code": entity.code, "title": entity.title}
+            for entity in EntityType.objects.filter(workspace=workspace, is_active=True, parent__isnull=True,
+                                                    adapter=spec["workflow_adapter"])
+        ] if spec.get("workflow_adapter") else [],
         "form": form_definition,
         "form_columns": form_columns,
         "revision": row.revision if row else 0,

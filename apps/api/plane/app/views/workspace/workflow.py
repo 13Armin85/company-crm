@@ -109,10 +109,14 @@ class WorkflowMetaEndpoint(WorkflowBase):
         if code:
             entity = get_object_or_404(EntityType, workspace=workspace, code=code, parent__isnull=True)
             subtype = entity.subtypes.filter(code=request.query_params.get("subtype")).first()
-            settings = {"status_field": request.query_params.get("status_field") or ""}
-            result["statuses"] = engine.status_options(entity, settings)
+            selected = request.query_params.get("status_field", "")
+            settings = {"status_field": selected}
+            result["status_field"] = selected
+            result["status_fields"] = [{"code": field["code"], "title": field["title"]}
+                                       for field in engine.status_fields(entity, subtype)]
+            result["statuses"] = engine.status_options(entity, settings, subtype)
             result["fields"] = [
-                {"code": key, "title": field["title"], "kind": field["kind"]}
+                {key: value for key, value in field.items() if not key.startswith("_")}
                 for key, field in engine.entity_fields(entity, subtype).items()
             ]
         return Response(result)

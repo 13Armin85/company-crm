@@ -81,7 +81,9 @@ function WorkflowCoverage() {
           <p role="status">فهرست پشتیبانی گردش‌کار دریافت نشد؛ صفحه را دوباره بارگذاری کنید.</p>
         )}
       </details>
-      {creating && <NewPageDialog initialCategory="correspondence" onClose={() => setCreating(false)} />}
+      {creating && (
+        <NewPageDialog initialCategory="correspondence" designAfterCreate onClose={() => setCreating(false)} />
+      )}
     </>
   );
 }

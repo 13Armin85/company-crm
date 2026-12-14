@@ -74,13 +74,14 @@ function useChoiceOptions(fields: FieldDefinition[], lookupValues: LookupOptionD
   const { data: members = [] } = useMembers(
     undefined,
     undefined,
-    fields.some((field) => field.code === "__record_creator")
+    fields.some((field) => field.code === "__record_creator" && !field.choices)
   );
   return useMemo(
     () =>
       (field: ConditionField): ChoiceOption[] => {
-        if (field.code === "__record_creator") return members.map((m) => ({ id: m.id, title: m.displayName }));
         const definition = fields.find((item) => item.code === field.code);
+        if (definition?.choices) return definition.choices;
+        if (field.code === "__record_creator") return members.map((m) => ({ id: m.id, title: m.displayName }));
         if (STATUS_PROVIDERS.has(definition?.config.provider ?? ""))
           return Object.entries(WORK_STATUS_LABELS).map(([id, title]) => ({ id, title }));
         if (!field.lookup) return [];
@@ -467,6 +468,13 @@ function ConditionOptionValue({
   const identifier = useId();
   const slug = useSlug() || "";
   const load: OptionsLoader = async (_field, search, page, _parent, selected, resolve) => {
+    if (field.choices) {
+      const results = field.choices.filter((choice) =>
+        resolve ? selected?.includes(choice.id) : choice.title.includes(search)
+      );
+      rememberOptions(field.code, results);
+      return { results, count: results.length };
+    }
     const { data } = await api.get<{ results: SchemaOption[]; count: number }>(
       `${enginePath(encodeURIComponent(slug))}/condition-options/${encodeURIComponent(field.code)}/`,
       { params: { search, page, page_size: resolve ? 100 : 30, selected: selected?.join(","), resolve } }

@@ -152,8 +152,8 @@ def support_matrix(workspace):
     """Show every configured record type and the native operations outside this engine."""
     rows = []
     correspondence_targets = []
-    leave_targets = []
-    for entity in EntityType.objects.filter(workspace=workspace, is_active=True).select_related("parent").order_by("title"):
+    configured = list(EntityType.objects.filter(workspace=workspace, is_active=True).select_related("parent").order_by("title"))
+    for entity in configured:
         root = entity.parent or entity
         if root.adapter in {"user", "unit", "project"}:
             support = "unsupported"
@@ -163,7 +163,6 @@ def support_matrix(workspace):
             support = "dedicated"
             reason = "ارسال و امضا در مسیر مرخصی انجام می‌شود؛ تصمیم‌ها از موتور گردش‌کار استفاده می‌کنند."
             actions = ["ارسال", "تأیید", "رد", "بازگشت", "لغو"]
-            leave_targets.append({"code": entity.code, "title": entity.title})
         elif root.view_settings.get("internal_correspondence") is True:
             support = "dedicated"
             reason = "ارسال و تأیید با امضای ثبت‌شده انجام می‌شود؛ مسیر و وضعیت باید برای این نوع درخواست منتشر شوند."
@@ -242,14 +241,19 @@ def support_matrix(workspace):
     from .surface_config import SURFACES
 
     entities_by_code = {row["code"]: row for row in rows}
+    source_targets_by_adapter = {}
+    for entity in configured:
+        if not entity.parent_id and record_source(entity) is not None:
+            source_targets_by_adapter.setdefault(entity.adapter, []).append(entities_by_code[entity.code])
     for code, spec in sorted(SURFACES.items()):
         target = entities_by_code.get(spec.get("engine"))
-        if spec.get("path") == "/leave-requests":
+        if spec.get("workflow_adapter"):
+            source_targets = source_targets_by_adapter.get(spec["workflow_adapter"], [])
+            target = source_targets[0] if source_targets else None
+        if spec.get("workflow_adapter") and target and target["support"] == "dedicated":
             target = {
-                "title": "درخواست مرخصی", "support": "dedicated",
-                "design_targets": leave_targets,
-                "start_event": "ثبت و امضا", "actions": ["ارسال", "تأیید", "رد", "بازگشت", "لغو"],
-                "reason": "مسیر اختصاصی مرخصی و امضای نسخهٔ درخواست از موتور مشترک گردش کار استفاده می‌کنند.",
+                **target,
+                "design_targets": [destination for row in source_targets for destination in row.get("design_targets", [])],
             }
         rows.append({
             "code": f"surface:{code}",
@@ -297,8 +301,16 @@ def start_step(graph):
 
 def entity_fields(entity, subtype=None):
     fields = schema_fields(entity, subtype)[1]
+    source = record_source(entity)
+    if source is not None and hasattr(source, "fields"):
+        fields.update(source.fields(entity))
     fields['__record_creator'] = {'code':'__record_creator','title':'سازندهٔ تیکت / فرستنده','kind':'user','config':{},'binding':{},'is_active':True}
     return fields
+
+
+def status_fields(entity, subtype=None):
+    return [field for field in entity_fields(entity, subtype).values()
+            if not entity.adapter and field.get("is_active") and field["kind"] == "select" and field.get("lookup")]
 
 
 def recipient_field(entity, field):
@@ -385,7 +397,7 @@ def status_field(entity, definition_settings=None):
     return ""
 
 
-def status_options(entity, definition_settings=None):
+def status_options(entity, definition_settings=None, subtype=None):
     """Active statuses of this record type; workflows never define their own statuses."""
     source = record_source(entity)
     if source is not None:
@@ -404,7 +416,7 @@ def status_options(entity, definition_settings=None):
         ]
     if not entity.adapter:
         code = (definition_settings or {}).get("status_field")
-        field = entity_fields(entity).get(code) if code else None
+        field = entity_fields(entity, subtype).get(code) if code else None
         if field and field.get("lookup"):
             rows = LookupValue.objects.filter(
                 category__workspace=entity.workspace, category__code=field["lookup"], is_active=True
@@ -431,7 +443,7 @@ def validate_graph(definition, graph):
         return issues
     entity, subtype = definition.entity, definition.subtype
     fields = entity_fields(entity, subtype)
-    statuses = {row["code"] for row in status_options(entity, definition.settings)}
+    statuses = {row["code"] for row in status_options(entity, definition.settings, subtype)}
     steps, codes = {}, []
     for step in graph["steps"]:
         if not isinstance(step, dict):

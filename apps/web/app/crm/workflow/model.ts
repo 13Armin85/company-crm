@@ -7,7 +7,41 @@ import type {
   WorkflowGraph,
   WorkflowStep,
   WorkflowTransition,
+  WorkflowMeta,
 } from "../api/workflow";
+import type { FieldDefinition } from "../engine/api";
+
+export function workflowConditionFields(
+  fields: WorkflowMeta["fields"],
+  library: FieldDefinition[],
+  members: WorkflowMeta["members"] = []
+): FieldDefinition[] {
+  const definitions = new Map(library.map((field) => [field.code, field]));
+  return (fields || []).map((field) =>
+    Object.assign(
+      {
+        id: field.code,
+        config: {},
+        lookup: null,
+        relation_entity: null,
+        is_active: true,
+        help_text: "",
+        placeholder: "",
+        used_at: null,
+        hidden_from_form: false,
+        show_in_summary: false,
+        searchable: false,
+        filterable: false,
+        table_visible: false,
+      },
+      definitions.get(field.code),
+      field,
+      !definitions.has(field.code) && field.kind === "user"
+        ? { choices: members.map((member) => ({ id: member.id, title: member.name })) }
+        : {}
+    )
+  );
+}
 
 const digits = (value: number | string) => String(value).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 

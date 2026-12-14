@@ -43,6 +43,7 @@ import {
   renameStep,
   splitMinutes,
   versionLabel,
+  workflowConditionFields,
 } from "./model";
 
 function IssueList({ issues }: { issues: ValidationIssue[] }) {
@@ -518,6 +519,7 @@ function CreateWorkflowForm({
   const [kind, setKind] = useState("standard");
   const [subtype, setSubtype] = useState(fixedSubtype || "");
   const [project, setProject] = useState("");
+  const [statusField, setStatusField] = useState(meta.status_field || "");
   const subtypes = meta.entities.find((row) => row.code === entity)?.subtypes || [];
   const [managerClose, setManagerClose] = useState(false);
   return (
@@ -533,7 +535,12 @@ function CreateWorkflowForm({
           kind,
           ...(fixedSubtype || subtype ? { subtype: fixedSubtype || subtype } : {}),
           ...(project && entity === "ticket" ? { project } : {}),
-          settings: kind === "fast_path" ? { require_manager_close: managerClose } : {},
+          settings:
+            kind === "fast_path"
+              ? { require_manager_close: managerClose }
+              : meta.status_fields?.length
+                ? { status_field: statusField }
+                : {},
         });
         onCreated(created.id);
         setTitle("");
@@ -581,6 +588,18 @@ function CreateWorkflowForm({
           />
         )}
       </div>
+      {Boolean(meta.status_fields?.length) && (
+        <SearchableSelect
+          showLabel
+          label="وضعیت این رکورد در کدام ورودی ثبت می‌شود؟"
+          value={statusField}
+          onChange={setStatusField}
+          options={[
+            { id: "", title: "بدون ورودی وضعیت (فقط مرحلهٔ گردش‌کار)" },
+            ...(meta.status_fields || []).map((field) => ({ id: field.code, title: field.title })),
+          ]}
+        />
+      )}
       {kind === "fast_path" && (
         <label className="workflow-check">
           <input type="checkbox" checked={managerClose} onChange={(event) => setManagerClose(event.target.checked)} />
@@ -611,6 +630,7 @@ export function DefinitionSettings({
   const [active, setActive] = useState(definition.is_active);
   const [total, setTotal] = useState(splitMinutes(definition.settings.instance_target_minutes));
   const [subjectField, setSubjectField] = useState(definition.settings.subject_field || "");
+  const [statusField, setStatusField] = useState(definition.settings.status_field || "");
   const [managerClose, setManagerClose] = useState(Boolean(definition.settings.require_manager_close));
   const [withdrawSteps, setWithdrawSteps] = useState<string[]>(definition.settings.withdraw_steps || []);
   const [cancelStatus, setCancelStatus] = useState(definition.settings.cancel_status || "cancelled");
@@ -633,6 +653,7 @@ export function DefinitionSettings({
           settings: {
             instance_target_minutes: minutes || null,
             subject_field: subjectField || null,
+            ...(meta.status_fields?.length ? { status_field: statusField || null } : {}),
             ...(definition.kind === "fast_path" ? { require_manager_close: managerClose } : {}),
             ...(isCorrespondence ? { withdraw_steps: withdrawSteps, cancel_status: cancelStatus } : {}),
           },
@@ -678,6 +699,18 @@ export function DefinitionSettings({
             options={[
               { id: "", title: "ثبت‌کنندهٔ رکورد" },
               ...userFields.map((field) => ({ id: field.code, title: `فیلد «${field.title}»` })),
+            ]}
+          />
+        )}
+        {Boolean(meta.status_fields?.length) && (
+          <SearchableSelect
+            showLabel
+            label="ورودی وضعیت رکورد"
+            value={statusField}
+            onChange={setStatusField}
+            options={[
+              { id: "", title: "بدون ورودی وضعیت (فقط مرحلهٔ گردش‌کار)" },
+              ...(meta.status_fields || []).map((field) => ({ id: field.code, title: field.title })),
             ]}
           />
         )}
@@ -732,7 +765,7 @@ export function DefinitionSettings({
 
 function DefinitionEditor({
   definition,
-  meta,
+  meta: baseMeta,
   canDesign,
   canPublish,
 }: {
@@ -741,6 +774,12 @@ function DefinitionEditor({
   canDesign: boolean;
   canPublish: boolean;
 }) {
+  const scopedMeta = useWorkflowMeta(
+    definition.entity,
+    definition.subtype || undefined,
+    definition.settings.status_field ?? ""
+  );
+  const meta = scopedMeta.data || baseMeta;
   const versions = definition.versions;
   const draft = versions.find((row) => row.status === "draft");
   const published = versions.find((row) => row.status === "published");
@@ -767,32 +806,8 @@ function DefinitionEditor({
   }, [version.id]);
   const readOnly = !version.is_editable || !canDesign;
   const conditionFields = useMemo(
-    () => [
-      ...allFields.filter((field) => (meta.fields || []).some((row) => row.code === field.code)),
-      ...((meta.fields || []).some((row) => row.code === "__record_creator")
-        ? [
-            {
-              id: "__record_creator",
-              code: "__record_creator",
-              title: "سازندهٔ تیکت / فرستنده",
-              kind: "user" as const,
-              config: {},
-              lookup: null,
-              relation_entity: null,
-              is_active: true,
-              help_text: "",
-              placeholder: "",
-              used_at: null,
-              hidden_from_form: false,
-              show_in_summary: false,
-              searchable: false,
-              filterable: false,
-              table_visible: false,
-            },
-          ]
-        : []),
-    ],
-    [allFields, meta.fields]
+    () => workflowConditionFields(meta.fields, allFields, meta.members),
+    [allFields, meta.fields, meta.members]
   );
   const shown = issues ?? localIssues(graph);
   const ordered = orderedPath(graph);
@@ -1146,5 +1161,25 @@ export function WorkflowDesigner({ entity, subtype }: { entity: string; subtype?
         </details>
       )}
     </div>
+  );
+}
+
+export function WorkflowTargetDesigner({ targets }: { targets: { code: string; title: string }[] }) {
+  const [selected, setSelected] = useState("");
+  const target = targets.find((item) => item.code === selected) || targets[0];
+  if (!target) return <p role="status">نوع رکوردِ این گردش‌کار هنوز تعریف نشده است.</p>;
+  return (
+    <>
+      {targets.length > 1 && (
+        <SearchableSelect
+          showLabel
+          label="گردش‌کار کدام نوع درخواست؟"
+          value={target.code}
+          onChange={setSelected}
+          options={targets.map((item) => ({ id: item.code, title: item.title }))}
+        />
+      )}
+      <WorkflowDesigner key={target.code} entity={target.code} />
+    </>
   );
 }

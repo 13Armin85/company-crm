@@ -216,6 +216,8 @@ def lookup_used(value):
 
 class EngineCatalogEndpoint(EngineAPIView):
     def get(self, request, slug):
+        from plane.app.services.workflow_engine import record_source
+
         workspace = self.workspace(slug)
         can_delete_page = has_permission(request.user, workspace, "EntityType.Delete", request=request)
         can_edit_page = has_permission(request.user, workspace, "EntityType.Edit", request=request)
@@ -242,6 +244,9 @@ class EngineCatalogEndpoint(EngineAPIView):
                 data,
                 can_create=permission(e.parent or e, request.user, "create", request),
                 page_management=page_management(e, can_delete_page, can_edit_page),
+                **({"design_capabilities": source.design_capabilities}
+                   if (source := record_source(e.parent or e))
+                   and hasattr(source, "design_capabilities") else {}),
             )
             for e, data in zip(visible, serialized)
         ]

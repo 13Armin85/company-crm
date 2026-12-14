@@ -307,7 +307,7 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
 
 
 def _status_rows(definition):
-    return engine.status_options(definition.entity, definition.settings)
+    return engine.status_options(definition.entity, definition.settings, definition.subtype)
 
 
 # ---------------------------------------------------------------- design

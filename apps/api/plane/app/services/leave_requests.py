@@ -1100,6 +1100,28 @@ def notify_progress(row, instance, actor, kind, reason=""):
 class LeaveRequestSource:
     """How the workflow engine reads and writes a leave request."""
 
+    design_capabilities = {"form": False, "table": False, "workflow": True}
+
+    def fields(self, entity):
+        from .surface_config import SURFACES, configuration
+
+        surface_code, spec = next((code, spec) for code, spec in SURFACES.items()
+                                  if spec.get("workflow_adapter") == entity.adapter and spec.get("native"))
+        _, definition = configuration(entity.workspace, surface_code)
+        entries = [
+            {"code": "mode", "title": "شیوهٔ مرخصی", "kind": "select",
+             "choices": [{"id": code, "title": title} for code, title in LeaveRequestVersion.Mode.choices]},
+            {"code": "duration_days", "title": "مدت مرخصی (روز کاری)", "kind": "integer"},
+            {"code": "duration_minutes", "title": "مدت مرخصی (دقیقهٔ کاری)", "kind": "integer"},
+            {"code": "requester", "title": "درخواست‌دهنده", "kind": "user"},
+            *spec["native"],
+        ]
+        return {entry["code"]: {
+            **entry, "title": definition.get("native", {}).get(entry["code"], {}).get("title") or entry["title"],
+            "is_active": True, "hidden_from_form": False, "binding": {"source": entry["code"]},
+            "config": {"readonly": True}, "lookup": None, "relation_entity": None,
+        } for entry in entries}
+
     def get(self, workspace, record_id):
         try:
             return LeaveRequest.objects.select_related("requester").filter(workspace=workspace, id=record_id).first()
@@ -1119,12 +1141,18 @@ class LeaveRequestSource:
         return f"مرخصی {native.number} — {engine.user_name(native.requester)}"
 
     def values(self, native):
+        from .entity_records import json_value
+
         version = current_version(native)
-        return {
-            "mode": version.mode if version else "",
-            "duration_days": version.duration_days if version else None,
-            "duration_minutes": version.duration_minutes if version else None,
-        }
+        fields = self.fields(leave_entity(native.workspace))
+        values = {code: (str(native.requester_id) if code == "requester" else json_value(
+            getattr(version, "substitute_id" if code == "substitute" else code, None)) if version else None)
+            for code in fields}
+        if version and version.mode == LeaveRequestVersion.Mode.HOURLY:
+            zone = calendar_zone(native.workspace)
+            for code, timestamp in (("start_time", version.starts_at), ("end_time", version.ends_at)):
+                values[code] = timestamp.astimezone(zone).strftime("%H:%M")
+        return values
 
     def can_view(self, actor, native, request=None):
         return can_view(actor, native, request)
