@@ -228,12 +228,15 @@ def test_real_phone_activity_uses_one_custom_form_and_no_recipient_or_deadline(e
     forward.save()
     reverse.config = {**reverse.config,'relation_id':str(relation.id)}
     reverse.save()
-    layout = {'independent':True,'columns':2,'sections':[{'id':'custom','columns':2,'bindings':[{'field':'title','source':'name','required':True},{'field':forward.code}]}]}
-    # Removing optional inputs and the date from the designer must not hide a
-    # required server-only interval input from the actual creation form.
+    configured = [
+        {'field':'title','source':'name','required':True},
+        {'field':forward.code},
+        *({'field':code,'required':True} for code in ('ticket_phone_date','ticket_phone_from','ticket_phone_to')),
+    ]
+    layout = {'independent':True,'columns':2,'sections':[{'id':'custom','columns':2,'bindings':configured}]}
     publish(client, workspace, subtype, layout)
     effective = effective_layout(root, subtype)
-    assert {'ticket_phone_date','ticket_phone_from','ticket_phone_to'} <= {b['field'] for s in effective['sections'] for b in s['bindings']}
+    assert effective['sections'][0]['bindings'] == configured
     assert len([b for s in effective['sections'] for b in s['bindings'] if b['field']=='title']) == 1
     data = {'subtype':'ticket-phone','values':{'title':'Real phone call',forward.code:customer_row['id'],'ticket_phone_date':'2026-01-03','ticket_phone_from':'09:15','ticket_phone_to':'10:05'}}
     endpoint = f'/api/workspaces/{workspace.slug}/engine/entities/ticket/records/'

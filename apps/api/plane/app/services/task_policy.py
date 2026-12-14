@@ -33,14 +33,14 @@ def validate_other_assignees(user, workspace, assignee_ids):
     return
 
 
-def validate_creation_assignees(user, slug, data, *, project_id=None, assignee_field="assignee_ids", allow_routing=False):
+def validate_creation_assignees(user, slug, data, *, project_id=None, assignee_field="assignee_ids", allow_routing=False, require_recipient=True):
     if is_workspace_administrator(user, slug):
         return
     if allow_routing and data.get("routing_rule_id"):
         raise PermissionDenied("انتخاب قاعدهٔ ارجاع هوشمند فقط برای مدیر سامانه مجاز است.")
     supplied = data.get(assignee_field)
     recipients = supplied if isinstance(supplied, list) else [supplied] if supplied else []
-    if not recipients and not (allow_routing and data.get("routing_rule_id")):
+    if require_recipient and not recipients and not (allow_routing and data.get("routing_rule_id")):
         raise ValidationError({"assignee_id": "Select another active team member to receive this task."})
     if recipients and project_id:
         eligible = ProjectMember.objects.filter(

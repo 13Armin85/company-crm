@@ -103,7 +103,7 @@ def test_standard_ticket_types_are_seeded_once_and_have_published_forms(engine):
     }
 
 
-def test_phone_ticket_requires_one_customer_and_rolls_back_without_one(engine):
+def test_phone_ticket_does_not_require_a_customer_absent_from_the_form(engine):
     from datetime import timedelta
 
     from django.utils import timezone
@@ -126,8 +126,8 @@ def test_phone_ticket_requires_one_customer_and_rolls_back_without_one(engine):
         },
         format="json",
     )
-    assert response.status_code == 400 and "customer" in response.data
-    assert not Issue.objects.filter(workspace=workspace, name="تماس آزمایشی").exists()
+    assert response.status_code == 201, response.data
+    assert Issue.objects.filter(workspace=workspace, name="تماس آزمایشی").exists()
     assert not SupportActivity.objects.filter(workspace=workspace).exists()
 
 

@@ -79,6 +79,8 @@ def ensure_phone_ticket_reason(workspace, subtype):
     for code, title, kind in ((PHONE_DATE_FIELD, "تاریخ تماس", "date"), (PHONE_FROM_FIELD, "از ساعت", "time"), (PHONE_TO_FIELD, "تا ساعت", "time")):
         FieldDefinition.objects.get_or_create(workspace=workspace, code=code, defaults={"title": title, "kind": kind, "config": {"required": True}})
     form = FormLayout.objects.get(entity=subtype)
+    if form.published_id and form.published.number > 1:
+        return
     published_layout = dict(form.published.schema if form.published else {"tabs": [], "sections": []})
     has_modern_times = any(binding.get('field') in {PHONE_DATE_FIELD,PHONE_FROM_FIELD,PHONE_TO_FIELD} for section in published_layout.get('sections',[]) for binding in section.get('bindings',[]))
     normalize_layout = with_phone_essentials if has_modern_times else _with_phone_reason

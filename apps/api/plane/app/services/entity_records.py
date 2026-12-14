@@ -1037,6 +1037,7 @@ def save_native(
         )
         if (
             not creating
+            and status_key in data
             and str(data.get(status_key) or "")
             != str(getattr(native, status_key) or "")
             and not has_permission(
@@ -1044,8 +1045,7 @@ def save_native(
             )
         ):
             raise PermissionDenied("مجوز تغییر وضعیت را ندارید.")
-        phone_activity = bool(subtype and subtype.code in {'ticket-phone','phone-call'})
-        if creating and not (phone_activity and not recipients):
+        if creating:
             validate_creation_assignees(
                 user,
                 entity.workspace.slug,
@@ -1060,6 +1060,7 @@ def save_native(
                 project_id=data.get("project_id"),
                 assignee_field="assignee_ids" if adapter == "ticket" else "assignee_id",
                 allow_routing=routing_rule is not None,
+                require_recipient=False,
             )
     if adapter == "project":
         from plane.app.serializers.project import ProjectSerializer
@@ -1395,7 +1396,17 @@ def save_record(entity, user, payload, request=None, identifier=None):
         try:
             if entity.adapter == "ticket" and subtype and subtype.code in {"ticket-phone", "phone-call"}:
                 from .entity_issue_types import phone_interval
-                if creating or any(key in payload.get('values',{}) for key in ('ticket_phone_date','ticket_phone_from','ticket_phone_to')):
+                interval_fields = ('ticket_phone_date', 'ticket_phone_from', 'ticket_phone_to')
+                interval_available = all(
+                    key in fields and fields[key]['is_active']
+                    and not fields[key]['hidden_from_form']
+                    and not fields[key]['config'].get('hidden')
+                    and condition(fields[key]['config'].get('visible_if'), values, fields)
+                    for key in interval_fields
+                )
+                if interval_available and all(not empty(values.get(key)) for key in interval_fields) and (
+                    creating or any(key in payload.get('values', {}) for key in interval_fields)
+                ):
                     values.update(phone_interval(values, entity.workspace))
                 if target_duration is not None:
                     from .ticket_duration import duration_minutes
@@ -1498,22 +1509,21 @@ def save_record(entity, user, payload, request=None, identifier=None):
         from .ticket_core import customers_of
 
         customers = customers_of(native, user, request)
-        if len(customers) != 1:
-            raise ValidationError({"customer": "برای تماس تلفنی دقیقاً یک شهرداری را انتخاب کنید."})
-        create_support_activity(
-            entity.workspace,
-            user,
-            {
-                "customer_id": customers[0]["id"],
-                "issue_id": str(native.id),
-                "kind": "phone",
-                "starts_at": values.get("ticket_phone_started_at"),
-                "ends_at": values.get("ticket_phone_ended_at"),
-                "summary": native.name,
-                "confirm": True,
-            },
-            request,
-        )
+        if len(customers) == 1 and values.get("ticket_phone_started_at") and values.get("ticket_phone_ended_at"):
+            create_support_activity(
+                entity.workspace,
+                user,
+                {
+                    "customer_id": customers[0]["id"],
+                    "issue_id": str(native.id),
+                    "kind": "phone",
+                    "starts_at": values["ticket_phone_started_at"],
+                    "ends_at": values["ticket_phone_ended_at"],
+                    "summary": native.name,
+                    "confirm": True,
+                },
+                request,
+            )
         if native.project_id and not phone_has_workflow:
             completed = State.objects.filter(project_id=native.project_id, group="completed").order_by("sequence").first()
             if completed is None:

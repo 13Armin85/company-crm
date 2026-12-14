@@ -198,11 +198,6 @@ def validate_field_config(kind, config):
 
 
 def validate_layout(entity, layout):
-    if isinstance(layout,dict) and entity.code in {'ticket-phone','phone-call'} and (entity.parent or entity).adapter == 'ticket':
-        from .entity_issue_types import with_phone_essentials
-        normalized,_ = with_phone_essentials(layout)
-        layout.clear()
-        layout.update(normalized)
     if (
         not isinstance(layout, dict)
         or not isinstance(layout.get("sections"), list)
@@ -429,9 +424,6 @@ def effective_layout(entity, subtype=None, draft=False):
             result["columns"] = extra["columns"]
             for section in result["sections"]:
                 section["columns"] = extra["columns"]
-    if subtype and subtype.code in {'ticket-phone','phone-call'} and entity.adapter == 'ticket':
-        from .entity_issue_types import with_phone_essentials
-        result,_ = with_phone_essentials(result)
     return result
 
 
