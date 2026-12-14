@@ -18,6 +18,7 @@ import type { EditorRefApi, IRichTextEditorProps } from "@/types";
 function RichTextEditor(props: IRichTextEditorProps) {
   const {
     bubbleMenuEnabled = true,
+    hideColorPicker = false,
     disabledExtensions,
     dragDropEnabled,
     extensions: externalExtensions = [],
@@ -51,6 +52,7 @@ function RichTextEditor(props: IRichTextEditorProps) {
         <>
           {editor && bubbleMenuEnabled && (
             <EditorBubbleMenu
+              hideColorPicker={hideColorPicker}
               disabledExtensions={disabledExtensions}
               editor={editor}
               extendedEditorProps={extendedEditorProps}

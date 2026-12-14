@@ -51,16 +51,19 @@ export function EngineRichText({
   value,
   onChange,
   disabled,
+  hideColorPicker = false,
 }: {
   field: SchemaField;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
+  hideColorPicker?: boolean;
 }) {
   return (
     <div className="engine-rich-text">
       <Suspense fallback={<span>در حال آماده‌سازی ویرایشگر…</span>}>
         <RichTextEditorWithRef
+          hideColorPicker={hideColorPicker}
           id={`engine-rich-${field.code}`}
           initialValue={value || "<p></p>"}
           value={value || "<p></p>"}
@@ -147,7 +150,13 @@ export function useSchemaTransport(code: string, subtype = "", library = false, 
       <RelationPreview code={field.relation_entity || ""} id={id} />
     ),
     renderRichText: (field: SchemaField, value: string, onChange: (value: string) => void, disabled: boolean) => (
-      <EngineRichText field={field} value={value} onChange={onChange} disabled={disabled} />
+      <EngineRichText
+        field={field}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        hideColorPicker={["ticket", "task"].includes(code)}
+      />
     ),
   };
 }

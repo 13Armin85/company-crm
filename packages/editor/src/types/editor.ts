@@ -187,6 +187,7 @@ export type IEditorProps = {
 export type ILiteTextEditorProps = IEditorProps;
 
 export type IRichTextEditorProps = IEditorProps & {
+  hideColorPicker?: boolean;
   dragDropEnabled?: boolean;
 };
 
