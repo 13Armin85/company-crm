@@ -36,7 +36,6 @@ from . import workflow_engine as engine
 from .access_control import has_permission
 from .crm_notifications import notify_members
 from .entity_records import apply_workflow_status, emit, emit_definition, save_record
-from .entity_rules import condition
 from .work_calendar import calendar_zone
 
 MAX_STEPS = 60
@@ -270,12 +269,11 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
         instance.status = WorkflowInstance.Status.RUNNING
         instance.error_message = ""
         instance.save()
-        fields = engine.entity_fields(instance.entity)
         auto = next(
             (
                 row
                 for row in engine.transitions_from(instance.version.graph, step_code)
-                if row.get("auto") and condition(row.get("condition"), values, fields)
+                if row.get("auto") and engine.transition_available(instance, row, values)
             ),
             None,
         )

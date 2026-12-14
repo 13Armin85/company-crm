@@ -351,6 +351,9 @@ def form_graph(definition, graph):
         rule = step.get("assignee")
         if isinstance(rule, dict) and rule.get("type") == "record_field" and isinstance(rule.get("field"), str):
             referenced.add(rule["field"])
+    for transition in result.get("transitions", []) if isinstance(result.get("transitions"), list) else []:
+        if isinstance(transition, dict):
+            referenced.update(_safe_fields(transition.get("condition")))
     if not referenced:
         return result
     fields = entity_fields(definition.entity, definition.subtype)
@@ -384,6 +387,21 @@ def form_graph(definition, graph):
         if isinstance(rule, dict) and rule.get("type") == "record_field" and isinstance(rule.get("field"), str):
             code = current(rule["field"])
             step["assignee"] = {**rule, "field": code} if code else {"type": "none"}
+
+    def normalize_condition(rule, depth=0):
+        if not isinstance(rule, dict) or depth > 8:
+            return
+        if rule.get("op") in {"and", "or"} and isinstance(rule.get("rules"), list):
+            for child in rule["rules"]:
+                normalize_condition(child, depth + 1)
+        elif isinstance(rule.get("field"), str):
+            mapped = current(rule["field"])
+            if mapped is not None:
+                rule["field"] = mapped
+
+    for transition in result.get("transitions", []) if isinstance(result.get("transitions"), list) else []:
+        if isinstance(transition, dict):
+            normalize_condition(transition.get("condition"))
     return result
 
 
@@ -446,6 +464,10 @@ def validate_graph(definition, graph):
         return issues
     entity, subtype = definition.entity, definition.subtype
     fields = entity_fields(entity, subtype)
+    condition_codes = set().union(*(_safe_fields(row.get("condition")) for row in transitions if isinstance(row, dict)))
+    removed_conditions = {code: {"code": code} for code in FieldDefinition.all_objects.filter(
+        workspace=definition.workspace, code__in=condition_codes - set(fields),
+    ).values_list("code", flat=True)}
     statuses = {row["code"] for row in status_options(entity, definition.settings, subtype)}
     steps, codes = {}, []
     for step in graph["steps"]:
@@ -556,7 +578,7 @@ def validate_graph(definition, graph):
             _issue(issues, f"انتقال «{label}» دلیل لازم دارد و نمی‌تواند خودکار باشد.", transition=code)
         if row.get("condition") is not None:
             try:
-                validate_condition(row["condition"], fields)
+                validate_condition(row["condition"], {**removed_conditions, **fields})
             except (ValidationError, TypeError, KeyError, AttributeError):
                 missing = sorted(field for field in _safe_fields(row["condition"]) if field not in fields)
                 detail = f" (فیلد ناموجود: {'، '.join(missing)})" if missing else ""
@@ -589,7 +611,7 @@ def validate_graph(definition, graph):
 def _safe_fields(rule):
     try:
         return condition_fields(rule)
-    except (AttributeError, KeyError, TypeError):
+    except (AttributeError, KeyError, TypeError, RecursionError):
         return set()
 
 
@@ -1014,8 +1036,19 @@ def extension_approver_ok(actor, extension, workspace, request=None, now=None):
     return bool(delegate and delegate.id == actor.id)
 
 
+def transition_matches(row, values, fields):
+    """An absent form input never implicitly satisfies an approval condition."""
+    referenced = _safe_fields(row.get("condition"))
+    if any(code not in fields or not fields[code].get("is_active") for code in referenced):
+        return False
+    return condition(row.get("condition"), values, fields)
+
+
 def transition_available(instance, row, values):
-    return condition(row.get("condition"), values, entity_fields(instance.entity, instance.definition.subtype))
+    fields = entity_fields(instance.entity, instance.definition.subtype)
+    if not _safe_fields(row.get("condition")).issubset(fields):
+        row = form_graph(instance.definition, {"steps": [], "transitions": [row]})["transitions"][0]
+    return transition_matches(row, values, fields)
 
 
 def visited_steps(instance):
@@ -1052,6 +1085,10 @@ def missing_required(instance, step, values):
         code: f"تکمیل فیلد «{fields.get(code, {}).get('title', code)}» پیش از ادامه الزامی است."
         for code in step.get("required_fields") or []
         if empty(values.get(code))
+        and code in fields and fields[code].get("is_active")
+        and not fields[code].get("hidden_from_form")
+        and not fields[code].get("config", {}).get("hidden")
+        and condition(fields[code].get("config", {}).get("visible_if"), values, fields)
         and not (recipient_field(instance.entity, fields.get(code)) and not form_requires(fields[code], values, fields))
     }
 
@@ -1197,7 +1234,7 @@ def simulate(definition, graph, values, *, subject=None, creator=None, now=None)
         if step.get("type") == "end" or resolved["error"]:
             break
         rows = transitions_from(graph, step["code"])
-        usable = [row for row in rows if condition(row.get("condition"), values, fields)]
+        usable = [row for row in rows if transition_matches(row, values, fields)]
         chosen = next((row for row in usable if row.get("auto")), None) or next(
             (row for row in usable if row.get("kind") in FORWARD_KINDS), None
         )
