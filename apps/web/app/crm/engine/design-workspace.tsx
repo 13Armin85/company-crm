@@ -37,7 +37,7 @@ import { useCrmNavigation, useSaveDesignSidebar } from "../navigation";
 
 export function DesignWorkspace() {
   const [params, setParams] = useSearchParams();
-  const catalog = useEngineCatalog();
+  const catalog = useEngineCatalog(true);
   const navigation = useCrmNavigation();
   const saveSidebar = useSaveDesignSidebar();
   const tabs = (navigation.data?.design_tabs ?? []) as { id: DesignTab; label: string; hint: string }[];
@@ -59,7 +59,10 @@ export function DesignWorkspace() {
   const [managingPages, setManagingPages] = useState(false);
   const [general, setGeneral] = useState(false);
   const [creatingPage, setCreatingPage] = useState(false);
-  const form = useEngineForm(code, Boolean(catalog.data?.entities.some((item) => item.code === code)));
+  const form = useEngineForm(
+    code,
+    Boolean(catalog.data?.entities.some((item) => item.code === code && item.adapter !== "leave_request"))
+  );
   const entities = (catalog.data?.entities || []).filter((item) => item.is_active && item.code !== "task");
   const entity = entities.find((item) => item.code === code);
   const parentEntity = entities.find((item) => item.id === entity?.parent);
@@ -460,29 +463,31 @@ export function DesignWorkspace() {
                   {tab === "preview" ? "بازگشت به طراحی" : "پیش‌نمایش فرم"}
                 </Button>
               )}
-              <details
-                className="engine-workspace-advanced"
-                open={tab && !["layout", "preview", "table"].includes(tab) ? true : undefined}
-              >
-                <summary>
-                  <Settings2 size={15} aria-hidden="true" />
-                  تنظیمات پیشرفته
-                </summary>
-                <nav aria-label="تنظیمات پیشرفته طراحی">
-                  {tabs
-                    .filter((item) => ["fields", "versions", "rules", "relations"].includes(item.id))
-                    .map((item) => (
-                      <button
-                        type="button"
-                        key={item.id}
-                        aria-current={tab === item.id ? "page" : undefined}
-                        onClick={() => selectTab(item.id)}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                </nav>
-              </details>
+              {capabilities.form && (
+                <details
+                  className="engine-workspace-advanced"
+                  open={tab && !["layout", "preview", "table"].includes(tab) ? true : undefined}
+                >
+                  <summary>
+                    <Settings2 size={15} aria-hidden="true" />
+                    تنظیمات پیشرفته
+                  </summary>
+                  <nav aria-label="تنظیمات پیشرفته طراحی">
+                    {tabs
+                      .filter((item) => ["fields", "versions", "rules", "relations"].includes(item.id))
+                      .map((item) => (
+                        <button
+                          type="button"
+                          key={item.id}
+                          aria-current={tab === item.id ? "page" : undefined}
+                          onClick={() => selectTab(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                  </nav>
+                </details>
+              )}
             </div>
             <section className="engine-workspace-panel" aria-label={currentTab.label}>
               {!formTab && (
@@ -602,7 +607,13 @@ export function DesignWorkspace() {
           </section>
         )}
       </main>
-      {creatingPage && <NewPageDialog initialTitle={search.trim()} onClose={() => setCreatingPage(false)} />}
+      {creatingPage && (
+        <NewPageDialog
+          initialTitle={search.trim()}
+          initialCategory={selectedCategory || undefined}
+          onClose={() => setCreatingPage(false)}
+        />
+      )}
       {general && (
         <div
           className="engine-field-drawer-backdrop"

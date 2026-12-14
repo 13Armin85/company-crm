@@ -149,6 +149,8 @@ def version_settings(version):
 def support_matrix(workspace):
     """Show every configured record type and the native operations outside this engine."""
     rows = []
+    correspondence_targets = []
+    leave_targets = []
     for entity in EntityType.objects.filter(workspace=workspace, is_active=True).select_related("parent").order_by("title"):
         root = entity.parent or entity
         if root.adapter in {"user", "unit", "project"}:
@@ -159,10 +161,12 @@ def support_matrix(workspace):
             support = "dedicated"
             reason = "ارسال و امضا در مسیر مرخصی انجام می‌شود؛ تصمیم‌ها از موتور گردش‌کار استفاده می‌کنند."
             actions = ["ارسال", "تأیید", "رد", "بازگشت", "لغو"]
+            leave_targets.append({"code": entity.code, "title": entity.title})
         elif root.view_settings.get("internal_correspondence") is True:
             support = "dedicated"
             reason = "ارسال و تأیید با امضای ثبت‌شده انجام می‌شود؛ مسیر و وضعیت باید برای این نوع درخواست منتشر شوند."
             actions = ["امضا و ارسال", "امضا و تأیید", "رد", "بازگشت", "لغو"]
+            correspondence_targets.append({"code": entity.code, "title": entity.title})
         elif root.adapter == "ticket":
             support = "dedicated"
             reason = "ایجاد و تماس در همان تیکت انجام می‌شود؛ مرحله‌ها در طراح گردش‌کار تنظیم می‌شوند."
@@ -186,6 +190,7 @@ def support_matrix(workspace):
             ),
             "actions": actions,
             "reason": reason,
+            "design_targets": [{"code": entity.code, "title": entity.title}] if support != "unsupported" else [],
         })
     rows.extend([
         {
@@ -222,6 +227,7 @@ def support_matrix(workspace):
         },
         {
             "code": "internal_correspondence",
+            "design_targets": correspondence_targets,
             "title": "مکاتبات داخلی",
             "support": "dedicated",
             "start_event": "امضا و ارسال درخواست",
@@ -239,6 +245,7 @@ def support_matrix(workspace):
         if spec.get("path") == "/leave-requests":
             target = {
                 "title": "درخواست مرخصی", "support": "dedicated",
+                "design_targets": leave_targets,
                 "start_event": "ثبت و امضا", "actions": ["ارسال", "تأیید", "رد", "بازگشت", "لغو"],
                 "reason": "مسیر اختصاصی مرخصی و امضای نسخهٔ درخواست از موتور مشترک گردش کار استفاده می‌کنند.",
             }
@@ -253,6 +260,7 @@ def support_matrix(workspace):
                 if target else
                 "این فرم یا جدول مسیر تأیید مستقل ندارد؛ ثبت و مجوزها در سرویس اختصاصی همان بخش کنترل می‌شوند."
             ),
+            "design_targets": target.get("design_targets", []) if target else [],
         })
     return rows
 

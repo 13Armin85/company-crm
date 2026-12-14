@@ -96,6 +96,13 @@ function renderWorkspace(
 }
 
 describe("design workspace capability navigation", () => {
+  it.each(["layout", "workflow"])("opens the dedicated leave workflow for URL tab=%s", (tab) => {
+    const html = renderWorkspace(entity("leave_request"), undefined, tab);
+    expect(html).toContain("workflow-editor");
+    expect(html).not.toContain("form-editor");
+    expect(html).not.toContain("table-editor");
+    expect(html).not.toContain("engine-workspace-advanced");
+  });
   it.each(["layout", "table", "workflow"])(
     "hides every primary tab for the organization tree with URL tab=%s",
     (tab) => {

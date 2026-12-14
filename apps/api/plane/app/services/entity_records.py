@@ -834,6 +834,22 @@ def validate_values(
         )
         if project:
             for code, field in fields.items():
+                # Designer defaults use workspace status codes; project tickets store State IDs.
+                # Resolve the code inside this project before validating the reference.
+                if creating and field["binding"].get("source") == "work_status":
+                    selected = values.get(code) or field["config"].get("default")
+                    if isinstance(selected, str):
+                        configured = LookupValue.objects.filter(
+                            category__workspace=entity.workspace, category__code="task-status",
+                            code=selected, is_active=True,
+                        ).first()
+                        if configured:
+                            from plane.utils.work_statuses import canonical_status
+
+                            matching = next((state for state in State.objects.filter(project=project)
+                                             if canonical_status(state.name, state.group) == configured.code), None)
+                            if matching:
+                                values[code] = str(matching.id)
                 if not creating and empty(old.get(project_code)) and field["binding"].get("source") == "work_status" and (
                     empty(values.get(code)) or values.get(code) == old.get(code)
                 ):

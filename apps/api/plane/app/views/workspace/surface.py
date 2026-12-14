@@ -224,7 +224,7 @@ class SurfaceOptionsEndpoint(SurfaceEndpoint):
         if SURFACES[code].get("engine"):
             from plane.app.views.workspace.entity import EngineOptionsEndpoint
 
-            return EngineOptionsEndpoint().get(request, slug, code, field_code)
+            return EngineOptionsEndpoint().get(request, slug, field_code=field_code, code=SURFACES[code]["engine"])
         schema = surface_schema(workspace, code, request.user, request=request)
         field = next((f for f in schema["schema"]["fields"] if f["code"] == field_code), None)
         if not field:
@@ -319,11 +319,13 @@ class SurfaceOptionsEndpoint(SurfaceEndpoint):
             if resolving:
                 rows = rows.filter(id__in=selected)
             rows = rows.order_by("id")
+            from plane.app.services.user_labels import user_label
+
             results = [
                 {
                     "id": str(r.id),
                     "title": (
-                        (r.display_name or r.first_name or r.email)
+                        user_label(r)
                         if kind == "user"
                         else r.name
                         if kind == "role"

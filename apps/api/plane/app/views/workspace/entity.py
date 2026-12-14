@@ -219,20 +219,22 @@ class EngineCatalogEndpoint(EngineAPIView):
         workspace = self.workspace(slug)
         can_delete_page = has_permission(request.user, workspace, "EntityType.Delete", request=request)
         can_edit_page = has_permission(request.user, workspace, "EntityType.Edit", request=request)
-        # Load every entity with its workspace and parent once; permission() reads entity.workspace.
-        entities = list(
-            with_page_dependencies(EntityType.objects.filter(workspace=workspace))
-            .exclude(code="task", parent__isnull=True)
-            # Leave requests have their own pages (ticket 6); they are a workflow record only.
-            .exclude(adapter="leave_request")
-            .select_related("workspace", "parent", "parent__workspace")
-        )
         from plane.app.services.task_policy import is_workspace_administrator
 
         designer = (is_workspace_administrator(request.user, workspace) or has_permission(request.user, workspace, "FormDesigner.Access", request=request)) and (
             has_permission(request.user, workspace, "EntityType.View", request=request)
             or has_permission(request.user, workspace, "FormDesigner.View", request=request)
         )
+        # Load every entity with its workspace and parent once; permission() reads entity.workspace.
+        entities = (
+            with_page_dependencies(EntityType.objects.filter(workspace=workspace))
+            .exclude(code="task", parent__isnull=True)
+            .select_related("workspace", "parent", "parent__workspace")
+        )
+        # Dedicated sources appear in the designer, never in the generic record directory.
+        if not (designer and request.query_params.get("designer") == "true"):
+            entities = entities.exclude(adapter="leave_request")
+        entities = list(entities)
         visible = [e for e in entities if designer or permission(e.parent or e, request.user, "view", request)]
         serialized = EntityTypeSerializer(visible, many=True, context={"workspace": workspace}).data
         rows = [
@@ -947,11 +949,13 @@ class EngineOptionsEndpoint(EngineAPIView):
                     ).values("member_id")
                 )
             count = rows.distinct().count()
+            from plane.app.services.user_labels import user_label
+
             result = [
                 {
                     "id": str(r.id),
                     "title": (
-                        (r.display_name or r.first_name or r.email)
+                        user_label(r)
                         if kind == "user"
                         else r.name if kind == "role" else r.title
                     ),

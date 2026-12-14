@@ -194,6 +194,13 @@ def navigation_payload(request, workspace):
         )
     design_pages = list(pages) if designer else []
     if designer:
+        for source in EntityType.objects.filter(workspace=workspace, is_active=True, adapter="leave_request"):
+            category = category_for_path("/leave-requests")
+            design_pages.append({
+                "code": source.code, "title": source.title, "category": category,
+                "path": "/leave-requests", "to": category_path(category, "/leave-requests"),
+                "kind": "گردش‌کار درخواست",
+            })
         for code in sorted(DESIGNABLE_SURFACES):
             alias = {"users": "user", "units": "unit"}.get(code, code)
             if alias in entity_codes or code == "task":

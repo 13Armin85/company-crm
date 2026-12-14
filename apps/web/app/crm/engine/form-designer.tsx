@@ -37,7 +37,12 @@ import { persianDate } from "../utils";
 import { useEngineForm, useEngineMutation, useEngineDefinitions, useEngineSchema } from "./api";
 import type { EntityDefinition, FieldDefinition, LookupOptionDefinition } from "./api";
 import { DefinitionEditor } from "./definition-editor";
-import { DefaultValueEditor, automaticDefaultMode, dynamicDefaultsFor } from "./default-value-editor";
+import {
+  DefaultValueEditor,
+  automaticDefaultMode,
+  dynamicDefaultsFor,
+  fixedDefaultValue,
+} from "./default-value-editor";
 import { ConditionEditor, conditionProblems } from "./rule-editors";
 import { useSchemaTransport } from "./record-form";
 import { entityDisplaySchema } from "./presentation";
@@ -1107,13 +1112,7 @@ export function FormDesigner({
                                     <h4>مقدار اولیه</h4>
                                     <DefaultValueEditor
                                       field={selectedField}
-                                      value={
-                                        selectedBinding.default &&
-                                        typeof selectedBinding.default === "object" &&
-                                        "dynamic" in selectedBinding.default
-                                          ? null
-                                          : selectedBinding.default
-                                      }
+                                      value={fixedDefaultValue(selectedBinding, selectedField.config)}
                                       onChange={(value) => updateBinding({ default: value })}
                                     />
                                     <button

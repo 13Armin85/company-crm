@@ -264,7 +264,7 @@ function ConnectedFields({ code, children }: { code: string; children: ReactNode
 
 export function useSurfaceTransport(code: string, record = "", engine = false) {
   const slug = useEngineSlug();
-  const base = `${enginePath(slug)}/surfaces/${code}`;
+  const base = `${enginePath(slug)}/${engine ? "entities" : "surfaces"}/${code}`;
   const loadOptions: OptionsLoader = async (field, search, page, parent, selected, resolve) =>
     (
       await api.get(`${base}/options/${field.code}/`, {
@@ -274,6 +274,7 @@ export function useSurfaceTransport(code: string, record = "", engine = false) {
           parent,
           selected: selected?.join(","),
           resolve,
+          page_size: resolve ? 100 : 30,
           subtype: (field as SchemaField & { options_subtype?: string }).options_subtype,
         },
       })
@@ -493,7 +494,14 @@ export function SurfaceFieldValue({
   if (reference) {
     const items = ids.map((id) => ({
       id,
-      label: plainText(options[id]?.title || "انتخاب ثبت‌شده"),
+      label: plainText(
+        options[id]?.title ||
+          (labelQuery.isPending
+            ? "در حال دریافت نام…"
+            : labelQuery.isError
+              ? "نام دریافت نشد"
+              : "مورد حذف‌شده یا خارج از دسترسی")
+      ),
       color: /^#[\da-fA-F]{3}(?:[\da-fA-F]{3})?(?:[\da-fA-F]{2})?$/.test(options[id]?.color || "")
         ? options[id].color
         : undefined,

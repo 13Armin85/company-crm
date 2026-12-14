@@ -11,6 +11,7 @@ export function designCapabilities(
   parent?: Entity
 ): DesignCapabilities {
   const adapter = (parent || entity)?.adapter;
+  if (entity && adapter === "leave_request") return { form: false, table: false, workflow: true };
   return {
     form: Boolean(entity || surface?.native_fields?.length || surface?.form || surface?.definition?.fields.length),
     // Native subtypes share their parent's page; custom entities have their own record list.

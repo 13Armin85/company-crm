@@ -119,6 +119,7 @@ export interface WorkflowMeta {
     start_event: string;
     actions: string[];
     reason: string;
+    design_targets?: { code: string; title: string }[];
   }[];
   step_types: Record<StepType, string>;
   transition_kinds: Record<TransitionKind, string>;

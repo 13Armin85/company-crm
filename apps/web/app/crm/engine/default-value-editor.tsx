@@ -10,7 +10,7 @@ import type {
 } from "@plane/ui";
 import { api, useMembers, useOrganizationRoles, useOrganizationUnits } from "../api";
 import { useEngineCatalog, useEngineDefinitions, useEngineSlug, enginePath } from "./api";
-import type { LookupOptionDefinition, EnginePage } from "./api";
+import type { LookupDefinition, LookupOptionDefinition, EnginePage } from "./api";
 import { EngineRichText } from "./record-form";
 
 export interface DefaultField {
@@ -37,6 +37,12 @@ export function automaticDefaultMode(binding: FieldBinding, config: FieldConfig)
   return binding.default === undefined ? config.default_dynamic || "" : "";
 }
 
+export function fixedDefaultValue(binding: FieldBinding, config: FieldConfig): FieldValue | undefined {
+  if (automaticDefaultMode(binding, config)) return null;
+  const value = binding.default === undefined ? config.default : binding.default;
+  return value && typeof value === "object" && "dynamic" in value ? null : value;
+}
+
 export function DefaultValueEditor({
   field,
   value,
@@ -55,6 +61,7 @@ export function DefaultValueEditor({
   const slug = useEngineSlug(),
     { data: catalog } = useEngineCatalog();
   const { data: lookupValues = [] } = useEngineDefinitions<LookupOptionDefinition>("values", Boolean(field.lookup));
+  const { data: lookups = [] } = useEngineDefinitions<LookupDefinition>("lookups", Boolean(field.lookup));
   const { data: members = [] } = useMembers(undefined, undefined, field.kind === "user");
   const { data: roles = [] } = useOrganizationRoles(undefined, field.kind === "role");
   const { data: units = [] } = useOrganizationUnits(undefined, field.kind === "unit");
@@ -78,6 +85,7 @@ export function DefaultValueEditor({
           visible_if: null,
           effective_visible: true,
           depends_on: undefined,
+          parent_required: false,
           editable_after_create: true,
         },
         binding: { field: code },
@@ -87,8 +95,17 @@ export function DefaultValueEditor({
     layout: { tabs: [], sections: [{ id: "default", columns: 1, bindings: [{ field: code }] }] },
   };
   const loadOptions: OptionsLoader = async (_field, search, page, _parent, selected, resolve) => {
+    if (field.config.provider && field.id) {
+      return (
+        await api.get(`${enginePath(slug)}/condition-options/${encodeURIComponent(field.code)}/`, {
+          params: { search, page, page_size: resolve ? 100 : 30, selected: selected?.join(","), resolve },
+        })
+      ).data;
+    }
     if (field.kind === "relation") {
-      const target = catalog?.entities.find((item) => item.id === field.relation_entity);
+      const target = catalog?.entities.find(
+        (item) => item.id === field.relation_entity || item.code === field.relation_entity
+      );
       if (!target) return { results: [], count: 0 };
       if (resolve && selected?.length) {
         const results = await Promise.all(
@@ -115,7 +132,13 @@ export function DefaultValueEditor({
           : field.kind === "unit"
             ? units.map((item) => ({ id: item.id, title: item.title }))
             : lookupValues
-                .filter((item) => item.category === field.lookup && item.is_active)
+                .filter(
+                  (item) =>
+                    item.category ===
+                      (lookups.find((row) => row.id === field.lookup || row.code === field.lookup)?.id ||
+                        field.lookup) &&
+                    (item.is_active || (resolve && selected?.includes(field.config.lookup_codes ? item.code : item.id)))
+                )
                 .map((item) => ({
                   id: field.config.lookup_codes ? item.code : item.id,
                   title: item.title,
@@ -130,6 +153,7 @@ export function DefaultValueEditor({
         <p>برای افزودن فایل پیش‌فرض، ابتدا تعریف فیلد را ذخیره و سپس آن را ویرایش کنید.</p>
       )}
       <SchemaDrivenForm
+        key={[field.code, field.kind, field.lookup, field.relation_entity, field.config.provider].join(":")}
         schema={schema}
         values={{ [code]: value ?? null }}
         onChange={(values) => onChange(values[code])}

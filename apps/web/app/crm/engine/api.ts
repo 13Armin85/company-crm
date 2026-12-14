@@ -126,7 +126,8 @@ export function useEngineQuery<T>(key: string, path: string, enabled = true) {
     queryFn: async ({ signal }): Promise<T> => (await api.get(`${enginePath(slug)}/${path}`, { signal })).data,
   });
 }
-export const useEngineCatalog = () => useEngineQuery<Catalog>("catalog", "catalog/");
+export const useEngineCatalog = (designer = false) =>
+  useEngineQuery<Catalog>("catalog", `catalog/${designer ? "?designer=true" : ""}`);
 export const useEngineForm = (code: string, enabled = true) =>
   useEngineQuery<FormDefinition>("form", `forms/${code}/`, Boolean(code && enabled));
 export const useEngineSchema = (code: string, subtype = "", record = "") =>
