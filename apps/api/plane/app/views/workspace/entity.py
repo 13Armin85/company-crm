@@ -682,44 +682,68 @@ class EngineRecordsEndpoint(EngineAPIView):
 
 
 class EngineOptionsEndpoint(EngineAPIView):
-    def get(self, request, slug, code, field_code):
+    def get(self, request, slug, field_code, code=None):
         from plane.app.services.entity_view_export import status_label
 
-        entity = self.entity(slug, code)
-        require_action(entity, request.user, "view", request)
-        subtype = EntityType.objects.filter(parent=entity, code=request.query_params.get("subtype")).first()
+        condition_picker = code is None
         record = None
         native_record = None
-        if request.query_params.get("record"):
-            record, native_record = get_record(entity, request.user, request.query_params["record"], request)
-            subtype = record.subtype if record else subtype
-        _, fields = schema_fields(
-            entity, subtype,
-            version=record.form_version if record and entity.view_settings.get("internal_correspondence") is True else None,
-        )
-        field = fields.get(field_code)
-        if request.query_params.get("library") == "true":
-            self.require(request, entity.workspace, "Field.View")
+        entity = None
+        if condition_picker:
+            workspace = self.workspace(slug)
+            if not has_permission(request.user, workspace, "FormDesigner.View", request=request):
+                self.require(request, workspace, "Field.View")
+            fields = {}
+            field = None
+        else:
+            entity = self.entity(slug, code)
+            workspace = entity.workspace
+            require_action(entity, request.user, "view", request)
+            subtype = EntityType.objects.filter(parent=entity, code=request.query_params.get("subtype")).first()
+            if request.query_params.get("record"):
+                record, native_record = get_record(entity, request.user, request.query_params["record"], request)
+                subtype = record.subtype if record else subtype
+            _, fields = schema_fields(
+                entity, subtype,
+                version=record.form_version if record and entity.view_settings.get("internal_correspondence") is True else None,
+            )
+            field = fields.get(field_code)
+        if condition_picker or request.query_params.get("library") == "true":
+            if not condition_picker:
+                self.require(request, workspace, "Field.View")
             field = field_dict(
                 get_object_or_404(
                     FieldDefinition.objects.select_related("lookup", "relation_entity"),
-                    workspace=entity.workspace,
+                    workspace=workspace,
                     code=field_code,
                 )
             )
             field["binding"] = {}
-            from plane.app.services.relation_dependencies import configure_relation_dependencies
+            if entity:
+                from plane.app.services.relation_dependencies import configure_relation_dependencies
 
-            configure_relation_dependencies(entity, {**fields, field_code: field})
-        if not field or not can_field(field, role_ids(request.user, entity.workspace)) or field["config"].get("hidden"):
+                configure_relation_dependencies(entity, {**fields, field_code: field})
+        if not field or not can_field(field, role_ids(request.user, workspace)) or field["config"].get("hidden"):
             raise PermissionDenied("مجوز مشاهده این فیلد را ندارید.")
         query, (offset, size) = request.query_params.get("search", "")[:200], page(request)
         selected = [item for item in request.query_params.get("selected", "").split(",") if item][:100]
         resolving = request.query_params.get("resolve") == "true" and bool(selected)
         config, kind = field["config"], field["kind"]
+        if condition_picker and resolving and not config.get("lookup_codes"):
+            provider = config.get("provider")
+            if provider not in {"work_states", "project_states"}:
+                valid_ids = []
+                for item in selected:
+                    try:
+                        valid_ids.append(str(UUID(item)))
+                    except ValueError:
+                        continue
+                if not valid_ids:
+                    return Response({"results": [], "count": 0, "page": offset + 1})
+                selected = valid_ids
         is_status = field_code in {"status", "task_status", "ticket_state", "state_id"} or field["title"] == "وضعیت"
         if field.get("lookup"):
-            rows = LookupValue.objects.filter(category__workspace=entity.workspace, category__code=field["lookup"])
+            rows = LookupValue.objects.filter(category__workspace=workspace, category__code=field["lookup"])
             rows = rows.filter(
                 Q(is_active=True, category__is_active=True)
                 | Q(**({"code__in": selected} if config.get("lookup_codes") else {"id__in": selected}))
@@ -737,7 +761,7 @@ class EngineOptionsEndpoint(EngineAPIView):
                     rows = rows.filter(parent__category_id=parent_field.lookup_id, parent__code=parent)
                 else:
                     rows = rows.filter(parent_id=parent)
-            elif config.get("depends_on") and not resolving:
+            elif config.get("depends_on") and not resolving and not condition_picker:
                 rows = rows.none()
             rows = rows.filter(title__icontains=query)
             count = rows.count()
@@ -759,22 +783,41 @@ class EngineOptionsEndpoint(EngineAPIView):
                 if native_record is None or entity.adapter not in {"ticket", "task"}:
                     raise ValidationError({"record": "برای انتخاب وضعیت، یک کار قابل مشاهده مشخص کنید."})
                 project = getattr(native_record, "project_id", None)
-            if not project and config.get("provider") == "work_states":
+            if condition_picker or (not project and config.get("provider") == "work_states"):
                 rows = LookupValue.objects.filter(
-                    category__workspace=entity.workspace,
+                    category__workspace=workspace,
                     category__code="task-status",
-                    is_active=True,
                     title__icontains=query,
                 )
                 if resolving:
                     rows = rows.filter(code__in=selected)
+                else:
+                    rows = rows.filter(is_active=True)
+                result = [
+                    {"id": row.code, "title": status_label(row.title), "color": row.color}
+                    for row in rows.order_by("position", "id")[offset * size : (offset + 1) * size]
+                ]
+                count = rows.count()
+                if condition_picker and resolving and has_permission(request.user, workspace, "Project.View", request=request):
+                    identifiers = []
+                    for item in selected:
+                        try:
+                            identifiers.append(UUID(item))
+                        except ValueError:
+                            continue
+                    if identifiers:
+                        projects = visible_projects(Project.objects.filter(workspace=workspace), request.user, slug)
+                        states = State.objects.filter(pk__in=identifiers, project_id__in=projects.values("id"))
+                        historical = [
+                            {"id": str(state.pk), "title": status_label(state.name), "color": state.color}
+                            for state in states
+                        ]
+                        result.extend(historical)
+                        count += len(historical)
                 return Response(
                     {
-                        "results": [
-                            {"id": row.code, "title": status_label(row.title), "color": row.color}
-                            for row in rows.order_by("position", "id")[offset * size : (offset + 1) * size]
-                        ],
-                        "count": rows.count(),
+                        "results": result,
+                        "count": count,
                         "page": offset + 1,
                     }
                 )
@@ -794,7 +837,7 @@ class EngineOptionsEndpoint(EngineAPIView):
                 ],
             )
         elif kind == "relation":
-            target = get_object_or_404(EntityType, workspace=entity.workspace, code=field["relation_entity"])
+            target = get_object_or_404(EntityType, workspace=workspace, code=field["relation_entity"])
             require_action(target, request.user, "view", request)
             rows = (
                 native_queryset(target, request.user, request)
@@ -803,14 +846,15 @@ class EngineOptionsEndpoint(EngineAPIView):
             )
             from plane.app.services.relation_dependencies import project_scoped_rows
 
-            rows = project_scoped_rows(entity, request.user, field, rows, request.query_params.get("parent"), request)
+            if entity:
+                rows = project_scoped_rows(entity, request.user, field, rows, request.query_params.get("parent"), request)
             if resolving:
                 rows = rows.filter(id__in=selected)
             elif not target.adapter:
                 # Deactivated targets stay visible only as already-selected values.
                 rows = rows.filter(Q(is_active=True) | Q(id__in=selected))
             exclude = request.query_params.get("exclude")
-            if exclude and target.id == entity.id:
+            if exclude and entity and target.id == entity.id:
                 try:
                     rows = rows.exclude(id=UUID(exclude))
                 except ValueError:
@@ -856,7 +900,7 @@ class EngineOptionsEndpoint(EngineAPIView):
                     "results": result,
                     "count": count,
                     "page": offset + 1,
-                    "can_create": permission(target, request.user, "create", request),
+                    "can_create": not condition_picker and permission(target, request.user, "create", request),
                 }
             )
         else:
@@ -865,7 +909,7 @@ class EngineOptionsEndpoint(EngineAPIView):
                 return Response({"results": [], "count": 0})
             rows = (
                 User.objects.filter(
-                    member_workspace__workspace=entity.workspace,
+                    member_workspace__workspace=workspace,
                     member_workspace__is_active=True,
                     member_workspace__deleted_at__isnull=True,
                     is_active=True,
@@ -874,12 +918,12 @@ class EngineOptionsEndpoint(EngineAPIView):
                 )
                 if kind == "user"
                 else model.objects.filter(
-                    workspace=entity.workspace,
+                    workspace=workspace,
                     is_active=True,
                     **{("name" if kind == "role" else "title") + "__icontains": query},
                 )
             )
-            if kind == "user" and entity.adapter == "project" and field.get("binding", {}).get("source") == "project_lead_id":
+            if kind == "user" and entity and entity.adapter == "project" and field.get("binding", {}).get("source") == "project_lead_id":
                 from plane.app.services.project_responsibility import eligible_project_managers
 
                 rows = rows.filter(id__in=eligible_project_managers(entity.workspace, native_record.pk).values("id")) if native_record else rows.none()
@@ -887,6 +931,7 @@ class EngineOptionsEndpoint(EngineAPIView):
                 rows = rows.filter(id__in=selected)
             if (
                 kind == "user"
+                and entity
                 and entity.adapter == "ticket"
                 and (field_code == "ticket_assignees" or is_ticket_recipient_alias(entity, field))
                 and request.query_params.get("parent")

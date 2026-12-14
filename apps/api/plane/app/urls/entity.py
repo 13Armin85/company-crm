@@ -164,6 +164,7 @@ urlpatterns = [
         EngineEventsEndpoint.as_view(),
     ),
     path("workspaces/<str:slug>/engine/entities/<str:code>/options/<str:field_code>/", EngineOptionsEndpoint.as_view()),
+    path("workspaces/<str:slug>/engine/condition-options/<str:field_code>/", EngineOptionsEndpoint.as_view()),
     path("workspaces/<str:slug>/engine/entities/<str:code>/files/<str:field_code>/", EngineFileEndpoint.as_view()),
     path(
         "workspaces/<str:slug>/engine/entities/<str:code>/files/<str:field_code>/<uuid:identifier>/",

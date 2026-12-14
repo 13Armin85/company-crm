@@ -41,6 +41,37 @@ def endpoint(workspace, suffix):
     return f"/api/workspaces/{workspace.slug}/engine/{suffix}"
 
 
+def test_condition_picker_loads_project_lookup_status_and_member_values(engine):
+    from plane.db.models import Project, State
+
+    workspace, actor, client = engine
+    project = Project.objects.create(workspace=workspace, name="شهرسازی", identifier="URB")
+    state = State.objects.create(workspace=workspace, project=project, name="بررسی اولیه", group="started")
+    category = LookupCategory.objects.create(workspace=workspace, code="condition-picker", title="انتخاب شرط")
+    enabled = LookupValue.objects.create(category=category, code="enabled", title="گزینهٔ جاری")
+    retired = LookupValue.objects.create(category=category, code="retired", title="گزینهٔ قبلی", is_active=False)
+    FieldDefinition.objects.create(
+        workspace=workspace, code="condition_select", title="فهرست آزمایشی", kind="multi_select", lookup=category,
+        config={"depends_on": "parent_code"},
+    )
+
+    def options(field, **params):
+        response = client.get(endpoint(workspace, f"condition-options/{field}/"), params)
+        assert response.status_code == 200, response.data
+        return {row["id"]: row["title"] for row in response.data["results"]}
+
+    assert options("project", search="شهرسازی") == {str(project.pk): "شهرسازی"}
+    assert options("project", resolve="true", selected=str(project.pk)) == {str(project.pk): "شهرسازی"}
+    assert options("condition_select") == {str(enabled.pk): enabled.title}
+    assert options("condition_select", resolve="true", selected=f"invalid,{retired.pk}") == {
+        str(retired.pk): retired.title,
+    }
+    assert "urgent" in options("priority")
+    assert "in_progress" in options("ticket_state")
+    assert options("ticket_state", resolve="true", selected=str(state.pk)) == {str(state.pk): state.name}
+    assert str(actor.pk) in options("ticket_assignees")
+
+
 def test_standard_ticket_types_are_seeded_once_and_have_published_forms(engine):
     workspace, _, _ = engine
     initialize_engine(workspace)
@@ -182,6 +213,18 @@ def test_relation_options_and_grid_respect_target_record_scope(engine):
     resolved = client.get(options_path, {"resolve": "true", "selected": str(created["id"])})
     assert resolved.status_code == 200, resolved.data
     assert resolved.data["results"] == []
+    condition_path = endpoint(workspace, "condition-options/municipality_relation/")
+    assert client.get(condition_path).status_code == 403
+    UserPermissionException.objects.create(
+        workspace=workspace,
+        user=member,
+        permission=OrganizationPermission.objects.get(workspace=workspace, code="FormDesigner.Access"),
+        effect="ALLOW",
+    )
+    scoped = client.get(condition_path, {"resolve": "true", "selected": str(created["id"])})
+    assert scoped.status_code == 200 and scoped.data["results"] == []
+    allowed = admin_client.get(condition_path, {"resolve": "true", "selected": str(created["id"])})
+    assert allowed.status_code == 200 and allowed.data["results"] == [{"id": created["id"], "title": "شهرداری مرکز"}]
     source_path = endpoint(workspace, f"entities/{source.code}/records/")
     own_records = client.get(source_path)
     assert own_records.status_code == 200, own_records.data

@@ -40,6 +40,16 @@ it("provides dynamic work statuses even when no static lookup is configured", ()
   expect(html).not.toContain("گزینه‌ای تعریف نشده");
 });
 
+it("offers the searchable value picker for relation definitions from the field library", () => {
+  const project = {
+    ...definition("project", "پروژه", "relation"),
+    relation_entity: "8a86f6ce-6633-4f82-ac7d-5687437cd06e",
+  };
+  const html = render({ field: "project", op: "eq", value: "" }, [project]);
+  expect(html).toContain('aria-label="باز کردن مقدار"');
+  expect(html).not.toContain("گزینه‌ای تعریف نشده");
+});
+
 describe("condition editor", () => {
   it("explains what happens without a condition and offers to add one", () => {
     const html = render(null);

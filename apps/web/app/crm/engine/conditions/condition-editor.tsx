@@ -3,7 +3,7 @@
  * (input → comparison → value), groups combine conditions with "and"/"or", and a live summary
  * plus inline problems tell the user exactly what the rule does before it is saved.
  */
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { CircleAlert, FolderPlus, Plus, Trash2 } from "lucide-react";
 import {
   CompactMultiSelector,
@@ -13,11 +13,12 @@ import {
   zonedDateTime,
   zonedDateTimeToISO,
 } from "@plane/ui";
-import type { Condition, OptionsLoader, SchemaField } from "@plane/ui";
+import type { Condition, OptionsLoader, SchemaField, SchemaOption } from "@plane/ui";
 import { api, useSlug } from "../../api/client";
 import { WORK_STATUS_LABELS } from "../../work-statuses";
-import { useMembers, useOrganizationRoles, useOrganizationUnits } from "../../api";
+import { useMembers } from "../../api";
 import { persianDate } from "../../utils";
+import { enginePath } from "../api";
 import type { FieldDefinition, LookupOptionDefinition } from "../api";
 import {
   MAX_GROUP_DEPTH,
@@ -63,37 +64,38 @@ const kindTitles: Partial<Record<FieldDefinition["kind"], string>> = {
   phone: "تلفن",
   relation: "ارتباط با رکورد",
 };
-const CHOICE_KINDS = new Set(["select", "multi_select", "user", "unit", "role"]);
+const CHOICE_KINDS = new Set(["select", "multi_select", "relation", "user", "unit", "role"]);
+const STATUS_PROVIDERS = new Set(["work_states", "project_states"]);
 
 const formatConditionDate = (value: string) => persianDate(value, { year: "numeric", month: "long", day: "numeric" });
 
 /** Option lists for choice-like fields, loaded only for the kinds the form actually uses. */
 function useChoiceOptions(fields: FieldDefinition[], lookupValues: LookupOptionDefinition[]) {
-  const has = (kind: string) => fields.some((field) => field.kind === kind);
-  const { data: members = [] } = useMembers(undefined, undefined, has("user"));
-  const { data: roles = [] } = useOrganizationRoles(undefined, has("role"));
-  const { data: units = [] } = useOrganizationUnits(undefined, has("unit"));
+  const { data: members = [] } = useMembers(
+    undefined,
+    undefined,
+    fields.some((field) => field.code === "__record_creator")
+  );
   return useMemo(
     () =>
       (field: ConditionField): ChoiceOption[] => {
-        if (field.kind === "user") return members.map((m) => ({ id: m.id, title: m.displayName }));
-        if (field.kind === "role") return roles.map((r) => ({ id: r.id, title: r.name }));
-        if (field.kind === "unit") return units.map((u) => ({ id: u.id, title: u.title }));
+        if (field.code === "__record_creator") return members.map((m) => ({ id: m.id, title: m.displayName }));
         const definition = fields.find((item) => item.code === field.code);
-        if (definition?.config.provider === "work_states" || definition?.config.provider === "project_states")
+        if (STATUS_PROVIDERS.has(definition?.config.provider ?? ""))
           return Object.entries(WORK_STATUS_LABELS).map(([id, title]) => ({ id, title }));
         if (!field.lookup) return [];
         return lookupValues
           .filter((option) => option.category === field.lookup && option.is_active !== false)
           .map((option) => ({ id: field.config?.lookup_codes ? option.code : option.id, title: option.title }));
       },
-    [fields, lookupValues, members, roles, units]
+    [fields, lookupValues, members]
   );
 }
 
 interface EditorContext {
   fields: FieldDefinition[];
   choicesFor: (field: ConditionField) => ChoiceOption[];
+  rememberOptions: (fieldCode: string, values: SchemaOption[]) => void;
 }
 
 export function ConditionEditor({
@@ -113,8 +115,22 @@ export function ConditionEditor({
   /** What happens while no condition is set, shown under the title. */
   description?: string;
 }) {
-  const choicesFor = useChoiceOptions(fields, lookupValues);
-  const context: EditorContext = { fields, choicesFor };
+  const knownChoices = useChoiceOptions(fields, lookupValues);
+  const [resolved, setResolved] = useState<Record<string, Record<string, SchemaOption>>>({});
+  const rememberOptions = useCallback((fieldCode: string, values: SchemaOption[]) => {
+    if (!values.length) return;
+    setResolved((old) => {
+      const current = old[fieldCode] ?? {};
+      if (values.every((item) => current[item.id]?.title === item.title)) return old;
+      return { ...old, [fieldCode]: { ...current, ...Object.fromEntries(values.map((item) => [item.id, item])) } };
+    });
+  }, []);
+  const choicesFor = (field: ConditionField) => {
+    const indexed = new Map(knownChoices(field).map((item) => [item.id, item]));
+    for (const item of Object.values(resolved[field.code] ?? {})) indexed.set(item.id, item);
+    return [...indexed.values()];
+  };
+  const context: EditorContext = { fields, choicesFor, rememberOptions };
   const root: Group | undefined = value ? ("rules" in value ? value : { op: "and", rules: [value] }) : undefined;
   const save = (next: Group | null) => onChange(simplifyCondition(next));
   const problems = conditionProblems(value, fields);
@@ -323,7 +339,15 @@ function RuleRow({
         </div>
         {input !== "none" && (
           <div className="engine-condition-cell value">
-            <ValueControl leaf={leaf} field={field} input={input} choices={choices} onChange={onChange} />
+            <ValueControl
+              key={leaf.field}
+              leaf={leaf}
+              field={field}
+              input={input}
+              choices={choices}
+              onChange={onChange}
+              rememberOptions={context.rememberOptions}
+            />
           </div>
         )}
       </div>
@@ -352,17 +376,20 @@ function ValueControl({
   input,
   choices,
   onChange,
+  rememberOptions,
 }: {
   leaf: Leaf;
   field?: FieldDefinition;
   input: ReturnType<typeof valueInputFor>;
   choices: ChoiceOption[];
   onChange: (leaf: Leaf) => void;
+  rememberOptions: EditorContext["rememberOptions"];
 }) {
   const raw = leaf.value;
   const set = (value: Leaf["value"]) => onChange({ ...leaf, value });
-  if (field?.kind === "relation" && field.relation_entity)
-    return <RelationConditionValue field={field} leaf={leaf} onChange={set} />;
+  if (field && (input === "choice" || input === "choices") && field.code !== "__record_creator") {
+    return <ConditionOptionValue field={field} leaf={leaf} onChange={set} rememberOptions={rememberOptions} />;
+  }
   if (input === "number") return <NumberValue value={raw} onChange={set} />;
   if (input === "date") {
     const today = Boolean(raw && typeof raw === "object" && !Array.isArray(raw) && "dynamic" in raw);
@@ -425,56 +452,51 @@ function ValueControl({
   );
 }
 
-/** Uses the same debounced, paginated picker as forms, scoped by the target's API. */
-function RelationConditionValue({
+/** Uses the field definition to fetch the same stored values that the condition evaluator compares. */
+function ConditionOptionValue({
   field,
   leaf,
   onChange,
+  rememberOptions,
 }: {
-  field: ConditionField;
+  field: FieldDefinition;
   leaf: Leaf;
   onChange: (value: Leaf["value"]) => void;
+  rememberOptions: EditorContext["rememberOptions"];
 }) {
   const identifier = useId();
   const slug = useSlug() || "";
   const load: OptionsLoader = async (_field, search, page, _parent, selected, resolve) => {
-    const base = `/api/workspaces/${encodeURIComponent(slug)}/engine/entities/${encodeURIComponent(field.relation_entity || "")}/records/`;
-    if (resolve && selected?.length) {
-      const records = await Promise.all(
-        selected
-          .slice(0, 30)
-          .map((id) =>
-            api.get<{ id: string; title: string }>(`${base}${encodeURIComponent(id)}/`).then((result) => result.data)
-          )
-      );
-      return { results: records.map((row) => ({ id: row.id, title: row.title })), count: records.length };
-    }
-    const result = await api.get<{ results: { id: string; title: string }[]; count: number }>(base, {
-      params: { search, page, page_size: 30 },
-    });
-    return { results: result.data.results.map((row) => ({ id: row.id, title: row.title })), count: result.data.count };
+    const { data } = await api.get<{ results: SchemaOption[]; count: number }>(
+      `${enginePath(encodeURIComponent(slug))}/condition-options/${encodeURIComponent(field.code)}/`,
+      { params: { search, page, page_size: resolve ? 100 : 30, selected: selected?.join(","), resolve } }
+    );
+    rememberOptions(field.code, data.results);
+    return data;
   };
   const schemaField: SchemaField = {
     id: field.code,
     code: field.code,
     title: "مقدار",
-    kind: "relation",
+    kind: "select",
     is_active: true,
     binding: { field: field.code },
-    relation_entity: field.relation_entity,
     config: { multiple: leaf.op === "in" || leaf.op === "not_in" },
   };
   return (
-    <OptionField
-      key={`${slug}:${field.code}:${leaf.op}`}
-      id={identifier}
-      field={schemaField}
-      value={leaf.value && typeof leaf.value === "object" && !Array.isArray(leaf.value) ? null : leaf.value}
-      disabled={false}
-      invalid={false}
-      loadOptions={load}
-      onChange={onChange}
-    />
+    <div>
+      <label htmlFor={identifier}>مقدار</label>
+      <OptionField
+        key={`${slug}:${field.code}:${leaf.op}`}
+        id={identifier}
+        field={schemaField}
+        value={leaf.value && typeof leaf.value === "object" && !Array.isArray(leaf.value) ? null : leaf.value}
+        disabled={false}
+        invalid={false}
+        loadOptions={load}
+        onChange={onChange}
+      />
+    </div>
   );
 }
 
