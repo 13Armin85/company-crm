@@ -107,17 +107,24 @@ class WorkflowMetaEndpoint(WorkflowBase):
             ],
         }
         if code:
+            from plane.app.services.entity_schema import can_field, role_ids
+
             entity = get_object_or_404(EntityType, workspace=workspace, code=code, parent__isnull=True)
             subtype = entity.subtypes.filter(code=request.query_params.get("subtype")).first()
+            roles = role_ids(request.user, workspace)
+            fields = {code: field for code, field in engine.entity_fields(entity, subtype).items()
+                      if field.get("is_active") and not field.get("config", {}).get("secret") and can_field(field, roles)}
             selected = request.query_params.get("status_field", "")
             settings = {"status_field": selected}
             result["status_field"] = selected
             result["status_fields"] = [{"code": field["code"], "title": field["title"]}
-                                       for field in engine.status_fields(entity, subtype)]
-            result["statuses"] = engine.status_options(entity, settings, subtype)
+                                       for field in engine.status_fields(entity, subtype, fields)]
+            result["statuses"] = engine.status_options(entity, settings, subtype) if entity.adapter or selected in fields else []
             result["fields"] = [
-                {key: value for key, value in field.items() if not key.startswith("_")}
-                for key, field in engine.entity_fields(entity, subtype).items()
+                {**{key: field[key] for key in ("code", "title", "kind", "lookup", "relation_entity", "choices", "is_active") if key in field},
+                 "config": {key: value for key, value in field.get("config", {}).items()
+                            if key in {"lookup_codes", "provider", "multiple", "depends_on", "parent_required", "readonly"}}}
+                for field in fields.values()
             ]
         return Response(result)
 

@@ -13,6 +13,32 @@ from .test_unit_manager_followup import publish
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
+def test_workflow_designer_metadata_keeps_secrets_defaults_and_private_status_domains_out(engine):
+    from plane.db.models import OrganizationRole
+    from .test_ticket_five import person, client_for
+
+    workspace, _, admin = engine
+    category = LookupCategory.objects.create(workspace=workspace, code="private-route-state", title="Restricted domain")
+    LookupValue.objects.create(category=category, code="restricted", title="Private status value")
+    restricted = OrganizationRole.objects.create(workspace=workspace, name="Restricted metadata reader")
+    entity, _ = make_entity(engine, code="metadata-privacy", fields=[
+        {"code": "secret_input", "title": "Secret input", "kind": "short_text", "config": {"secret": True, "default": "DO-NOT-EXPOSE-SECRET"}},
+        {"code": "public_input", "title": "Public input", "kind": "short_text", "config": {"default": "DO-NOT-EXPOSE-DEFAULT"}},
+        {"code": "private_state", "title": "Private state", "kind": "select", "lookup": category,
+         "config": {"lookup_codes": True}, "binding": {"view_roles": [str(restricted.pk)]}},
+    ])
+    path = f"/api/workspaces/{workspace.slug}/workflows/meta/"
+    for client, private_allowed in ((admin, True), (client_for(person(workspace, "metadata-reader", codes=["Workflow.View"])), False)):
+        response = client.get(path, {"entity": entity.code, "status_field": "private_state"})
+        assert response.status_code == 200, response.data
+        assert "DO-NOT-EXPOSE" not in str(response.data)
+        assert "secret_input" not in {field["code"] for field in response.data["fields"]}
+        assert ("private_state" in {field["code"] for field in response.data["fields"]}) is private_allowed
+        if not private_allowed:
+            assert response.data["statuses"] == [] and response.data["status_fields"] == []
+            assert "Private status value" not in str(response.data)
+
+
 def test_native_leave_pages_point_to_their_real_workflow_and_do_not_expose_generic_crud(engine):
     workspace, _, client = engine
     base = f"/api/workspaces/{workspace.slug}/"

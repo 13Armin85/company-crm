@@ -308,9 +308,12 @@ def entity_fields(entity, subtype=None):
     return fields
 
 
-def status_fields(entity, subtype=None):
-    return [field for field in entity_fields(entity, subtype).values()
-            if not entity.adapter and field.get("is_active") and field["kind"] == "select" and field.get("lookup")]
+def status_fields(entity, subtype=None, fields=None):
+    if entity.adapter:
+        return []
+    fields = fields if fields is not None else entity_fields(entity, subtype)
+    return [field for field in fields.values()
+            if field.get("is_active") and field["kind"] == "select" and field.get("lookup")]
 
 
 def recipient_field(entity, field):
