@@ -45,7 +45,7 @@ export default function AssistantPage() {
     navigation?.categories.some((category) => category.id === "assistant") && access.data?.can("Assistant.View");
 
   if (!navigation || access.isPending) return <p role="status">در حال بررسی دسترسی…</p>;
-  if (!allowed) return <ErrorState message="دستیار هوشمند در محدودهٔ دسترسی شما در دسترس نیست." />;
+  if (!allowed) return <ErrorState message="سرچ هوشمند در محدودهٔ دسترسی شما در دسترس نیست." />;
   return <Conversation key={`${slug}:${access.data?.permissions.join(",")}:${draft}`} slug={slug} initial={draft} />;
 }
 
@@ -126,7 +126,7 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
   return (
     <section className="assistant-page" dir="rtl">
       <PageHeader
-        title="دستیار هوشمند"
+        title="سرچ هوشمند"
         actions={
           !showingInsights && (
             <Button variant="secondary" icon={Plus} onClick={startOver}>
@@ -136,7 +136,7 @@ function Conversation({ slug, initial }: { slug: string; initial: string }) {
         }
       />
       {capabilities.data?.can_insights && (
-        <nav className="assistant-suggestions" aria-label="بخش‌های دستیار">
+        <nav className="assistant-suggestions" aria-label="بخش‌های سرچ هوشمند">
           <Button
             variant={showingInsights ? "ghost" : "secondary"}
             aria-current={!showingInsights ? "page" : undefined}

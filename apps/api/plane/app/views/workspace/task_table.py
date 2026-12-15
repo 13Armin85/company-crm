@@ -24,6 +24,7 @@ from plane.app.services.task_policy import is_workspace_administrator
 from plane.app.services.task_visibility import visible_issues, personal_issue_q
 from plane.app.views.base import BaseAPIView
 from plane.app.services.work_table_serialization import serialize_work_rows
+from plane.app.services.work_groups import filter_work_group
 from plane.db.models import Issue, IssueActivity, IssueAssignee, Notification, Project, Workspace, TicketRoutingDecision
 
 STANDALONE_STATUS = {
@@ -140,6 +141,7 @@ class TaskTableEndpoint(BaseAPIView):
             Issue.objects.filter(workspace__slug=slug, is_draft=False, project__deleted_at__isnull=True),
             user, slug, request=request,
         )
+        rows = filter_work_group(rows, request.query_params.get("work_group"), slug)
         raw_drilldown = request.query_params.get("dashboard_filter")
         dashboard_view = request.query_params.get("dashboard_view")
         if raw_drilldown or dashboard_view:

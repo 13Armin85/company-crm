@@ -71,7 +71,7 @@ def test_authorized_navigation_widget_and_native_ticket_count(engine):
     navigation = client.get(endpoint(workspace, "navigation/")).data
     assert any(item["id"] == "assistant" for item in navigation["categories"])
     dashboard = client.get(endpoint(workspace, "dashboard/")).data
-    assert {"type": "assistant", "title": "دستیار هوشمند"} in dashboard["gallery"]
+    assert {"type": "assistant", "title": "سرچ هوشمند"} in dashboard["gallery"]
     response = client.post(
         endpoint(workspace, "dashboard/widgets/"),
         {

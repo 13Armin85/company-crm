@@ -114,7 +114,7 @@ it("allows typed chat and renders answers safely inside the widget", () => {
       </NavigationContext.Provider>
     </MemoryRouter>
   );
-  expect(markup).toContain('aria-label="پرسش از دستیار در ویجت"');
+  expect(markup).toContain('aria-label="پرسش از سرچ هوشمند در ویجت"');
   expect(markup).toContain("پرسش جدید");
   expect(markup).toContain("کارهای من؟");
   expect(markup).toContain("&lt;script&gt;unsafe&lt;/script&gt;");

@@ -86,6 +86,7 @@ export const useProjectsTable = ({
   });
 
 export type TaskTableOptions = {
+  workGroup?: "tickets" | "administrative";
   view: "all" | "mine";
   tab: string;
   q: string;
@@ -101,6 +102,7 @@ export type TaskTableOptions = {
 };
 
 export function taskTableParams({
+  workGroup,
   view,
   tab,
   q,
@@ -115,6 +117,7 @@ export function taskTableParams({
   dashboardView,
 }: TaskTableOptions) {
   return {
+    work_group: workGroup,
     view,
     tab,
     include_counts: includeCounts,
@@ -137,6 +140,7 @@ export function taskTableParams({
 }
 
 export function useTasksTable({
+  workGroup,
   view,
   tab,
   q,
@@ -165,6 +169,7 @@ export function useTasksTable({
     key: "issues",
     path: (slug) => `/api/workspaces/${slug}/tasks/table/`,
     params: taskTableParams({
+      workGroup,
       view,
       tab,
       q,

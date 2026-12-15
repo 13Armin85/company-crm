@@ -30,7 +30,7 @@ WIDGETS = {
     "age": "سن رکوردها",
     "unassigned": "رکوردهای بدون مسئول",
     "team-cards": "کارت‌های تیم",
-    "assistant": "دستیار هوشمند",
+    "assistant": "سرچ هوشمند",
 }
 
 

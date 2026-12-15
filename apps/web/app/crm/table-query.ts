@@ -73,11 +73,12 @@ export function canKeepTablePage(
   previousKey: readonly unknown[] | undefined,
   key: string,
   slug: string,
-  view?: unknown
+  view?: unknown,
+  workGroup?: unknown
 ) {
   if (previousKey?.[0] !== key || previousKey[1] !== slug) return false;
   const previousParams = previousKey[3] as Params | undefined;
-  return previousParams?.view === view;
+  return previousParams?.view === view && previousParams?.work_group === workGroup;
 }
 
 export const tableQueryParams = (params: Params) =>
@@ -106,7 +107,7 @@ export function usePagedTable<Row, Mapped = Row, Extra extends object = object>(
     enabled: Boolean(slug) && options.enabled !== false,
     staleTime: 5_000,
     placeholderData: (previous, previousQuery) =>
-      canKeepTablePage(previousQuery?.queryKey, options.key, slug, query.view) ? previous : undefined,
+      canKeepTablePage(previousQuery?.queryKey, options.key, slug, query.view, query.work_group) ? previous : undefined,
     queryFn: async ({ signal }) => {
       const envelope = (
         await api.get<PageEnvelope<Row> & Extra>(options.path(slug), {

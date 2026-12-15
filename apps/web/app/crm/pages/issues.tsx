@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { LayoutDashboard, List, Plus } from "lucide-react";
 import { Navigate, useSearchParams } from "react-router";
 import { WORK_LIST_TABS } from "../work-list-tabs";
+import { WorkGroupTabs, selectedWorkGroup } from "../work-group-tabs";
 import { TableTabPicker, useHiddenTabs } from "../engine/table-tab-picker";
 import { TableColumnFilterContext } from "../engine/table-column-filter";
 import type { ColumnSelections } from "../engine/table-column-filter";
@@ -37,6 +38,8 @@ export default function IssuesPage() {
 
 export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const workGroup = selectedWorkGroup(searchParams);
+  const workGroupPanelId = personal ? "personal-work-group-results" : "all-work-group-results";
   const dashboardFilter = searchParams.get("dashboard_filter") || undefined;
   const dashboardView = searchParams.get("view") || undefined;
   const drilldown = { dashboardFilter, dashboardView };
@@ -86,8 +89,17 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const activeTab = shownTabs.some((item) => item.id === tab)
     ? tab
     : (shownTabs.find((item) => item.id === defaultTab) || shownTabs[0]).id;
-  const paging = useTablePaging("issues", [search, activeTab, filters, columnFilters, dashboardFilter, dashboardView]);
+  const paging = useTablePaging("issues", [
+    workGroup,
+    search,
+    activeTab,
+    filters,
+    columnFilters,
+    dashboardFilter,
+    dashboardView,
+  ]);
   const table = useTasksTable({
+    workGroup,
     ...drilldown,
     view: scope,
     unifiedTabs: true,
@@ -101,6 +113,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
     includeCounts: false,
   });
   const counters = useTasksTable({
+    workGroup,
     ...drilldown,
     view: scope,
     unifiedTabs: true,
@@ -117,6 +130,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   });
   // The filter dialog previews how many tasks its draft would match.
   const preview = useTasksTable({
+    workGroup,
     ...drilldown,
     view: scope,
     unifiedTabs: true,
@@ -151,6 +165,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
         slug,
         currentUser?.id,
         scope,
+        workGroup,
         activeTab,
         search,
         filters,
@@ -166,6 +181,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
             signal,
             params: {
               view: scope,
+              work_group: workGroup,
               tab: activeTab,
               tabs: "unified",
               q: search,
@@ -188,7 +204,19 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
           })
         ).data,
     }),
-    [slug, currentUser?.id, scope, activeTab, search, filters, columnFilters, today, dashboardFilter, dashboardView]
+    [
+      slug,
+      currentUser?.id,
+      scope,
+      workGroup,
+      activeTab,
+      search,
+      filters,
+      columnFilters,
+      today,
+      dashboardFilter,
+      dashboardView,
+    ]
   );
   const searchToolbar = useMemo(
     () => (
@@ -271,93 +299,110 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
             </button>
           </div>
         </div>
-        <div className="work-list-controls">
-          <TabBar
-            active={activeTab}
-            onChange={setTab}
-            items={shownTabs.map((item) => ({ id: item.id, label: item.label, count: counts[item.id] }))}
-          />
-          <TableTabPicker
-            label="نمایش تب‌ها"
-            includeMain={false}
-            tabs={WORK_LIST_TABS.map((item) => ({ id: item.id, title: item.label }))}
-            hidden={hiddenTabs.filter((id) => !shownTabs.some((item) => item.id === id))}
-            onChange={(next) => {
-              setHiddenTabs(next);
-              const nextTabs = WORK_LIST_TABS.filter((item) => !next.includes(item.id));
-              setTab(
-                nextTabs.some((item) => item.id === activeTab)
-                  ? activeTab
-                  : (nextTabs.find((item) => item.id === "in_progress") || nextTabs[0] || WORK_LIST_TABS[1]).id
-              );
-            }}
-          />
-        </div>
-        {view === "board" && searchToolbar}
-        {filterOpen && (
-          <IssueFilterDialog
-            filters={filters}
-            issues={filtered}
-            projects={projects}
-            members={members}
-            query={query}
-            today={today}
-            timeZone={currentUser?.timeZone}
-            loading={preview.isFetching || membersLoading}
-            serverCount={preview.data?.tab_counts?.[activeTab] ?? 0}
-            onDraftChange={setDraft}
-            onClose={() => setFilterOpen(false)}
-            onApply={(next) => {
-              setFilters(next);
-              setFilterOpen(false);
-            }}
-          />
-        )}
-        {loading ? (
-          <Skeleton rows={7} />
-        ) : table.error ? (
-          <ErrorState message="دریافت کارها انجام نشد." onRetry={() => void table.refetch()} />
-        ) : view === "list" ? (
-          <div className="table-card issue-list-card">
-            <TableColumnFilterContext.Provider value={columnFilterContext}>
-              <WorkTable
-                toolbar={searchToolbar}
-                issues={filtered}
-                code={personal ? "task" : "ticket"}
-                personal={personal}
-                exportParams={taskTableParams({
-                  ...drilldown,
-                  view: scope,
-                  tab: activeTab,
-                  unifiedTabs: true,
-                  columnFilters,
-                  q: search,
-                  filters,
-                  today,
-                })}
-              />
-            </TableColumnFilterContext.Provider>
-            {pager}
-          </div>
-        ) : (
-          <>
-            <p className="kanban-scroll-hint">
-              برای تغییر وضعیت، کارت را روی ستون مقصد رها کنید. در صفحه‌های کوچک ستون‌ها زیر هم قرار می‌گیرند.
-            </p>
-            <IssueKanbanBoard
-              issues={filtered}
-              onStatusChange={(issue, nextStatus, nativeValue) =>
-                updateStatus.mutate({ issue, status: nextStatus, nativeValue })
-              }
-              readOnly={false}
-              onCreate={canCreate ? () => setCreate(true, "issue") : undefined}
-              transferMembers={members}
-              transferDisabled={reassign.isPending}
-              onAssigneeChange={(issue, assigneeId) => reassign.mutate({ issue, assigneeId })}
+        <WorkGroupTabs
+          value={workGroup}
+          panelId={workGroupPanelId}
+          onChange={(nextGroup) => {
+            const next = new URLSearchParams(searchParams);
+            next.set("work_group", nextGroup);
+            setSearchParams(next);
+          }}
+        />
+        <div
+          className="work-group-panel"
+          id={workGroupPanelId}
+          role="tabpanel"
+          aria-labelledby={`${workGroupPanelId}-${workGroup}`}
+        >
+          <div className="work-list-controls">
+            <TabBar
+              active={activeTab}
+              onChange={setTab}
+              items={shownTabs.map((item) => ({ id: item.id, label: item.label, count: counts[item.id] }))}
             />
-          </>
-        )}
-        {view === "board" && !loading && filtered.length > 0 && <div className="table-card">{pager}</div>}
+            <TableTabPicker
+              label="نمایش تب‌ها"
+              includeMain={false}
+              tabs={WORK_LIST_TABS.map((item) => ({ id: item.id, title: item.label }))}
+              hidden={hiddenTabs.filter((id) => !shownTabs.some((item) => item.id === id))}
+              onChange={(next) => {
+                setHiddenTabs(next);
+                const nextTabs = WORK_LIST_TABS.filter((item) => !next.includes(item.id));
+                setTab(
+                  nextTabs.some((item) => item.id === activeTab)
+                    ? activeTab
+                    : (nextTabs.find((item) => item.id === "in_progress") || nextTabs[0] || WORK_LIST_TABS[1]).id
+                );
+              }}
+            />
+          </div>
+          {view === "board" && searchToolbar}
+          {filterOpen && (
+            <IssueFilterDialog
+              filters={filters}
+              issues={filtered}
+              projects={projects}
+              members={members}
+              query={query}
+              today={today}
+              timeZone={currentUser?.timeZone}
+              loading={preview.isFetching || membersLoading}
+              serverCount={preview.data?.tab_counts?.[activeTab] ?? 0}
+              onDraftChange={setDraft}
+              onClose={() => setFilterOpen(false)}
+              onApply={(next) => {
+                setFilters(next);
+                setFilterOpen(false);
+              }}
+            />
+          )}
+          {loading ? (
+            <Skeleton rows={7} />
+          ) : table.error ? (
+            <ErrorState message="دریافت کارها انجام نشد." onRetry={() => void table.refetch()} />
+          ) : view === "list" ? (
+            <div className="table-card issue-list-card">
+              <TableColumnFilterContext.Provider value={columnFilterContext}>
+                <WorkTable
+                  toolbar={searchToolbar}
+                  issues={filtered}
+                  code={personal ? "task" : "ticket"}
+                  personal={personal}
+                  exportParams={taskTableParams({
+                    workGroup,
+                    ...drilldown,
+                    view: scope,
+                    tab: activeTab,
+                    unifiedTabs: true,
+                    columnFilters,
+                    q: search,
+                    filters,
+                    today,
+                  })}
+                />
+              </TableColumnFilterContext.Provider>
+              {pager}
+            </div>
+          ) : (
+            <>
+              <p className="kanban-scroll-hint">
+                برای تغییر وضعیت، کارت را روی ستون مقصد رها کنید. در صفحه‌های کوچک ستون‌ها زیر هم قرار می‌گیرند.
+              </p>
+              <IssueKanbanBoard
+                issues={filtered}
+                onStatusChange={(issue, nextStatus, nativeValue) =>
+                  updateStatus.mutate({ issue, status: nextStatus, nativeValue })
+                }
+                readOnly={false}
+                onCreate={canCreate ? () => setCreate(true, "issue") : undefined}
+                transferMembers={members}
+                transferDisabled={reassign.isPending}
+                onAssigneeChange={(issue, assigneeId) => reassign.mutate({ issue, assigneeId })}
+              />
+            </>
+          )}
+          {view === "board" && !loading && filtered.length > 0 && <div className="table-card">{pager}</div>}
+        </div>
       </section>
     </div>
   );

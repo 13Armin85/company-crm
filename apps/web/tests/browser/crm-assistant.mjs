@@ -29,9 +29,9 @@ try {
   await page.locator(".auth-submit").click();
   await page.locator(".custom-dashboard").waitFor();
 
-  const assistantEntry = page.locator(".shell-rail").getByRole("button", { name: "دستیار هوشمند", exact: true });
+  const assistantEntry = page.locator(".shell-rail").getByRole("button", { name: "سرچ هوشمند", exact: true });
   await assistantEntry.click();
-  await page.getByRole("heading", { name: "دستیار هوشمند", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "سرچ هوشمند", exact: true }).waitFor();
   const analysis = page.waitForResponse(
     (response) => response.request().method() === "POST" && response.url().endsWith("/assistant/ask/")
   );
@@ -56,10 +56,10 @@ try {
     await page.locator(".dashboard-editbar").getByRole("button", { name: "افزودن ویجت" }).click();
     await page
       .locator(".dashboard-gallery")
-      .getByRole("button", { name: /دستیار هوشمند/ })
+      .getByRole("button", { name: /سرچ هوشمند/ })
       .click();
   }
-  await page.locator(".assistant-widget").getByRole("link", { name: "گفت‌وگو با دستیار" }).waitFor();
+  await page.locator(".assistant-widget").getByRole("link", { name: "گفت‌وگو با سرچ هوشمند" }).waitFor();
   console.log(
     `Verified login, assistant, live report, saved analysis, and dashboard widget (${answer.table.total} visible tickets).`
   );

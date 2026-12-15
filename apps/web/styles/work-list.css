@@ -4,6 +4,40 @@
   padding: 0;
   overflow: hidden;
 }
+.work-group-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 12px 12px;
+  padding: 4px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.work-group-tabs > button {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 9px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.work-group-tabs > button[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.work-group-tabs > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .work-list-panel .work-list-controls > .tab-bar {
   display: flex;
   flex-wrap: wrap;
@@ -146,13 +180,13 @@
   width: auto;
   min-width: 0;
 }
-.work-list-panel > .filter-results {
+:is(.work-list-panel, .work-group-panel) > .filter-results {
   margin: 0;
   padding: 14px 24px;
   color: var(--text-secondary);
 }
-.work-list-panel > .issue-list-card,
-.work-list-panel > .table-card {
+:is(.work-list-panel, .work-group-panel) > .issue-list-card,
+:is(.work-list-panel, .work-group-panel) > .table-card {
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -210,7 +244,7 @@
   outline: 2px solid var(--accent);
   outline-offset: -3px;
 }
-.work-list-panel > .kanban-scroll-hint {
+:is(.work-list-panel, .work-group-panel) > .kanban-scroll-hint {
   display: none;
   margin: 0;
   padding: 8px 20px 0;
@@ -381,7 +415,7 @@
     padding-inline: 14px;
   }
   .work-list-panel .surface-table-toolbar,
-  .work-list-panel > .filter-results {
+  :is(.work-list-panel, .work-group-panel) > .filter-results {
     padding-inline: 14px;
   }
   .work-list-controls .toolbar-actions {
@@ -396,7 +430,7 @@
     flex: 0 1 auto;
   }
 }
-.work-list-panel > .kanban-scroll-hint {
+:is(.work-list-panel, .work-group-panel) > .kanban-scroll-hint {
   display: block;
 }
 .routing-rule-modal {

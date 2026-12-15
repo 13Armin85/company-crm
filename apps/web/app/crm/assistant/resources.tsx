@@ -25,8 +25,8 @@ export function AssistantResources({
   const id = useId();
   const content = { questions, suggestions, saved };
   return (
-    <aside className="assistant-topics" aria-label="راهنمای دستیار">
-      <div className="assistant-resource-tabs" role="tablist" aria-label="منابع دستیار">
+    <aside className="assistant-topics" aria-label="راهنمای سرچ هوشمند">
+      <div className="assistant-resource-tabs" role="tablist" aria-label="منابع سرچ هوشمند">
         {tabs.map(({ id: tab, title, icon: Icon }, index) => (
           <button
             key={tab}

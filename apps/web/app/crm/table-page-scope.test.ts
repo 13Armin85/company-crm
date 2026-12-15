@@ -14,4 +14,9 @@ describe("table page continuity", () => {
     expect(canKeepTablePage(key, "issues", "workspace-a", "all")).toBe(false);
     expect(canKeepTablePage(undefined, "issues", "workspace-a", "mine")).toBe(false);
   });
+  it("never shows ticket rows while the administrative category is loading", () => {
+    const categoryKey = ["issues", "workspace-a", "page", { view: "mine", work_group: "tickets" }, 2, 25];
+    expect(canKeepTablePage(categoryKey, "issues", "workspace-a", "mine", "tickets")).toBe(true);
+    expect(canKeepTablePage(categoryKey, "issues", "workspace-a", "mine", "administrative")).toBe(false);
+  });
 });
