@@ -380,7 +380,13 @@ const surfaceRowId = (row: ReactElement) =>
     .at(-1) || "";
 
 type SurfaceTableProps = {
-  selection?: { ids: string[]; onChange: (ids: string[]) => void; disabled?: boolean };
+  selection?: {
+    ids: string[];
+    onChange: (ids: string[]) => void;
+    disabled?: boolean;
+    limit?: number;
+    label?: (id: string) => string;
+  };
   onExport?: (options: GridExportOptions) => Promise<void>;
   renderFieldCell?: (recordId: string, field: SchemaField) => ReactNode | undefined;
   code: string;

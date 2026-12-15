@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SearchableSelect } from "@plane/ui";
 import { Button } from "../components/primitives";
 import { AccessModal } from "../access/components";
@@ -9,7 +9,51 @@ import { ErrorNotice } from "../error-state";
 import { errorMessage } from "../api";
 import "../../../styles/ticket-bulk.css";
 
-export function BulkTicketActions({ ids, onClear }: { ids: string[]; onClear: () => void }) {
+export function BulkTicketToolbar({
+  count,
+  canChangeStatus,
+  busy,
+  onStatus,
+  onRefer,
+  onClear,
+}: {
+  count: number;
+  canChangeStatus: boolean;
+  busy: boolean;
+  onStatus: () => void;
+  onRefer: () => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="ticket-bulk-toolbar" role="region" aria-label="عملیات گروهی تیکت‌ها">
+      <strong role="status">{count ? `${count.toLocaleString("fa-IR")} انتخاب شده` : "انتخاب چندتایی"}</strong>
+      {!count && <span className="ticket-bulk-hint">از ستون «انتخاب»، ردیف‌ها را تیک بزنید.</span>}
+      {canChangeStatus && (
+        <Button variant="secondary" disabled={busy || !count} onClick={onStatus}>
+          تغییر وضعیت گروهی
+        </Button>
+      )}
+      <Button variant="secondary" disabled={busy || !count} onClick={onRefer}>
+        ارجاع گروهی
+      </Button>
+      {count > 0 && (
+        <Button variant="ghost" disabled={busy} onClick={onClear}>
+          لغو انتخاب
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function BulkTicketActions({
+  ids,
+  onClear,
+  onBusyChange,
+}: {
+  ids: string[];
+  onClear: () => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const { data: access } = useWorkspaceAccess();
   const [action, setAction] = useState<"refer" | "status">();
   const [recipient, setRecipient] = useState("");
@@ -17,39 +61,30 @@ export function BulkTicketActions({ ids, onClear }: { ids: string[]; onClear: ()
   const [reason, setReason] = useState("");
   const members = useMembers(undefined, undefined, action === "refer");
   const mutation = useBulkTickets();
-  if (!ids.length) return null;
+  useEffect(() => onBusyChange?.(mutation.isPending), [mutation.isPending, onBusyChange]);
   const close = () => {
     if (!mutation.isPending) setAction(undefined);
   };
   return (
     <>
-      <div className="ticket-bulk-toolbar" role="region" aria-label="عملیات گروهی تیکت‌ها">
-        <strong>{ids.length.toLocaleString("fa-IR")} انتخاب شده</strong>
-        {access?.can("Issue.Status.Edit") && (
-          <Button
-            variant="secondary"
-            onClick={() => {
-              mutation.reset();
-              setAction("status");
-            }}
-          >
-            تغییر وضعیت گروهی
-          </Button>
-        )}
-        <Button
-          variant="secondary"
-          onClick={() => {
-            mutation.reset();
-            setAction("refer");
-          }}
-        >
-          ارجاع گروهی
-        </Button>
-        <Button variant="ghost" onClick={onClear}>
-          لغو انتخاب
-        </Button>
-      </div>
-      {action && (
+      <BulkTicketToolbar
+        count={ids.length}
+        canChangeStatus={access?.can("Issue.Status.Edit") === true}
+        busy={mutation.isPending}
+        onStatus={() => {
+          mutation.reset();
+          setAction("status");
+        }}
+        onRefer={() => {
+          mutation.reset();
+          setAction("refer");
+        }}
+        onClear={() => {
+          setAction(undefined);
+          onClear();
+        }}
+      />
+      {action && ids.length > 0 && (
         <AccessModal
           title={action === "refer" ? "ارجاع گروهی تیکت‌ها" : "تغییر وضعیت گروهی"}
           busy={mutation.isPending}

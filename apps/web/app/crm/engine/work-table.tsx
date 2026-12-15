@@ -113,6 +113,7 @@ export const WorkTable = memo(function WorkTable({
   const slug = useUIStore((state) => state.workspaceSlug) || "";
   const issuesById = useMemo(() => new Map(issues.map((issue) => [issue.id, issue])), [issues]);
   const [selection, setSelection] = useState<{ page: string; ids: string[] }>({ page: "", ids: [] });
+  const [bulkBusy, setBulkBusy] = useState(false);
   const page = issues.map((issue) => issue.id).join(",");
   const selected = selection.page === page ? selection.ids : [];
   const completeExport =
@@ -120,12 +121,28 @@ export const WorkTable = memo(function WorkTable({
   return (
     <SurfaceTable
       code={code}
-      selection={readOnly ? undefined : { ids: selected, onChange: (ids) => setSelection({ page, ids }) }}
+      selection={
+        readOnly
+          ? undefined
+          : {
+              ids: selected,
+              onChange: (ids) => setSelection({ page, ids }),
+              disabled: bulkBusy,
+              limit: 50,
+              label: (id) => issuesById.get(id)?.name || "کار",
+            }
+      }
       toolbar={
-        <>
-          <BulkTicketActions ids={selected} onClear={() => setSelection({ page, ids: [] })} />
+        <div className="work-table-bulk-and-query">
+          {!readOnly && (
+            <BulkTicketActions
+              ids={selected}
+              onBusyChange={setBulkBusy}
+              onClear={() => setSelection({ page, ids: [] })}
+            />
+          )}
           {toolbar}
-        </>
+        </div>
       }
       renderFieldCell={(id, field) => {
         if (!["state_id", "status", "work_status"].includes(field.binding.source || "")) return undefined;

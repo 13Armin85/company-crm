@@ -6,6 +6,7 @@ import { TableColumnFilter, TableColumnFilterContext, columnFilterField } from "
 import type { SchemaGridColumn } from "@plane/ui";
 import { csvDocument, displayedCellText, saveDownload } from "../csv";
 import { errorMessage } from "../api";
+import { SELECTION_COLUMN_WIDTH, selectTableRows, tableSelectionState } from "./table-selection";
 
 export type GridExportOptions = {
   columns: { field: string; title: string }[];
@@ -106,7 +107,13 @@ export function MainTableGrid<T extends { id: string }>({
   onExport?: (options: GridExportOptions) => Promise<void>;
   toolbar?: ReactNode;
   renderGroupLabel?: (row: T, field: string) => ReactNode;
-  selection?: { ids: string[]; onChange: (ids: string[]) => void; disabled?: boolean };
+  selection?: {
+    ids: string[];
+    onChange: (ids: string[]) => void;
+    disabled?: boolean;
+    limit?: number;
+    label?: (id: string) => string;
+  };
 }) {
   const [preferences, setPreferences] = useState<Layout>(() => readLayout(stored(storageKey, null)));
   const [saved, setSaved] = useState<SavedLayout[]>(() => {
@@ -125,6 +132,7 @@ export function MainTableGrid<T extends { id: string }>({
   const [columnSearch, setColumnSearch] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const search = "";
+  const selectedIds = new Set(selection?.ids || []);
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
   const filterContext = useContext(TableColumnFilterContext);
   const [dragging, setDragging] = useState("");
@@ -180,6 +188,8 @@ export function MainTableGrid<T extends { id: string }>({
     }
     return result;
   }, [rows, columns, search, preferences.sort, preferences.group, preferences.direction, getText, columnFilters]);
+  const pageIds = filtered.map((row) => row.id);
+  const pageSelection = tableSelectionState(selection?.ids || [], pageIds, selection?.limit);
   const groupCounts = useMemo(() => {
     const counts = new Map<string, number>();
     if (preferences.group)
@@ -207,7 +217,7 @@ export function MainTableGrid<T extends { id: string }>({
         if (element.dataset.column === column.field) element.style.width = `${width}px`;
       });
       if (table.current)
-        table.current.style.width = `${ordered.reduce((total, item) => total + item.width, 0) + width - column.width}px`;
+        table.current.style.width = `${ordered.reduce((total, item) => total + item.width, selection ? SELECTION_COLUMN_WIDTH : 0) + width - column.width}px`;
     };
     const move = (next: globalThis.PointerEvent) => {
       width = Math.min(800, Math.max(80, column.width + start - next.clientX));
@@ -581,7 +591,7 @@ export function MainTableGrid<T extends { id: string }>({
           data-alignment={preferences.alignment}
           style={
             {
-              width: ordered.reduce((total, column) => total + column.width, selection ? 44 : 0),
+              width: ordered.reduce((total, column) => total + column.width, selection ? SELECTION_COLUMN_WIDTH : 0),
               minWidth: "100%",
               tableLayout: "fixed",
               "--main-table-font-size": `${preferences.fontSize}px`,
@@ -589,7 +599,7 @@ export function MainTableGrid<T extends { id: string }>({
           }
         >
           <colgroup>
-            {selection && <col style={{ width: 44 }} />}
+            {selection && <col style={{ width: SELECTION_COLUMN_WIDTH }} />}
             {ordered.map((column) => (
               <col key={column.field} data-column={column.field} style={{ width: column.width }} />
             ))}
@@ -597,20 +607,36 @@ export function MainTableGrid<T extends { id: string }>({
           <thead>
             <tr>
               {selection && (
-                <th scope="col" style={{ width: 44 }}>
-                  <input
-                    type="checkbox"
-                    aria-label="انتخاب تیکت‌های این صفحه"
-                    disabled={selection.disabled || !filtered.length}
-                    checked={filtered.length > 0 && filtered.every((row) => selection.ids.includes(row.id))}
-                    onChange={(event) =>
-                      selection.onChange(
-                        event.target.checked
-                          ? [...new Set([...selection.ids, ...filtered.map((row) => row.id)])]
-                          : selection.ids.filter((id) => !filtered.some((row) => row.id === id))
-                      )
+                <th scope="col" className="main-table-selection" style={{ width: SELECTION_COLUMN_WIDTH }}>
+                  <label
+                    className="main-table-selection-label"
+                    title={
+                      selection.limit
+                        ? `حداکثر ${selection.limit.toLocaleString("fa-IR")} مورد در هر عملیات`
+                        : "انتخاب ردیف‌های این صفحه"
                     }
-                  />
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={
+                        selection.limit
+                          ? `انتخاب تا ${selection.limit.toLocaleString("fa-IR")} ردیف این صفحه`
+                          : "انتخاب ردیف‌های این صفحه"
+                      }
+                      disabled={selection.disabled || !filtered.length}
+                      checked={pageSelection.checked}
+                      aria-checked={pageSelection.mixed ? "mixed" : pageSelection.checked}
+                      ref={(input) => {
+                        if (input) input.indeterminate = pageSelection.mixed;
+                      }}
+                      onChange={(event) =>
+                        selection.onChange(
+                          selectTableRows(selection.ids, pageIds, event.target.checked, selection.limit)
+                        )
+                      }
+                    />
+                    <span>انتخاب</span>
+                  </label>
                 </th>
               )}
               {ordered.map((column) => (
@@ -763,17 +789,18 @@ export function MainTableGrid<T extends { id: string }>({
                     }}
                   >
                     {selection && (
-                      <td style={{ width: 44 }}>
+                      <td className="main-table-selection" style={{ width: SELECTION_COLUMN_WIDTH }}>
                         <input
                           type="checkbox"
-                          aria-label={`انتخاب تیکت ${row.id}`}
-                          disabled={selection.disabled}
-                          checked={selection.ids.includes(row.id)}
+                          aria-label={`انتخاب ${selection.label?.(row.id) || "ردیف"}`}
+                          disabled={
+                            selection.disabled ||
+                            (!selectedIds.has(row.id) && selectedIds.size >= (selection.limit ?? Infinity))
+                          }
+                          checked={selectedIds.has(row.id)}
                           onChange={(event) =>
                             selection.onChange(
-                              event.target.checked
-                                ? [...selection.ids, row.id]
-                                : selection.ids.filter((id) => id !== row.id)
+                              selectTableRows(selection.ids, [row.id], event.target.checked, selection.limit)
                             )
                           }
                         />
