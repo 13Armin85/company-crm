@@ -41,7 +41,7 @@ export function AssistantComposer({
           <Search size={18} aria-hidden="true" />
         </span>
         <div>
-          <label htmlFor={id}>{compact ? "از سرچ هوشمند بپرسید" : "دنبال چه اطلاعاتی هستید؟"}</label>
+          <label htmlFor={id}>{compact ? "از جست و جوی هوشمند بپرسید" : "دنبال چه اطلاعاتی هستید؟"}</label>
           {!compact && (
             <p id={`${id}-hint`}>
               {personal
@@ -70,7 +70,7 @@ export function AssistantComposer({
         value={value}
         maxLength={1000}
         rows={compact ? 2 : 3}
-        aria-label={compact ? "پرسش از سرچ هوشمند در ویجت" : undefined}
+        aria-label={compact ? "پرسش از جست و جوی هوشمند در ویجت" : undefined}
         aria-describedby={compact ? undefined : `${id}-hint`}
         placeholder="مثلاً کدام کارهای من نزدیک موعد هستند؟"
         onChange={(event) => onChange(event.target.value)}

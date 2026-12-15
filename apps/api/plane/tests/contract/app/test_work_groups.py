@@ -79,24 +79,28 @@ def test_unknown_category_is_a_readable_validation_error(org):
     assert result.status_code == 400 and "work_group" in result.data
 
 
-def test_smart_search_data_migration_preserves_custom_widgets_and_permission_grants(org):
+@pytest.mark.parametrize("migration,old_title,new_title", [
+    ("0190_smart_search_labels", "دستیار هوشمند", "سرچ هوشمند"),
+    ("0191_intelligent_search_labels", "سرچ هوشمند", "جست و جوی هوشمند"),
+])
+def test_smart_search_data_migration_preserves_custom_widgets_and_permission_grants(org, migration, old_title, new_title):
     workspace = org["workspace"]
     tabs = [{"id": "main", "title": "Personal", "widgets": [
-        {"id": "default", "type": "assistant", "title": "دستیار هوشمند", "config": {}, "x": 3},
+        {"id": "default", "type": "assistant", "title": old_title, "config": {}, "x": 3},
         {"id": "custom", "type": "assistant", "title": "My analysis", "config": {}},
-        {"id": "note", "type": "note", "title": "دستیار هوشمند", "config": {}},
+        {"id": "note", "type": "note", "title": old_title, "config": {}},
     ]}]
     layout = DashboardConfiguration.objects.create(workspace=workspace, user=org["employee"], tabs=deepcopy(tabs))
     permission = OrganizationPermission.objects.get(workspace=workspace, code="Assistant.View")
-    OrganizationPermission.objects.filter(pk=permission.pk).update(name="مشاهدهٔ دستیار هوشمند", description="مشاهدهٔ دستیار هوشمند")
+    OrganizationPermission.objects.filter(pk=permission.pk).update(name=f"مشاهدهٔ {old_title}", description=f"مشاهدهٔ {old_title}")
     grant_ids = set(RolePermission.objects.filter(permission=permission).values_list("pk", flat=True))
-    rename = importlib.import_module("plane.db.migrations.0190_smart_search_labels").rename_labels
+    rename = importlib.import_module(f"plane.db.migrations.{migration}").rename_labels
     rename(apps, SimpleNamespace(connection=connection))
     layout.refresh_from_db(); permission.refresh_from_db()
-    assert layout.tabs[0]["widgets"][0]["title"] == "سرچ هوشمند" and layout.revision == 2
+    assert layout.tabs[0]["widgets"][0]["title"] == new_title and layout.revision == 2
     assert layout.tabs[0]["widgets"][1:] == tabs[0]["widgets"][1:]
     assert layout.tabs[0]["widgets"][0]["x"] == 3
-    assert permission.name == permission.description == "مشاهدهٔ سرچ هوشمند"
+    assert permission.name == permission.description == f"مشاهدهٔ {new_title}"
     assert set(RolePermission.objects.filter(permission=permission).values_list("pk", flat=True)) == grant_ids
     rename(apps, SimpleNamespace(connection=connection))
     layout.refresh_from_db()

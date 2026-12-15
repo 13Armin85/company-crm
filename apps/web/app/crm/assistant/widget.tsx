@@ -36,7 +36,7 @@ export function AssistantChatView({
   }, [turns, pending]);
   return (
     <div className="assistant-widget assistant-chat-widget">
-      <div ref={messages} className="assistant-widget-messages" role="log" aria-label="گفت‌وگو با سرچ هوشمند">
+      <div ref={messages} className="assistant-widget-messages" role="log" aria-label="گفت‌وگو با جست و جوی هوشمند">
         {!turns.length && (
           <p className="assistant-subtitle">پرسش خود را بنویسید یا یکی از موارد نیازمند پیگیری را انتخاب کنید.</p>
         )}
@@ -127,7 +127,7 @@ export function AssistantChatView({
         inputRef={input}
         footer={
           <Link to={fullPath}>
-            صفحهٔ سرچ هوشمند <ArrowUpLeft size={14} />
+            صفحهٔ جست و جوی هوشمند <ArrowUpLeft size={14} />
           </Link>
         }
       />
@@ -179,7 +179,7 @@ export function AssistantWidget() {
       if (!controller.signal.aborted) setPending(false);
     }
   }
-  if (!available) return <p className="dashboard-empty-small">سرچ هوشمند در محدودهٔ دسترسی شما در دسترس نیست.</p>;
+  if (!available) return <p className="dashboard-empty-small">جست و جوی هوشمند در محدودهٔ دسترسی شما در دسترس نیست.</p>;
   return (
     <AssistantChatView
       turns={turns}

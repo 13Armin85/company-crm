@@ -117,7 +117,7 @@ def enabled(request, workspace):
 
 def require_enabled(request, workspace):
     if not enabled(request, workspace):
-        raise PermissionDenied("سرچ هوشمند در محدودهٔ دسترسی شما در دسترس نیست.")
+        raise PermissionDenied("جست و جوی هوشمند در محدودهٔ دسترسی شما در دسترس نیست.")
     assistant_policy.bind(request, workspace)
 
 

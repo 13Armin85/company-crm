@@ -128,6 +128,6 @@ def refresh(workspace, viewer):
                 actor_id=None,
                 sender=SENDER,
                 entity_name="assistant",
-                title="پیشنهاد سرچ هوشمند",
-                message="پیشنهادهای جاری را در سرچ هوشمند بررسی کنید.",
+                title="پیشنهاد جست و جوی هوشمند",
+                message="پیشنهادهای جاری را در جست و جوی هوشمند بررسی کنید.",
             )

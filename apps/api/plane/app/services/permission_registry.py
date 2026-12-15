@@ -268,8 +268,8 @@ REPORT_PERMISSIONS = {
     "Report.Build": "ساخت و ذخیرهٔ گزارش",
     "Report.Share": "اشتراک‌گذاری گزارش ذخیره‌شده با نقش یا واحد",
     "Report.Export": "دریافت خروجی CSV/Excel گزارش",
-    "Assistant.View": "مشاهدهٔ سرچ هوشمند",
-    "Assistant.Insight.View": "مشاهدهٔ پیشنهادهای سرچ هوشمند",
+    "Assistant.View": "مشاهدهٔ جست و جوی هوشمند",
+    "Assistant.Insight.View": "مشاهدهٔ پیشنهادهای جست و جوی هوشمند",
 }
 PERMISSION_REGISTRY.update(
     {

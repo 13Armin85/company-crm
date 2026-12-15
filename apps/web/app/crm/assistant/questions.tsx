@@ -122,7 +122,7 @@ export function QuestionLibrary({
         <div className="assistant-library-empty">
           <SearchX size={23} aria-hidden="true" />
           <strong>پرسش مشابهی پیدا نشد</strong>
-          <p>با یک کلمهٔ کوتاه‌تر جست‌وجو کنید یا پرسش خودتان را از سرچ هوشمند بپرسید.</p>
+          <p>با یک کلمهٔ کوتاه‌تر جست‌وجو کنید یا پرسش خودتان را از جست و جوی هوشمند بپرسید.</p>
           <button
             type="button"
             onClick={() => {

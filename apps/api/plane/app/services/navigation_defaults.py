@@ -3,7 +3,7 @@
 import json
 
 ASSISTANT_CATEGORY = {
-    "id": "assistant", "label": "سرچ هوشمند", "title": "سرچ هوشمند", "icon": "Sparkles",
+    "id": "assistant", "label": "جست و جوی هوشمند", "title": "جست و جوی هوشمند", "icon": "Sparkles",
     "items": [
         {"code": "assistant", "path": "/assistant", "label": "گفت‌وگو و تحلیل", "icon": "Sparkles", "end": True},
     ],

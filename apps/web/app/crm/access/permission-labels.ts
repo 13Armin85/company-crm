@@ -23,7 +23,7 @@ const categories: Record<string, string> = {
   Project: "پروژه‌ها",
   Issue: "کارها",
   Dashboard: "داشبورد",
-  Assistant: "سرچ هوشمند",
+  Assistant: "جست و جوی هوشمند",
   Routing: "مسیریابی",
   Workspace: "شرکت",
 };
