@@ -116,10 +116,7 @@ def field_dict(field):
         },
     }
     if field.code == "ticket_assignees":
-        result["title"] = "گیرنده"
         result["config"]["depends_on"] = "project"
-    elif field.code == "assignee":
-        result["title"] = "گیرنده"
     return result
 
 

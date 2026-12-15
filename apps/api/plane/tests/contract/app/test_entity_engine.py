@@ -142,7 +142,7 @@ def test_ticket_recipient_options_are_limited_to_project_members(engine):
     schema = client.get(endpoint(workspace, "entities/ticket/schema/"))
     assert schema.status_code == 200, schema.data
     recipient = next(field for field in schema.data["fields"] if field["code"] == "ticket_assignees")
-    assert recipient["title"] == "گیرنده"
+    assert recipient["title"] == FieldDefinition.objects.get(workspace=workspace,code="ticket_assignees").title
     assert recipient["config"]["depends_on"] == "project"
     path = endpoint(workspace, "entities/ticket/options/ticket_assignees/")
     options = client.get(path, {"parent": str(project.id)})
