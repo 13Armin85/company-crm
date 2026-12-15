@@ -83,27 +83,30 @@ def test_referral_cannot_bypass_the_dedicated_deadline_box(org):
     assert issue.target_started_at is None
 
 
-def test_recipient_defaults_are_empty_but_other_profile_defaults_remain(org):
+def test_recipient_defaults_follow_the_saved_field_configuration(org):
     user = org["employee"]
     entity = SimpleNamespace(adapter="ticket")
     for source in (None, "assignee_ids", "assignee_id"):
         field = {"kind": "user", "code": "assignee", "binding": {"source": source},
                  "config": {"default_dynamic": "current_user", "default": str(user.id)}}
-        assert default_value(field, user, entity) is None
+        assert default_value(field, user, entity) == str(user.id)
         field["config"]["multiple"] = True
-        assert default_value(field, user, entity) == []
+        assert default_value(field, user, entity) == [str(user.id)]
+        field["config"] = {"multiple": True}
+        assert default_value(field, user, entity) is None
     assert default_value({"kind": "user", "code": "owner", "config": {"default_dynamic": "current_user"}}, user) == str(user.id)
 
 
-def test_creation_schema_never_preselects_a_recipient(org):
+def test_creation_schema_exposes_explicitly_configured_recipient_defaults(org):
     field = FieldDefinition.objects.get(workspace=org["workspace"], code="ticket_assignees")
     field.config = {**field.config, "default_dynamic": "current_user", "default": [str(org["admin"].id)]}
     field.save()
     result = client_for(org["admin"]).get(f'/api/workspaces/{org["workspace"].slug}/engine/entities/ticket/schema/')
     assert result.status_code == 200, result.data
-    assert not result.data["defaults"].get("ticket_assignees")
+    assert result.data["defaults"]["ticket_assignees"] == [str(org["admin"].id)]
     recipient = next(field for field in result.data["fields"] if field["code"] == "ticket_assignees")
-    assert not recipient["config"].get("default") and not recipient["config"].get("default_dynamic")
+    assert recipient["config"]["default"] == [str(org["admin"].id)]
+    assert recipient["config"]["default_dynamic"] == "current_user"
 
 
 def test_project_default_cannot_silently_assign_a_new_ticket(org):

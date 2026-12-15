@@ -379,6 +379,14 @@ def record_payload(entity, user, row=None, native=None, request=None, include_fo
                 scope = relation_label_rows(entity.workspace, user, field, request)
                 if scope is not None:
                     allowed = set(map(str, scope[2].filter(id__in=identifiers).values_list("id", flat=True)))
+            elif target and field["config"].get("reference_scope") == "workspace":
+                from .relation_choices import reference_rows
+
+                try:
+                    targets = reference_rows(target, user, field, request)
+                    allowed = set(map(str, targets.filter(id__in=identifiers).values_list("id", flat=True)))
+                except PermissionDenied:
+                    pass
             elif target and permission(target, user, "view", request):
                 targets = (
                     native_queryset(target, user, request)
@@ -544,11 +552,6 @@ def emit_definition(workspace, actor, event_type, row, before=None, after=None):
 
 
 def default_value(field, user, entity=None):
-    if field.get("binding", {}).get("source") in {"assignee_id", "assignee_ids"} or (
-        entity is not None and entity.adapter in {"ticket", "task"}
-        and field.get("kind") == "user" and field.get("code") in {"assignee", "ticket_assignees"}
-    ):
-        return [] if field.get("config", {}).get("multiple") else None
     config = field["config"]
     dynamic = config.get("default_dynamic")
     if isinstance(config.get("default"), dict) and "dynamic" in config["default"]:
@@ -682,12 +685,9 @@ def validate_reference(
                 code=field["relation_entity"],
                 parent__isnull=True,
             )
-            require_action(target, user, "view", request)
-            rows = (
-                native_queryset(target, user, request)
-                if target.adapter
-                else record_queryset(target, user, request)
-            )
+            from .relation_choices import reference_rows
+
+            rows = reference_rows(target, user, field, request)
             from .relation_dependencies import project_scoped_rows
 
             rows = project_scoped_rows(entity, user, field, rows, values.get(config.get("depends_on")), request)

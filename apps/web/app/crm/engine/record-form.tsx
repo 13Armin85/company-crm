@@ -289,7 +289,7 @@ export function EngineRecordForm({
               (Array.isArray(selected) ? selected : [selected]).some((user) => production.includes(String(user))) &&
               Number(durationDays) * 24 + Number(durationHours) === 0
             ) {
-              invalid.target_duration = "برای افراد بخش تولید حتماً مهلت انجام تعیین کنید.";
+              invalid.target_duration = "برای اعضای واحدهای توسعه و تولید، تعیین مهلت انجام الزامی است.";
             }
           }
           for (const field of relationFields) {

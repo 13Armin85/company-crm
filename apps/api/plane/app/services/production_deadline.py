@@ -9,7 +9,7 @@ from rest_framework.exceptions import ValidationError
 from plane.db.models import OrganizationUnit, OrganizationUnitMember, WorkspaceMember
 
 
-MESSAGE = "برای افراد بخش تولید حتماً مهلت انجام تعیین کنید."
+MESSAGE = "برای اعضای واحدهای توسعه و تولید، تعیین مهلت انجام الزامی است."
 
 
 def production_recipients(workspace, recipients=None):
@@ -21,7 +21,10 @@ def production_recipients(workspace, recipients=None):
     units = list(OrganizationUnit.objects.filter(is_active=True, **scope).values("id", "title", "parent_id"))
     production = {
         unit["id"] for unit in units
-        if re.search(r"(?:^|\W)(?:تولید|production)(?:$|\W)", unit["title"], re.IGNORECASE)
+        if re.search(
+            r"(?:^|\W)(?:تولید|توسعه|production|development)(?:$|\W)",
+            unit["title"].replace("ي", "ی"), re.IGNORECASE,
+        )
     }
     while True:
         expanded = production | {unit["id"] for unit in units if unit["parent_id"] in production}

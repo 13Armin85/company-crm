@@ -131,6 +131,11 @@ def bindings(layout):
 def validate_field_config(kind, config):
     if kind not in FIELD_KINDS or not isinstance(config, dict):
         raise ValidationError("نوع یا تنظیمات فیلد معتبر نیست.")
+    if "reference_scope" in config and (
+        kind != "relation" or not isinstance(config["reference_scope"], str)
+        or config["reference_scope"] not in {"record", "workspace"}
+    ):
+        raise ValidationError({"reference_scope": "دامنه انتخاب گزینه‌ها معتبر نیست."})
     if config.get("regex"):
         validate_regex(config["regex"])
     for key in (
@@ -558,12 +563,6 @@ def present_schema(entity, user, subtype=None, values=None, draft=False, stage="
         if entity.adapter in {"ticket", "task"} and field["binding"].get("source") == "target_date":
             field["title"] = "مهلت انجام"
         config = field["config"]
-        if entity.adapter in {"ticket", "task"} and (
-            field["binding"].get("source") in {"assignee_id", "assignee_ids"}
-            or is_ticket_recipient_alias(entity, field)
-        ):
-            config.pop("default", None)
-            config.pop("default_dynamic", None)
         restricted_formula = config.get("formula") and not formula_fields(
             config["formula"]
         ).issubset(visible)

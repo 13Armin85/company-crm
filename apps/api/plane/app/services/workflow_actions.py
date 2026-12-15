@@ -246,6 +246,10 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
             step, workspace=instance.workspace, subject=instance.subject, values=values, now=now,
             entity=instance.entity, subtype=instance.definition.subtype,
         )
+        from .workflow_ticket_assignment import synchronize_ticket_assignee
+
+        if synchronize_ticket_assignee(instance, step, resolved, actor, now, explicit=explicit is not None):
+            values = _values(instance)
         explicit = None
         target = None
         if step.get("target_minutes") and not resolved["error"]:
@@ -562,6 +566,10 @@ def auto_start(entity, subtype, record_id, actor, request=None):
         with transaction.atomic():
             return _start(entity, record_id, actor, definition)
     except ValidationError as exc:
+        if isinstance(exc.detail, dict) and "target_duration" in exc.detail:
+            # A required production budget must reject the entire creation,
+            # rather than leave a new ticket with a failed routing instance.
+            raise
         # The record itself is valid; keep it and leave a visible error instance instead of failing silently.
         detail = exc.detail if isinstance(exc.detail, list) else [exc.detail]
         message = "شروع گردش‌کار ممکن نشد: " + " ".join(str(item) for item in detail)
@@ -782,6 +790,9 @@ def reassign(workspace, actor, instance_id, data, request=None, now=None):
     # Policy: a new assignee inherits the current deadline. Only an approved
     # extension moves it. A step that had no deadline (error) gets one now.
     step = engine.current_step(instance)
+    from .workflow_ticket_assignment import synchronize_ticket_assignee
+
+    synchronize_ticket_assignee(instance, step, {"assignee": user}, actor, now, explicit=True)
     if run.target_at is None and step.get("target_minutes"):
         run.target_at = engine.target_for(user, now, step["target_minutes"], workspace)
     run.save()

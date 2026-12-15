@@ -239,7 +239,15 @@ class FieldDefinitionSerializer(ScopedDefinitionSerializer):
 
             assert_can_hide(self.instance)
         if self.instance and (hasattr(self.instance, "entitynumberingrule") or hasattr(self.instance, "forward_relation") or hasattr(self.instance, "reverse_relation")):
-            if any(key in attrs and attrs[key] != getattr(self.instance, key) for key in ("code", "kind", "config", "relation_entity")):
+            protected = ("code", "kind", "relation_entity")
+            config_changed = "config" in attrs and attrs["config"] != self.instance.config
+            if config_changed and self.instance.kind == "relation" and isinstance(attrs["config"], dict):
+                # Choice visibility is independently configurable; cardinality,
+                # graph endpoints and numbering still belong to their designers.
+                config_changed = {
+                    key: value for key, value in attrs["config"].items() if key != "reference_scope"
+                } != {key: value for key, value in self.instance.config.items() if key != "reference_scope"}
+            if config_changed or any(key in attrs and attrs[key] != getattr(self.instance, key) for key in protected):
                 raise serializers.ValidationError("تنظیمات این ستون از بخش شماره‌گذاری یا ارتباط مدیریت می‌شود.")
         kind = attrs.get("kind", self.instance.kind if self.instance else None)
         config = attrs.get("config", self.instance.config if self.instance else {})

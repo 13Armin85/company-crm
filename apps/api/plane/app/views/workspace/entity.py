@@ -845,12 +845,9 @@ class EngineOptionsEndpoint(EngineAPIView):
             )
         elif kind == "relation":
             target = get_object_or_404(EntityType, workspace=workspace, code=field["relation_entity"])
-            require_action(target, request.user, "view", request)
-            rows = (
-                native_queryset(target, request.user, request)
-                if target.adapter
-                else record_queryset(target, request.user, request)
-            )
+            from plane.app.services.relation_choices import reference_rows
+
+            rows = reference_rows(target, request.user, field, request)
             from plane.app.services.relation_dependencies import project_scoped_rows
 
             if entity:
@@ -890,11 +887,18 @@ class EngineOptionsEndpoint(EngineAPIView):
                 rows = rows.filter(**{f"data__{target.title_field}__icontains": query})
             count, result = rows.count(), []
             for r in rows.order_by("-created_at", "id")[offset * size : (offset + 1) * size]:
-                payload = (
-                    record_payload(target, request.user, native=r, request=request)
-                    if target.adapter
-                    else record_payload(target, request.user, r, request=request)
-                )
+                if config.get("reference_scope") == "workspace" and not target.adapter:
+                    payload = {
+                        "id": str(r.pk),
+                        "title": str((r.data or {}).get(target.title_field) or r.number),
+                        "is_active": r.is_active,
+                    }
+                else:
+                    payload = (
+                        record_payload(target, request.user, native=r, request=request)
+                        if target.adapter
+                        else record_payload(target, request.user, r, request=request)
+                    )
                 result.append(
                     {
                         "id": payload["id"],
