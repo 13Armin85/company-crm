@@ -11,9 +11,19 @@ from django.utils.module_loading import import_string
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from plane.db.models import (
-    DashboardTeamSettings, EntityEvent, EntityRecord, EntityType, Issue,
-    IssueAssignee, Notification, OrganizationUnit, OrganizationUnitDelegate,
-    OrganizationUnitMember, UserAbsence, UserOrganizationRole, WorkspaceMember,
+    DashboardTeamSettings,
+    EntityEvent,
+    EntityRecord,
+    EntityType,
+    Issue,
+    IssueAssignee,
+    Notification,
+    OrganizationUnit,
+    OrganizationUnitDelegate,
+    OrganizationUnitMember,
+    UserAbsence,
+    UserOrganizationRole,
+    WorkspaceMember,
 )
 from .access_control import has_permission
 from .entity_query import EntityQuery
@@ -23,17 +33,25 @@ from .entity_records import emit_definition
 class AbsencePresenceProvider:
     def status(self, workspace, user_ids, now):
         rows = UserAbsence.objects.filter(
-            workspace=workspace, user_id__in=user_ids, status=UserAbsence.Status.SCHEDULED,
-            starts_at__lte=now, ends_at__gt=now,
+            workspace=workspace,
+            user_id__in=user_ids,
+            status=UserAbsence.Status.SCHEDULED,
+            starts_at__lte=now,
+            ends_at__gt=now,
         ).order_by("-starts_at")
-        return {row.user_id: {"present": False, "label": "غایب", "reason": row.reason, "return_at": row.ends_at.isoformat()} for row in rows}
+        return {
+            row.user_id: {"present": False, "label": "غایب", "reason": row.reason, "return_at": row.ends_at.isoformat()}
+            for row in rows
+        }
 
 
 class PlaneStartedProvider:
     def is_active(self, issue):
         # Plane's started group includes Review; the project owner confirmed
         # that Review is still work in progress.
-        return (issue.get("state__group") == "started" or (not issue.get("state_id") and issue.get("status") in {"in_progress", "review"}))
+        return issue.get("state__group") == "started" or (
+            not issue.get("state_id") and issue.get("status") in {"in_progress", "review"}
+        )
 
 
 def presence_provider():
@@ -47,7 +65,11 @@ def progress_provider():
 
 
 def subordinate_units(workspace, manager, include_descendants=False):
-    units = list(OrganizationUnit.objects.filter(workspace=workspace, is_active=True).values("id", "parent_id", "manager_id", "title"))
+    units = list(
+        OrganizationUnit.objects.filter(workspace=workspace, is_active=True).values(
+            "id", "parent_id", "manager_id", "title"
+        )
+    )
     direct = {row["id"] for row in units if row["manager_id"] == manager.id}
     visible = set(direct)
     if include_descendants:
@@ -75,7 +97,13 @@ def color_for(card, rules):
         target = rule.get("value")
         op = rule.get("op")
         try:
-            match = {"eq": current == target, "gt": current > target, "gte": current >= target, "lt": current < target, "lte": current <= target}.get(op, False)
+            match = {
+                "eq": current == target,
+                "gt": current > target,
+                "gte": current >= target,
+                "lt": current < target,
+                "lte": current <= target,
+            }.get(op, False)
         except TypeError:
             match = False
         if match:
@@ -91,7 +119,14 @@ def validate_rules(rules):
     if not isinstance(rules, list) or len(rules) > 30:
         raise ValidationError("حداکثر ۳۰ قاعده رنگ‌بندی مجاز است.")
     for rule in rules:
-        if not isinstance(rule, dict) or rule.get("metric") not in {"presence", "in_progress", "overdue", "inactive_hours", "workload"} or rule.get("op") not in {"eq", "gt", "gte", "lt", "lte"} or rule.get("color") not in {"green", "red", "gray", "yellow", "orange", "blue"} or not isinstance(rule.get("label"), str) or len(rule["label"]) > 80:
+        if (
+            not isinstance(rule, dict)
+            or rule.get("metric") not in {"presence", "in_progress", "overdue", "inactive_hours", "workload"}
+            or rule.get("op") not in {"eq", "gt", "gte", "lt", "lte"}
+            or rule.get("color") not in {"green", "red", "gray", "yellow", "orange", "blue"}
+            or not isinstance(rule.get("label"), str)
+            or len(rule["label"]) > 80
+        ):
             raise ValidationError("شرط، رنگ یا برچسب قاعده معتبر نیست.")
         if rule["metric"] != "presence" and not isinstance(rule.get("value"), (int, float)):
             raise ValidationError("مقدار شرط باید عدد باشد.")
@@ -108,25 +143,46 @@ def company_administrators(workspace):
     from plane.db.models import RolePermission, UserPermissionException
 
     administrative_roles = RolePermission.objects.filter(
-        role__workspace=workspace, permission__code="Role.Permission.Assign",
+        role__workspace=workspace,
+        permission__code="Role.Permission.Assign",
     ).values("role_id")
-    assigned = UserOrganizationRole.objects.filter(workspace=workspace, is_active=True, role__is_active=True).filter(
-        Q(role__system_key="admin") | Q(role_id__in=administrative_roles)
-    ).values("user_id")
+    assigned = (
+        UserOrganizationRole.objects.filter(workspace=workspace, is_active=True, role__is_active=True)
+        .filter(Q(role__system_key="admin") | Q(role_id__in=administrative_roles))
+        .values("user_id")
+    )
     direct = UserPermissionException.objects.filter(
-        workspace=workspace, is_active=True, effect="ALLOW", permission__code="Role.Permission.Assign",
+        workspace=workspace,
+        is_active=True,
+        effect="ALLOW",
+        permission__code="Role.Permission.Assign",
     ).values("user_id")
     built_in = UserOrganizationRole.objects.filter(
-        workspace=workspace, user_id=OuterRef("member_id"), is_active=True,
-        role__system_key="admin", role__is_active=True, role__deleted_at__isnull=True,
+        workspace=workspace,
+        user_id=OuterRef("member_id"),
+        is_active=True,
+        role__system_key="admin",
+        role__is_active=True,
+        role__deleted_at__isnull=True,
     )
-    members = WorkspaceMember.objects.filter(
-        workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False,
-    ).filter(Q(member_id__in=assigned) | Q(member_id__in=direct)).select_related("member").annotate(
-        _company_system_admin=Exists(built_in),
+    members = (
+        WorkspaceMember.objects.filter(
+            workspace=workspace,
+            is_active=True,
+            member__is_active=True,
+            member__is_bot=False,
+        )
+        .filter(Q(member_id__in=assigned) | Q(member_id__in=direct))
+        .select_related("member")
+        .annotate(
+            _company_system_admin=Exists(built_in),
+        )
     )
-    return [row.member for row in members if row._company_system_admin
-            or has_permission(row.member, workspace, "Role.Permission.Assign")]
+    return [
+        row.member
+        for row in members
+        if row._company_system_admin or has_permission(row.member, workspace, "Role.Permission.Assign")
+    ]
 
 
 def company_workload(workspace, *, now=None, project_ids=None):
@@ -135,27 +191,45 @@ def company_workload(workspace, *, now=None, project_ids=None):
 
     now = now or timezone.now()
     queryset = Issue.objects.filter(
-        workspace=workspace, is_draft=False, archived_at__isnull=True,
-        project__archived_at__isnull=True, project__deleted_at__isnull=True,
+        workspace=workspace,
+        is_draft=False,
+        archived_at__isnull=True,
+        project__archived_at__isnull=True,
+        project__deleted_at__isnull=True,
     ).filter(open_q())
     if project_ids is not None:
         queryset = queryset.filter(project_id__in=project_ids)
     doing = Q(project__isnull=False, state__name="در حال انجام") | Q(project__isnull=True, status="in_progress")
     # Transfer one aggregate per recipient, not every open ticket and assignment.
     assignments = IssueAssignee.objects.filter(workspace=workspace, issue_id__in=queryset.values("id"))
-    grouped = assignments.order_by().values("assignee_id").annotate(
-        open_count=Count("issue_id", distinct=True),
-        in_progress_count=Count("issue_id", filter=Q(issue_id__in=queryset.filter(doing).values("id")), distinct=True),
-        overdue_count=Count("issue_id", filter=Q(issue_id__in=queryset.filter(overdue_q(now)).values("id")), distinct=True),
+    grouped = (
+        assignments.order_by()
+        .values("assignee_id")
+        .annotate(
+            open_count=Count("issue_id", distinct=True),
+            in_progress_count=Count(
+                "issue_id", filter=Q(issue_id__in=queryset.filter(doing).values("id")), distinct=True
+            ),
+            overdue_count=Count(
+                "issue_id", filter=Q(issue_id__in=queryset.filter(overdue_q(now)).values("id")), distinct=True
+            ),
+        )
     )
     result = defaultdict(lambda: {"open_count": 0, "in_progress_count": 0, "overdue_count": 0})
     for row in grouped:
         result[row["assignee_id"]] = {key: row[key] for key in ("open_count", "in_progress_count", "overdue_count")}
     # Active relation rows remain authoritative; direct assignment is a fallback.
     active = IssueAssignee.objects.filter(issue_id=OuterRef("pk"))
-    direct = queryset.exclude(assignee_id=None).filter(~Exists(active)).order_by().values("assignee_id").annotate(
-        open_count=Count("id"), in_progress_count=Count("id", filter=doing),
-        overdue_count=Count("id", filter=overdue_q(now)),
+    direct = (
+        queryset.exclude(assignee_id=None)
+        .filter(~Exists(active))
+        .order_by()
+        .values("assignee_id")
+        .annotate(
+            open_count=Count("id"),
+            in_progress_count=Count("id", filter=doing),
+            overdue_count=Count("id", filter=overdue_q(now)),
+        )
     )
     for row in direct:
         card = result[row["assignee_id"]]
@@ -164,7 +238,29 @@ def company_workload(workspace, *, now=None, project_ids=None):
     return result
 
 
-def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None):
+def organization_memberships(workspace):
+    units = {str(row.id): row for row in OrganizationUnit.objects.filter(workspace=workspace, is_active=True)}
+    memberships = defaultdict(set)
+    for user_id, unit_id in OrganizationUnitMember.objects.filter(
+        unit__workspace=workspace,
+        unit__is_active=True,
+        is_active=True,
+    ).values_list("user_id", "unit_id"):
+        memberships[user_id].add(str(unit_id))
+    for key, unit in units.items():
+        if unit.manager_id:
+            memberships[unit.manager_id].add(key)
+    paths = {}
+    for key in units:
+        chain, current = [], key
+        while current in units and current not in chain:
+            chain.append(current)
+            current = str(units[current].parent_id)
+        paths[key] = list(reversed(chain))
+    return units, memberships, paths
+
+
+def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None, organization=None):
     """Company-wide availability without exposing unrelated task titles."""
 
     now = now or timezone.now()
@@ -172,46 +268,76 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None,
     workloads = company_workload(workspace, now=now, project_ids=project_ids)
     busy = {uid for uid, counts in workloads.items() if counts["in_progress_count"]}
     member_rows = WorkspaceMember.objects.filter(
-        workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False,
+        workspace=workspace,
+        is_active=True,
+        member__is_active=True,
+        member__is_bot=False,
     ).exclude(member_id__in=admins | busy)
     if user_ids is not None:
         member_rows = member_rows.filter(member_id__in=user_ids)
     if project_ids is not None:
         from plane.db.models import ProjectMember
-        member_rows = member_rows.filter(member_id__in=ProjectMember.objects.filter(project_id__in=project_ids, is_active=True).values("member_id"))
-    members = list(member_rows.select_related("member", "member__avatar_asset").order_by("member__display_name", "member_id"))
+
+        member_rows = member_rows.filter(
+            member_id__in=ProjectMember.objects.filter(project_id__in=project_ids, is_active=True).values("member_id")
+        )
+    members = list(
+        member_rows.select_related("member", "member__avatar_asset").order_by("member__display_name", "member_id")
+    )
     ids = [row.member_id for row in members]
     absences = presence_provider().status(workspace, ids, now)
     roles = defaultdict(list)
-    for row in UserOrganizationRole.objects.filter(workspace=workspace, user_id__in=ids, is_active=True, role__is_active=True).select_related("role"):
+    for row in UserOrganizationRole.objects.filter(
+        workspace=workspace, user_id__in=ids, is_active=True, role__is_active=True
+    ).select_related("role"):
         roles[row.user_id].append({"id": str(row.role_id), "name": row.role.name})
-    units = {row.user_id: row.unit for row in OrganizationUnitMember.objects.filter(
-        unit__workspace=workspace, user_id__in=ids, is_active=True, unit__is_active=True,
-    ).select_related("unit")}
+    units, memberships, paths = organization if organization is not None else organization_memberships(workspace)
     events = EntityEvent.objects.filter(workspace=workspace, created_by_id__in=ids)
     if project_ids is not None:
-        events = events.filter(record_id__in=Issue.objects.filter(workspace=workspace, project_id__in=project_ids).values("id"))
-    activity = dict(events
-                    .values("created_by_id").annotate(latest=Max("created_at")).values_list("created_by_id", "latest"))
-    capacities = dict(DashboardTeamSettings.objects.filter(workspace=workspace, user_id__in=ids).values_list("user_id", "capacity"))
+        events = events.filter(
+            record_id__in=Issue.objects.filter(workspace=workspace, project_id__in=project_ids).values("id")
+        )
+    activity = dict(
+        events.values("created_by_id").annotate(latest=Max("created_at")).values_list("created_by_id", "latest")
+    )
+    capacities = dict(
+        DashboardTeamSettings.objects.filter(workspace=workspace, user_id__in=ids).values_list("user_id", "capacity")
+    )
     cards = []
     for row in members:
         uid, user = row.member_id, row.member
-        unit, absence = units.get(uid), absences.get(uid)
+        unit_ids = sorted(memberships[uid], key=lambda key: (-len(paths[key]), str(units[key].title), key))
+        unit = units[unit_ids[0]] if unit_ids else None
+        absence = absences.get(uid)
         last = activity.get(uid)
-        cards.append({
-            "id": str(uid), "name": user.display_name, "avatar": user.avatar_url or "",
-            "position": roles[uid][0]["name"] if roles[uid] else "", "roles": roles[uid],
-            "unit_id": str(unit.id) if unit else "", "unit": unit.title if unit else "بدون واحد",
-            "team": unit.title if unit else "بدون واحد", "unit_depth": 0,
-            "unit_path": unit.title if unit else "", "substitute": None,
-            "presence": "absent" if absence else "present", "presence_label": "غایب" if absence else "حاضر",
-            "reason": absence["reason"] if absence else "", "return_at": absence["return_at"] if absence else None,
-            "active_tasks": [], **workloads[uid],
-            "capacity": capacities.get(uid, 8), "last_activity": last.isoformat() if last else None,
-            "inactive_hours": round((now - last).total_seconds() / 3600, 1) if last else 999, "workload_percent": 0,
-            "color": "gray" if absence else "red", "label": "بدون انجام کار",
-        })
+        cards.append(
+            {
+                "id": str(uid),
+                "name": user.display_name,
+                "avatar": user.avatar_url or "",
+                "position": roles[uid][0]["name"] if roles[uid] else "",
+                "roles": roles[uid],
+                "unit_id": str(unit.id) if unit else "",
+                "unit": unit.title if unit else "بدون واحد",
+                "unit_ids": unit_ids,
+                "team": unit.title if unit else "بدون واحد",
+                "unit_depth": len(paths[str(unit.id)]) - 1 if unit else 0,
+                "unit_path": " / ".join(units[key].title for key in paths[str(unit.id)]) if unit else "",
+                "substitute": None,
+                "presence": "absent" if absence else "present",
+                "presence_label": "غایب" if absence else "حاضر",
+                "reason": absence["reason"] if absence else "",
+                "return_at": absence["return_at"] if absence else None,
+                "active_tasks": [],
+                **workloads[uid],
+                "capacity": capacities.get(uid, 8),
+                "last_activity": last.isoformat() if last else None,
+                "inactive_hours": round((now - last).total_seconds() / 3600, 1) if last else 999,
+                "workload_percent": 0,
+                "color": "gray" if absence else "red",
+                "label": "بدون انجام کار",
+            }
+        )
     return cards
 
 
@@ -246,10 +372,51 @@ def team_cards(workspace, manager, request=None, options=None):
     if selected and str(selected) not in {str(row["id"]) for row in project_choices}:
         raise PermissionDenied("به کارت‌های این پروژه دسترسی ندارید.")
     project_ids = [selected] if selected else project_ids
-    cards = idle_company_cards(workspace, project_ids=project_ids, user_ids=user_ids)
-    filters = {"projects": [{"id": str(row["id"]), "name": row["name"]} for row in project_choices],
-        "units": [{"id": key, "name": name} for key, name in sorted({(card["unit_id"], card["unit"]) for card in cards})],
-        "roles": list({role["id"]: role for card in cards for role in card["roles"]}.values())}
+    units, memberships, paths = organization_memberships(workspace)
+    cards = idle_company_cards(
+        workspace, project_ids=project_ids, user_ids=user_ids, organization=(units, memberships, paths)
+    )
+    people = WorkspaceMember.objects.filter(
+        workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False
+    )
+    if user_ids is not None:
+        people = people.filter(member_id__in=user_ids)
+    if project_ids is not None:
+        from plane.db.models import ProjectMember
+
+        people = people.filter(
+            member_id__in=ProjectMember.objects.filter(
+                workspace=workspace, project_id__in=project_ids, is_active=True
+            ).values("member_id")
+        )
+    people_ids = set(people.values_list("member_id", flat=True))
+    visible_units = (
+        set(units)
+        if user_ids is None and project_ids is None
+        else {ancestor for uid in people_ids for key in memberships[uid] for ancestor in paths[key]}
+    )
+    role_choices = (
+        UserOrganizationRole.objects.filter(
+            workspace=workspace, user_id__in=people_ids, is_active=True, role__is_active=True
+        )
+        .values("role_id", "role__name")
+        .distinct()
+        .order_by("role__name", "role_id")
+    )
+    filters = {
+        "projects": [{"id": str(row["id"]), "name": row["name"]} for row in project_choices],
+        "units": [
+            {
+                "id": key,
+                "name": " / ".join(units[parent].title for parent in paths[key]),
+                "parent_id": str(units[key].parent_id) if str(units[key].parent_id) in visible_units else None,
+            }
+            for key in sorted(
+                visible_units, key=lambda key: tuple((units[parent].title, parent) for parent in paths[key])
+            )
+        ],
+        "roles": [{"id": str(row["role_id"]), "name": row["role__name"]} for row in role_choices],
+    }
     manager_settings = settings_for(workspace, manager)
     for card in cards:
         card.update(color_for(card, manager_settings.rules))
@@ -259,13 +426,32 @@ def team_cards(workspace, manager, request=None, options=None):
     for key in ("unit", "role", "status"):
         value = options.get(key)
         if value:
-            cards = [card for card in cards if (card["unit_id"] == value if key == "unit" else
-                     any(role["id"] == value for role in card["roles"]) if key == "role" else card["color"] == value)]
+            cards = [
+                card
+                for card in cards
+                if (
+                    any(
+                        value in paths[unit_id]
+                        if options.get("descendants") in (True, "true", "1")
+                        else value == unit_id
+                        for unit_id in card["unit_ids"]
+                    )
+                    if key == "unit"
+                    else any(role["id"] == value for role in card["roles"])
+                    if key == "role"
+                    else card["color"] == value
+                )
+            ]
     summary = defaultdict(int)
     for card in cards:
         summary[card["color"]] += 1
-    return {"cards": cards, "summary": dict(summary), "filters": filters, "settings": {"refresh_seconds": 45},
-            "empty": "فرد بدون کار پیدا نشد." if not cards else None}
+    return {
+        "cards": cards,
+        "summary": dict(summary),
+        "filters": filters,
+        "settings": {"refresh_seconds": 45},
+        "empty": "فرد بدون کار پیدا نشد." if not cards else None,
+    }
 
 
 def send_daily_idle_summary(workspace, *, now=None):
@@ -283,17 +469,29 @@ def send_daily_idle_summary(workspace, *, now=None):
         cards = idle_company_cards(workspace, now=now, admin_ids={user.id for user in admins})
         count = 0
         for admin in admins:
-            if Notification.objects.filter(workspace=workspace, receiver=admin,
-                    sender="crm:daily-idle-summary", data__date=local.date().isoformat()).exists():
+            if Notification.objects.filter(
+                workspace=workspace,
+                receiver=admin,
+                sender="crm:daily-idle-summary",
+                data__date=local.date().isoformat(),
+            ).exists():
                 continue
             names = "، ".join(card["name"] for card in cards)
             from .crm_notifications import notify_members
+
             sent = notify_members(
-                workspace.id, [admin.id], actor_id=None, sender="crm:daily-idle-summary",
-                entity_name="team_idle_summary", entity_id=str(workspace.id),
+                workspace.id,
+                [admin.id],
+                actor_id=None,
+                sender="crm:daily-idle-summary",
+                entity_name="team_idle_summary",
+                entity_id=str(workspace.id),
                 title="گزارش افراد بدون کار ساعت ۸",
                 message=f"افراد بدون کار: {names}" if names else "همهٔ کارکنان کار دارند.",
-                data={"date": local.date().isoformat(), "users": [{"id": card["id"], "name": card["name"]} for card in cards]},
+                data={
+                    "date": local.date().isoformat(),
+                    "users": [{"id": card["id"], "name": card["name"]} for card in cards],
+                },
             )
             count += len(sent)
         return count
@@ -333,5 +531,12 @@ def save_team_settings(workspace, manager, data, request=None):
             raise ValidationError("ظرفیت باید بین ۱ تا ۱۰۰۰ باشد.")
         row.capacity = capacity
     row.save()
-    emit_definition(workspace, manager, "dashboard.team_rules_changed", row, before, {"rules": row.rules, "alert_enabled": row.alert_enabled, "alert_minutes": row.alert_minutes})
+    emit_definition(
+        workspace,
+        manager,
+        "dashboard.team_rules_changed",
+        row,
+        before,
+        {"rules": row.rules, "alert_enabled": row.alert_enabled, "alert_minutes": row.alert_minutes},
+    )
     return row

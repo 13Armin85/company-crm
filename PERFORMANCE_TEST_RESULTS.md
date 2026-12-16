@@ -71,5 +71,24 @@
   and **zero stored subtypes missing their native type**. The remaining untyped
   tickets have no stored subtype to invent or backfill.
 
-Additional unit/workflow results and activation evidence are appended after
-completion. No unexecuted check is represented as successful.
+## Organization and merge follow-up
+
+- New organization-filter cases passed, including empty units, stable options,
+  multi-unit membership, managers and descendant filtering. With existing card
+  count/detail tests the run had 10 passes and two failures in older expectations
+  that an employee granted card-view permission can see unrelated company users.
+  Existing `team_scope` restrictions are retained.
+- The team-widget frontend test passed; web lint, typecheck and production build
+  passed after removing card-derived fallback choices.
+- Seven pure merge tests and an integration run against two disposable PostgreSQL
+  databases passed: independent JSON edits, source inserts, sequence safety,
+  conflicting edits, deletion retention and atomic rollback on unique collisions.
+- The preceding combined unit/workflow process stopped after 29 successful batch
+  scenarios; it is not reported as a completed suite. The remaining cases are
+  being completed in a separate run.
+- Server merge attempts stopped and rolled back on independently generated daily
+  reminder receipts and then duplicate reserved record numbers. Reminder receipts
+  are now excluded as environment runtime state. No sync timer is active pending
+  the user's choice for numbering conflicts.
+
+Additional completed workflow and activation evidence is appended after execution.

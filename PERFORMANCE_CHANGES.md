@@ -1,5 +1,20 @@
 # Performance changes — 2026-12-16
 
+## Organization filter follow-up
+
+Team-card unit choices now come from the active organization chart, including
+empty units and parent paths. Scoped viewers see the units of authorized people
+and their ancestors. Role choices come from active assignments of scoped people,
+independent of the idle-card result. Members may belong to multiple units, and
+unit managers are included in their units. Descendant filtering follows the
+stored parent links. The frontend no longer invents filter options from cards.
+
+The requested one-way data merge is implemented in `scripts/crm_sync/` with
+read-only source snapshots, recursive JSON-field merging, test-side conflict
+preservation, private baselines and one-way attachment copying. Activation is
+pending resolution of existing independently reserved duplicate record numbers;
+failed server attempts rolled back their database transaction.
+
 ## Product fixes
 
 Daily-report suggestions now contain real tickets, confirmed calendar events and

@@ -146,11 +146,7 @@ export function TeamWidget() {
   const cards = data.data?.cards || [];
   const statusSummary = Object.entries(data.data?.summary || {});
   const totalMembers = statusSummary.reduce((total, [, count]) => total + Number(count), 0);
-  const units = [...new Map(cards.map((card) => [card.unit_id, card.unit])).entries()];
   const trayTasks = [...new Map(cards.flatMap((card) => card.active_tasks).map((task) => [task.id, task])).values()];
-  const roles = [
-    ...new Map(cards.flatMap((card) => card.roles.map((item) => [item.id, item.name] as const))).entries(),
-  ];
   async function assign(card: TeamCard, taskId: string, confirmed = false) {
     if (!access?.can("Dashboard.Team.Assign")) return;
     try {
@@ -267,14 +263,14 @@ export function TeamWidget() {
             all="همه واحدها"
             value={unit}
             onChange={setUnit}
-            options={data.data?.filters?.units || units.map(([id, name]) => ({ id, name }))}
+            options={data.data?.filters?.units || []}
           />
           <TeamFilterPills
             label="فیلتر نقش"
             all="همه نقش‌ها"
             value={role}
             onChange={setRole}
-            options={data.data?.filters?.roles || roles.map(([id, name]) => ({ id, name }))}
+            options={data.data?.filters?.roles || []}
           />
           <TeamFilterPills
             label="مرتب‌سازی"
