@@ -21,3 +21,16 @@ Validation: 11 backend cases passed, including existing initial-project attach
 and ticket-category regressions. Frontend mapper/filter/action tests passed all
 32 cases. Changed-file lint, web typecheck and production build passed. Existing
 native project selection and attachment behavior remains covered by its tests.
+Four additional table-render/status cases passed, including a direct assertion
+that the selected project replaces the outside-project label and that an
+unselected ticket retains its fallback.
+
+Application revision `3220d56cfd56d51387ada92b90676d56787fae09` was published to
+`http://192.168.10.20:2026`. Candidate API hashes (1069 files), web index hash,
+Django checks and the post-release read-only check passed: all three existing
+administrative tickets with a stored project now expose the selected name while
+their native scopes remain unchanged. Main API/web and target proxy IDs/start
+times were unchanged. Private backup and exact preceding Compose configuration:
+`/home/plane/crm-admin-project-20261216`. Application rollback restores that saved
+configuration and recreates only `api worker beat-worker web` with `--no-build
+--no-deps`; it does not restore an old database over later work.

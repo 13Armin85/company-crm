@@ -39,7 +39,7 @@ vi.mock("@plane/ui", async (original) => ({
 }));
 import { WorkTable } from "./work-table";
 
-function renderStatus(scope: "project" | "workspace", readonly = false, locked = false): string {
+function renderStatus(scope: "project" | "workspace", readonly = false, locked = false, projectName?: string): string {
   const field = {
     id: "status-field",
     code: "ticket_status",
@@ -58,7 +58,7 @@ function renderStatus(scope: "project" | "workspace", readonly = false, locked =
     native_fields: [],
     engine_fields: [],
     table_fields: [field],
-    definition: { native: {}, fields: [], columns: ["engine:ticket_status"] },
+    definition: { native: {}, fields: [], columns: ["native:پروژه", "engine:ticket_status"] },
     schema: { entity: "ticket", fields: [], layout: { tabs: [], sections: [] } },
   } as unknown as SurfaceSchema;
   const issue = {
@@ -66,6 +66,7 @@ function renderStatus(scope: "project" | "workspace", readonly = false, locked =
     name: "کار آزمایشی",
     scope,
     projectId: "project",
+    projectName,
     status: "Todo",
     statusCode: "todo",
     ...(scope === "project"
@@ -98,6 +99,13 @@ function renderStatus(scope: "project" | "workspace", readonly = false, locked =
   client.clear();
   return html;
 }
+
+it("displays the selected administrative project and retains the unselected fallback", () => {
+  const selected = renderStatus("workspace", false, false, "پروژه انتخابی اداری");
+  expect(selected).toContain("پروژه انتخابی اداری");
+  expect(selected).not.toContain("خارج از پروژه");
+  expect(renderStatus("workspace")).toContain("خارج از پروژه");
+});
 
 describe("editable work-table status columns", () => {
   beforeEach(() => {

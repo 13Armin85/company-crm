@@ -57,7 +57,7 @@ Existing test edits are preserved; the two environments are not identical mirror
 
 ## Active chart roster release
 
-API revision `a617101a9c1e36510d728b1ad94bb4d41c6abc61` is now active on port 2026,
+API revision `a617101a9c1e36510d728b1ad94bb4d41c6abc61` was activated on port 2026,
 including the worker and beat-worker. Its 1068 API file hashes matched the local
 archive. The web source did not change; the existing verified web image remains.
 Only the three API services were recreated. Main API/web and target web/proxy
@@ -70,3 +70,12 @@ activation. Django checks and the exact-roster read-only verification passed:
 12 eligible idle cards, zero outside-chart cards, and unchanged workload totals
 for each displayed person. An ordinary unprivileged user still receives 403.
 This publication does not activate or run automatic data synchronization.
+
+## Administrative project label follow-up
+
+The current API/web revision is `3220d56cfd56d51387ada92b90676d56787fae09` on
+port 2026. It displays the selected project for legacy administrative tickets
+without changing native scope or access. Candidate file/index hashes, Django
+checks and read-only verification of the three affected existing records passed.
+Backup/evidence: `/home/plane/crm-admin-project-20261216`. Main and the target proxy
+remain unchanged. Details: `docs/architecture/administrative-project-display.md`.
