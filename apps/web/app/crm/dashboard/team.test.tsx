@@ -57,6 +57,24 @@ vi.mock("./api", async (importOriginal) => ({
 import { TeamWidget } from "./team";
 
 describe("dashboard team overview", () => {
+  it("uses organization choices even when they have no visible card", () => {
+    team.filters = {
+      projects: [],
+      units: [{ id: "empty-unit", name: "Organization / Empty team" }],
+      roles: [{ id: "busy-role", name: "Role outside idle results" }],
+    };
+    try {
+      const html = renderToStaticMarkup(
+        <MemoryRouter>
+          <TeamWidget />
+        </MemoryRouter>
+      );
+      expect(html).toContain("Organization / Empty team");
+      expect(html).toContain("Role outside idle results");
+    } finally {
+      delete team.filters;
+    }
+  });
   it("shows team totals, status filters, workload, and current tasks", () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>

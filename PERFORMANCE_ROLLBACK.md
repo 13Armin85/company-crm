@@ -23,3 +23,9 @@ Do not delete volumes, prune images/volumes, reset user preferences, flush Valke
 change production port mappings or run `docker compose down -v`. Database restore
 is a separate incident recovery action requiring an explicit data-loss review;
 it is not part of this application rollback.
+
+One-way synchronization is manual only. Stop invoking its runner to stop data
+propagation. Application-image rollback does not undo successful data merges.
+The private pre-merge target dump is retained separately under
+`/home/plane/crm-one-way-sync-20261216/test-before-first-merge.dump`; do not restore
+it over later test work without reviewing the records that would be replaced.

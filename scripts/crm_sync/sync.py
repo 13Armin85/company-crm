@@ -11,6 +11,7 @@ import sqlite3
 import time
 import tempfile
 import sys
+import uuid
 from pathlib import Path
 
 import psycopg
@@ -56,6 +57,25 @@ def tables(connection):
         return result
 
 
+SOURCE_IDENTITIES = {}
+SOURCE_CONNECTION = None
+SOURCE_OVERRIDES = {}
+TABLE_IDENTITIES = {}
+
+
+def translate(value):
+    if isinstance(value, str):
+        return SOURCE_IDENTITIES.get(value, value)
+    if isinstance(value, dict):
+        return {
+            SOURCE_IDENTITIES.get(key, key): translate(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [translate(item) for item in value]
+    return value
+
+
 def rows(connection, table, key):
     with connection.cursor() as cursor:
         query = sql.SQL("SELECT {}::text,to_jsonb(t) FROM public.{} t").format(
@@ -64,7 +84,269 @@ def rows(connection, table, key):
         if table == "crm_entity_events":
             query += sql.SQL(" WHERE event_type <> 'daily_report.reminder_sent'")
         cursor.execute(query)
-        return dict(cursor.fetchall())
+        data = dict(cursor.fetchall())
+        if connection is SOURCE_CONNECTION:
+            mapped = {}
+            for identity, value in data.items():
+                value = {**value, **SOURCE_OVERRIDES.get((table, identity), {})}
+                scoped = TABLE_IDENTITIES.get((table, identity))
+                if scoped:
+                    value[key] = scoped[1]
+                    identity = scoped[0]
+                mapped[SOURCE_IDENTITIES.get(identity, identity)] = translate(value)
+            return mapped
+        return data
+
+
+def prepare_native_identities(source, target, table_names):
+    global SOURCE_CONNECTION
+    SOURCE_IDENTITIES.clear()
+    SOURCE_OVERRIDES.clear()
+    TABLE_IDENTITIES.clear()
+    SOURCE_CONNECTION = None
+    # These are declared natural identities, never human record numbers.
+    identities = [
+        ("organization_permissions", ("workspace_id", "code")),
+        ("organization_roles", ("workspace_id", "name")),
+        ("organization_role_permissions", ("role_id", "permission_id")),
+        ("user_organization_roles", ("workspace_id", "user_id", "role_id")),
+        ("crm_entity_types", ("workspace_id", "code")),
+        ("crm_lookup_categories", ("workspace_id", "code")),
+        ("crm_lookup_values", ("category_id", "code")),
+        ("crm_field_definitions", ("workspace_id", "code")),
+        ("crm_form_layouts", ("entity_id",)),
+        ("crm_form_versions", ("layout_id", "number")),
+        ("crm_surface_configurations", ("workspace_id", "code")),
+        ("crm_surface_values", ("workspace_id", "code", "object_id")),
+        ("crm_entity_numbering_rules", ("field_id",)),
+        ("issue_assignees", ("issue_id", "assignee_id")),
+        ("project_members", ("project_id", "member_id")),
+        ("workspace_members", ("workspace_id", "member_id")),
+        ("organization_unit_members", ("unit_id", "user_id")),
+        ("crm_workflow_definitions", ("entity_id", "subtype_id", "project_id", "kind")),
+        ("crm_workflow_versions", ("definition_id", "number")),
+    ]
+    for table, columns in identities:
+        if table not in table_names:
+            continue
+        destination_rows = rows(target, table, "id")
+        destination = {
+            tuple(row[name] for name in columns): key
+            for key, row in destination_rows.items()
+            if row.get("deleted_at") is None
+        }
+        for key, raw in rows(source, table, "id").items():
+            row = translate(raw)
+            existing = (
+                destination.get(tuple(row[name] for name in columns))
+                if row.get("deleted_at") is None
+                else None
+            )
+            if (
+                table == "crm_form_versions"
+                and existing
+                and row["schema"] != destination_rows[existing]["schema"]
+            ):
+                digest = hashlib.sha256(
+                    json.dumps(row["schema"], sort_keys=True).encode()
+                ).hexdigest()
+                clone = str(
+                    uuid.uuid5(
+                        uuid.NAMESPACE_URL, "crm-source-form:" + key + ":" + digest
+                    )
+                )
+                SOURCE_IDENTITIES[key] = clone
+                SOURCE_OVERRIDES[(table, key)] = {
+                    "number": 1500000000
+                    + int(hashlib.sha256(clone.encode()).hexdigest()[:7], 16)
+                }
+                continue
+            if table == "crm_workflow_versions":
+                different = existing and any(
+                    row[name] != destination_rows[existing][name]
+                    for name in ("graph", "settings_snapshot")
+                )
+                active_test = any(
+                    item["definition_id"] == row["definition_id"]
+                    and item["status"] in ("published", "draft")
+                    and item["id"] != key
+                    for item in destination_rows.values()
+                )
+                if different or (
+                    not existing
+                    and active_test
+                    and row["status"] in ("published", "draft")
+                ):
+                    # Preserve both immutable graphs. Imported instances point to
+                    # the source graph; independent test defaults stay active.
+                    digest = hashlib.sha256(
+                        json.dumps(
+                            [row["graph"], row["settings_snapshot"]], sort_keys=True
+                        ).encode()
+                    ).hexdigest()
+                    clone = str(
+                        uuid.uuid5(
+                            uuid.NAMESPACE_URL,
+                            "crm-source-workflow:" + key + ":" + digest,
+                        )
+                    )
+                    number = 1500000000 + int(
+                        hashlib.sha256(clone.encode()).hexdigest()[:7], 16
+                    )
+                    SOURCE_IDENTITIES[key] = clone
+                    SOURCE_OVERRIDES[(table, key)] = {
+                        "number": number,
+                        "status": "retired",
+                    }
+                    continue
+            if existing and existing != key:
+                SOURCE_IDENTITIES[key] = existing
+    if "crm_entity_records" in table_names:
+        source_rows = {
+            key: translate(row)
+            for key, row in rows(source, "crm_entity_records", "id").items()
+        }
+        destination = {
+            (row["entity_id"], row["source_id"]): key
+            for key, row in rows(target, "crm_entity_records", "id").items()
+            if row["source_id"]
+        }
+        for key, row in source_rows.items():
+            existing = (
+                destination.get((row["entity_id"], row["source_id"]))
+                if row["source_id"]
+                else None
+            )
+            if existing and existing != key:
+                SOURCE_IDENTITIES[key] = existing
+    SOURCE_CONNECTION = source
+    # Bridge rows may have separate UUIDs despite the same declared unique
+    # relation. Match only constraints made exclusively of foreign-key columns.
+    # Human names, numbers, email addresses and record content are never guessed.
+    with source.cursor() as cursor:
+        cursor.execute("""SELECT t.relname, array_agg(a.attname ORDER BY k.ord)
+            FROM pg_index i JOIN pg_class t ON t.oid=i.indrelid
+            JOIN pg_namespace n ON n.oid=t.relnamespace
+            CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY k(num,ord)
+            JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.num
+            WHERE n.nspname='public' AND i.indisunique AND NOT i.indisprimary
+              AND i.indexprs IS NULL
+            GROUP BY t.relname,i.indexrelid
+            HAVING bool_and(a.attnum IN (SELECT unnest(f.conkey) FROM pg_constraint f WHERE f.conrelid=t.oid AND f.contype='f'))""")
+        bridges = [
+            (table, columns)
+            for table, columns in cursor
+            if table in table_names
+            and table not in {"crm_entity_records", "crm_workflow_versions"}
+        ]
+    for _ in range(3):
+        for table, columns in bridges:
+            key = table_names[table]
+            target_rows = rows(target, table, key)
+            destination = {
+                tuple(row[name] for name in columns): identity
+                for identity, row in target_rows.items()
+                if row.get("deleted_at") is None
+                and all(row[name] is not None for name in columns)
+            }
+            for identity, row in rows(source, table, key).items():
+                original = row[key]
+                existing = (
+                    destination.get(tuple(row[name] for name in columns))
+                    if row.get("deleted_at") is None
+                    else None
+                )
+                if (
+                    existing
+                    and existing != identity
+                    and original not in SOURCE_IDENTITIES
+                ):
+                    if isinstance(original, int):
+                        TABLE_IDENTITIES[(table, identity)] = (
+                            existing,
+                            target_rows[existing][key],
+                        )
+                    else:
+                        SOURCE_IDENTITIES[original] = existing
+    return len(SOURCE_IDENTITIES)
+
+
+def renumber_test_conflicts(source, target, table_names):
+    required = {"crm_entity_records", "crm_entity_number_values", "issues"}
+    if not required.issubset(table_names):
+        return 0
+    original = rows(source, "crm_entity_records", "id")
+    originals = {(row["entity_id"], row["number"]) for row in original.values()}
+    source_issues = rows(source, "issues", "id")
+    test_records = rows(target, "crm_entity_records", "id")
+    reservations = rows(source, "crm_entity_number_values", "id")
+    test_reservations = rows(target, "crm_entity_number_values", "id")
+    reserved = {
+        (row["rule_id"], row["value"]): row["record_id"]
+        for row in reservations.values()
+    }
+    conflicts = {
+        key
+        for key, row in test_records.items()
+        if key not in original and (row["entity_id"], row["number"]) in originals
+    }
+    conflicts |= {
+        row["record_id"]
+        for row in test_reservations.values()
+        if (row["rule_id"], row["value"]) in reserved
+        and reserved[(row["rule_id"], row["value"])] != row["record_id"]
+    }
+    with target.cursor() as cursor:
+        for key in sorted(conflicts):
+            record = test_records[key]
+            if key in original:
+                raise RuntimeError(
+                    "Number conflict involves a shared record; manual resolution required"
+                )
+            value = (
+                "TEST-"
+                + record["number"][:100]
+                + "-"
+                + hashlib.sha256(key.encode()).hexdigest()[:8]
+            )
+            cursor.execute(
+                "UPDATE crm_entity_records SET number=%s, revision=revision+1 WHERE id=%s AND number=%s",
+                (value, key, record["number"]),
+            )
+            if cursor.rowcount != 1:
+                raise RuntimeError("Concurrent renumbering; retry")
+            cursor.execute(
+                "UPDATE crm_entity_number_values SET value=%s WHERE record_id=%s",
+                (value, key),
+            )
+        source_sequences = {
+            (row["workspace_id"], row["sequence_id"])
+            for row in source_issues.values()
+            if row["project_id"] is None
+        }
+        test_issues = rows(target, "issues", "id")
+        numeric = 0
+        for key, row in test_issues.items():
+            if (
+                key not in source_issues
+                and row["project_id"] is None
+                and (row["workspace_id"], row["sequence_id"]) in source_sequences
+            ):
+                candidate = 1500000000 + int(
+                    hashlib.sha256(key.encode()).hexdigest()[:7], 16
+                )
+                cursor.execute(
+                    "UPDATE issues SET sequence_id=%s WHERE id=%s AND sequence_id=%s",
+                    (candidate, key, row["sequence_id"]),
+                )
+                if cursor.rowcount != 1:
+                    raise RuntimeError("Concurrent issue renumbering; retry")
+                cursor.execute(
+                    "UPDATE issue_sequences SET sequence=%s WHERE issue_id=%s",
+                    (candidate, key),
+                )
+                numeric += 1
+    return len(conflicts) + numeric
 
 
 def main():
@@ -102,6 +384,13 @@ def main():
                 "Source/target schema table mismatch; no merge performed"
             )
         snapshots = {}
+        report["native_identities_matched"] = prepare_native_identities(
+            source, target, source_tables
+        )
+        if config.get("renumber_test_conflicts"):
+            report["test_numbers_namespaced"] = renumber_test_conflicts(
+                source, target, source_tables
+            )
         for table, key in source_tables.items():
             current, destination = rows(source, table, key), rows(target, table, key)
             previous = {
@@ -114,6 +403,17 @@ def main():
             report["tables"] += 1
             for row_key, record in current.items():
                 existing = destination.get(row_key)
+                if (
+                    table == "crm_entity_number_values"
+                    and existing is None
+                    and any(
+                        row["rule_id"] == record["rule_id"]
+                        and row["record_id"] == record["record_id"]
+                        and row["value"] == record["value"]
+                        for row in destination.values()
+                    )
+                ):
+                    continue  # The identical logical reservation already exists under a test ID.
                 # Local deletion is an independent test change; do not resurrect it.
                 if existing is None and row_key in previous:
                     if record != previous[row_key]:

@@ -40,3 +40,17 @@ Activation scripts include a failure trap restoring the exact saved target
 Compose document and previous application images. Deployment status and final
 commit identity are recorded after completion; preparation alone is not proof
 that activation happened.
+
+## Completed release
+
+Application revision `d402f76628baa31490566dde43c17bf5d2fe5e19` is running on
+port 2026. API/web health, Django checks, exact source/artifact hashes, public
+login/CSRF/assets and read-only category/report/organization checks passed.
+The main API/web image IDs and start timestamps are unchanged. Later commits
+contain synchronization tooling, tests and evidence; they do not imply a main
+application deployment.
+
+The one-way merge is **manual only**, explicitly selected by the user. No systemd
+timer or persistent sync service is installed. See `scripts/crm_sync/README.md`
+for the manual commands, conflict policy and retained private target backup.
+Existing test edits are preserved; the two environments are not identical mirrors.

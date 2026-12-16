@@ -80,15 +80,44 @@
   Existing `team_scope` restrictions are retained.
 - The team-widget frontend test passed; web lint, typecheck and production build
   passed after removing card-derived fallback choices.
-- Seven pure merge tests and an integration run against two disposable PostgreSQL
+- Ten merge/identity unit tests and an integration run against two disposable PostgreSQL
   databases passed: independent JSON edits, source inserts, sequence safety,
   conflicting edits, deletion retention and atomic rollback on unique collisions.
+  Numeric bridge IDs, native identity matching, pinned snapshots and test-only
+  renumbering also have regression coverage.
 - The preceding combined unit/workflow process stopped after 29 successful batch
-  scenarios; it is not reported as a completed suite. The remaining cases are
-  being completed in a separate run.
+  scenarios; it is not reported as a completed suite. The completion run passed
+  the remaining three scenarios, all ticket-operation, role-condition and
+  administrative-status cases, and completed with **3531 passed / one failed**.
+  Its storage filename assertion expects `/` while Windows returns `\` in that
+  unchanged implementation. This platform-specific failure is not counted as a
+  pass. Across the two runs all 32 batch scenarios emitted their success marker
+  (256 instances and 1920 successful mutations).
 - Server merge attempts stopped and rolled back on independently generated daily
   reminder receipts and then duplicate reserved record numbers. Reminder receipts
-  are now excluded as environment runtime state. No sync timer is active pending
-  the user's choice for numbering conflicts.
+  are now excluded as environment runtime state. With the authorized `TEST-`
+  policy and identity matching, a complete merge passed. It preserved 1311
+  differing field values. A later repeat exposed numeric bridge-row identity
+  handling, which was fixed and covered by the disposable PostgreSQL test.
+  The next manual run passed: zero inserts, 33 updates and zero conflicts.
+  Physical removals are never propagated through independent test data.
+  The user selected manual operation only; no automatic timer/service is installed.
 
-Additional completed workflow and activation evidence is appended after execution.
+## Published target verification
+
+Application revision `d402f76628baa31490566dde43c17bf5d2fe5e19` was activated on
+`http://192.168.10.20:2026` only. All 1068 packaged API files and the served web
+index matched their source/artifact hashes. API and web are healthy; worker and
+beat-worker use the same API image. Django system checks passed.
+
+Read-only checks on the actual target returned 25 work rows with ticket types,
+the category column in both surfaces, no workflow-decision suggestions, and all
+eight active organization units with correct unit-membership filtering across
+12 current idle cards. Main API/web image IDs and start timestamps remained
+identical. No automatic synchronization units exist on the server.
+
+The real login page passed headless Edge checks at 1280/390/320 px, obtained its
+CSRF token, kept API/auth requests on port 2026, served hashed scripts with
+immutable caching, returned 404 for a missing asset, and had no page errors or
+document overflow. The first browser probe assumed a `script[src]` loader while
+the SPA uses imports; the corrected probe checks an actual downloaded script.

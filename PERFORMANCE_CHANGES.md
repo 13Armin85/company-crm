@@ -11,9 +11,14 @@ stored parent links. The frontend no longer invents filter options from cards.
 
 The requested one-way data merge is implemented in `scripts/crm_sync/` with
 read-only source snapshots, recursive JSON-field merging, test-side conflict
-preservation, private baselines and one-way attachment copying. Activation is
-pending resolution of existing independently reserved duplicate record numbers;
-failed server attempts rolled back their database transaction.
+preservation, private baselines and one-way attachment copying. The first merge
+inserted 5871 rows; the successful follow-up inserted none and applied 33 updates.
+One test-only reserved number received the authorized `TEST-` prefix. Shared
+native identifiers and independent test records remain intact. Immutable source
+workflow/form snapshots retain separate identities when test snapshots differ.
+The user explicitly selected **manual operation only**: no timer or persistent
+service is installed, and main changes do not propagate until the next manual run.
+Earlier failed merge attempts rolled back their database transaction.
 
 ## Product fixes
 
