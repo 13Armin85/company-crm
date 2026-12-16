@@ -1,5 +1,37 @@
 # Performance verification — 2026-12-16
 
+## Latest production and test publication
+
+The user's explicit dual-publication request was completed with runtime revision
+`b628f4777e7e5a9f6f4ed5851ae044bb0f0624d9` on both existing origins. This was a
+deployment of the tested code, with no new product-code edits or database sync.
+Both candidates and both live environments passed:
+
+- 1069 API content hashes, executable entrypoint/LF/syntax checks, no pending
+  migrations and Django system checks.
+- Exact organizational roster and workload verification; no outside-chart cards.
+- Ticket-type columns in both work scopes, no workflow-decision suggestions and
+  all three visible legacy administrative project labels in each environment.
+- Healthy API/web, matching source revision across API/workers/web, and one
+  Celery worker reply per environment.
+- Public index hashes, instances endpoint and unauthenticated current-user 401.
+- Independent real-browser login/CSRF checks on main and test, same-origin API,
+  immutable scripts, missing-asset 404, no page errors and no document overflow
+  at 1280/390/320 px.
+- Preserved per-environment URLs, settings, database/broker/storage connections,
+  secrets and worker counts; unrelated container identities/start times and all
+  proxy port bindings unchanged. No secret values were copied to GitHub.
+
+The first production attempt failed before starting the new API because the
+Windows-generated tar omitted executable modes. Automatic rollback was verified
+healthy on both prior application pairs. The packager now uses Git's recorded
+file modes; strengthened preflight and the subsequent full activation passed.
+A browser probe during rollback timed out waiting for CSRF; both final steady
+state browser probes passed. These interrupted checks are not claimed as passes.
+
+Earlier broad-suite/environment limitations below remain historical evidence;
+this deployment does not claim that every unrelated test or P95 target passes.
+
 ## Completed checks
 
 - Full monorepo `pnpm check:lint`: passed with the repository's existing warning

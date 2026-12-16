@@ -1,6 +1,24 @@
 # Rollback — application images only
 
-## Most recent API roster follow-up
+## Latest production and test publication
+
+Private release directory: `/home/plane/crm-both-release-20261216`.
+
+1. Restore `production.before.yml` to
+   `/home/plane/company-crm-releases/release-20261130/release-20261130.override.yml`.
+   Validate using the existing `compose-20261130.sh` wrapper, then run its
+   `up -d --no-build --no-deps --wait api worker beat-worker web` command.
+2. Restore `test.before.json` to `/home/plane/company-crm-test-20261208/compose.yml`.
+   Validate and run `docker compose -p plane-test -f compose.yml up -d --no-build
+--no-deps --wait api worker beat-worker web` from that directory.
+3. Check both public origins, application health and login. Compare all unrelated
+   container IDs/start times/port bindings with `stable.before.json`.
+
+Retain previous image tags and validated `production.before.dump` /
+`test.before.dump`. Do not restore those dumps over subsequent user work during
+an ordinary code rollback. Keep the proxies, volumes and infrastructure running.
+
+## Earlier API roster follow-up
 
 Restore `/home/plane/crm-org-roster-20261216/compose.before.yml` to the target
 `/home/plane/company-crm-test-20261208/compose.yml`, validate it, and recreate only
