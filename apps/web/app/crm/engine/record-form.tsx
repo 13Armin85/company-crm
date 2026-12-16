@@ -1,4 +1,5 @@
 import { visibleFormLayout } from "./form-layout";
+import { changedCreationScope, creationFormValues } from "./form-defaults";
 import { DurationInput } from "../ticket/duration-input";
 import { durationError } from "../ticket/duration";
 import { reconcileReadonlyFields } from "./record-sync";
@@ -211,12 +212,11 @@ export function EngineRecordForm({
       (code === "ticket" && !id && (Number(durationDays) !== 0 || Number(durationHours) !== 0)));
   useEffect(() => {
     if (!schema || (id && !record)) return;
-    const loaded = { ...schema.defaults, ...(record?.values || initialValues) };
+    const loaded = record ? { ...schema.defaults, ...record.values } : creationFormValues(schema, initialValues);
     const changedOutside =
       readyKey === key &&
-      record &&
       !dirty &&
-      (record.revision !== baseline.revision || JSON.stringify(loaded) !== JSON.stringify(baseline.values));
+      (record?.revision !== baseline.revision || JSON.stringify(loaded) !== JSON.stringify(baseline.values));
     if (readyKey === key && !changedOutside) {
       if (record && dirty) {
         const synchronized = reconcileReadonlyFields(schema, values, baseline.values, loaded);
@@ -389,7 +389,7 @@ export function EngineRecordForm({
           )}
           values={values}
           onChange={(next) => {
-            setValues(next);
+            setValues(id ? next : changedCreationScope(schema, values, next));
           }}
           errors={errors}
           disabled={!canEdit || mutation.isPending}

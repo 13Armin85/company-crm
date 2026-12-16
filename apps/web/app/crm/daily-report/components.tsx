@@ -245,7 +245,7 @@ function LinkPicker({
                   project: null,
                   worked_seconds: ticket.worked_seconds,
                   time_source: ticket.time_source,
-                  ...(!item.start_time && !item.end_time && reportDate ? reportInterval(ticket, reportDate) : {}),
+                  ...(reportDate ? reportInterval(ticket, reportDate) : { start_time: null, end_time: null }),
                 });
                 setOpen(false);
               }}

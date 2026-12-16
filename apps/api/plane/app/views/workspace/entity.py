@@ -597,6 +597,9 @@ class EngineSchemaEndpoint(EngineAPIView):
             for field in schema["fields"]
             if field["is_active"] and not field["config"].get("readonly")
         }
+        if native is None and entity.adapter in {'ticket','task'}:
+            from plane.app.services.work_status_defaults import add_project_defaults
+            add_project_defaults(schema, entity.workspace)
         if entity.adapter == "ticket" and native is None:
             from plane.app.services.production_deadline import production_recipients
 

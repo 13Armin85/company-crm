@@ -605,6 +605,16 @@ def default_value(field, user, entity=None):
         return role.role.name if role else None
     if "default" in config:
         return config["default"]
+    # Unified ticket status is a provider, so it has no direct lookup FK.
+    if config.get('provider') == 'work_states':
+        workspace = entity.workspace if entity is not None else user._engine_workspace
+        option = LookupValue.objects.filter(
+            category__workspace=workspace, category__code='task-status',
+            category__is_active=True, is_default=True, is_active=True,
+        ).first()
+        if option:
+            return option.code
+        return 'todo' if LookupValue.objects.filter(category__workspace=workspace,category__code='task-status',category__is_active=True,code='todo',is_active=True).exists() else None
     if field.get("lookup"):
         option = LookupValue.objects.filter(
             category__workspace=user._engine_workspace,

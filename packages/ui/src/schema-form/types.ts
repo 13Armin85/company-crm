@@ -42,6 +42,8 @@ export type Formula =
   | { dynamic: "today" }
   | { op: "add" | "subtract" | "multiply" | "divide" | "date_diff"; args: [Formula, Formula] };
 export interface FieldConfig {
+  /** Evaluated creation default per parent scope; empty key means no parent. */
+  scope_defaults?: Record<string, FieldValue>;
   condition_aliases?: Record<string, string>;
   /** Relation fields: the EntityRelation they belong to and its per-link field definitions. */
   relation_id?: string;

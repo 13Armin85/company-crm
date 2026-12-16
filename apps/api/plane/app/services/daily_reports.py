@@ -753,6 +753,8 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
             if interval:
                 starts = datetime.fromisoformat(interval["starts_at"])
                 ends = datetime.fromisoformat(interval["ends_at"])
+                if ends > now:
+                    raise ValidationError({'items':'تماس تلفنی هنوز پایان نیافته است؛ زمان آینده در گزارش روزانه ثبت نمی‌شود.'})
                 if shared or not item["start_time"]:
                     item.update(start_time=starts.time(), end_time=ends.time(),
                                 worked_seconds=int((ends-starts).total_seconds()), time_source="phone")
@@ -976,6 +978,14 @@ def work_options(workspace, actor, query="", request=None, now=None, day=None):
         ).only("source_id", "number", "data")
     }
     from .entity_issue_types import report_phone_interval
+    phone_intervals = {key: report_phone_interval(record.data, workspace, day) for key,record in records.items()}
+    def ticket_time(issue_id):
+        interval = phone_intervals.get(issue_id) or {}
+        if interval:
+            starts = datetime.fromisoformat(interval['starts_at'])
+            ends = datetime.fromisoformat(interval['ends_at'])
+            return {**interval, 'worked_seconds':int((ends-starts).total_seconds()),'time_source':'phone'}
+        return {'worked_seconds':worked.get(issue_id,0),'time_source':'timer'}
 
     numbers = {key: record.number for key, record in records.items()}
     from .ticket_core import CATEGORY_TITLES, category_of
@@ -992,10 +1002,8 @@ def work_options(workspace, actor, query="", request=None, now=None, day=None):
                 "number": numbers.get(row.id) or f"#{row.sequence_id}",
                 "title": row.name,
                 "status": CATEGORY_TITLES[category_of(row)],
-                "worked_seconds": worked.get(row.id, 0),
-                "time_source": "phone" if row.id in records and report_phone_interval(records[row.id].data, workspace, day) else "timer",
                 "project": {"id": str(row.project_id), "name": row.project.name} if row.project_id else None,
-                **(report_phone_interval(records[row.id].data, workspace, day) if row.id in records else {}),
+                **ticket_time(row.id),
             }
             for row in rows
         ],

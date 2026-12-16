@@ -179,6 +179,11 @@ class LookupValueSerializer(ScopedDefinitionSerializer):
         return value
 
     def validate(self, attrs):
+        active = attrs.get('is_active', self.instance.is_active if self.instance else True)
+        if not active and attrs.get('is_default'):
+            raise serializers.ValidationError({'is_default':'گزینهٔ غیرفعال نمی‌تواند پیش‌فرض ورودی باشد.'})
+        if not active and self.instance and self.instance.is_default:
+            attrs['is_default'] = False
         if self.instance and "category" in attrs and attrs["category"] != self.instance.category:
             raise serializers.ValidationError("لیست پایه مقدار پس از ایجاد قابل تغییر نیست.")
         category = attrs.get("category", self.instance.category if self.instance else None)
