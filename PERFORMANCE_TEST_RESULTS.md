@@ -73,6 +73,15 @@
 
 ## Organization and merge follow-up
 
+The subsequent active-roster regression completed with **20 passed**. It covers
+chart-only people and role choices, inactive memberships/units/workspace users,
+managers, multiple units, descendants, project intersection, no-workload execution
+for an empty chart, current assignment authority and detail permissions. Two old
+company-wide detail expectations were revised for the explicit chart-only
+requirement: an out-of-chart person must be excluded, and a manager's readable
+subordinate still does not grant management actions. The existing member scope
+was not broadened. Python formatting and critical static checks passed.
+
 - New organization-filter cases passed, including empty units, stable options,
   multi-unit membership, managers and descendant filtering. With existing card
   count/detail tests the run had 10 passes and two failures in older expectations

@@ -185,7 +185,7 @@ def company_administrators(workspace):
     ]
 
 
-def company_workload(workspace, *, now=None, project_ids=None):
+def company_workload(workspace, *, now=None, project_ids=None, user_ids=None):
     """Count current assignments in bulk, using the same deadlines as work lists."""
     from .ticket_core import open_q, overdue_q
 
@@ -202,6 +202,8 @@ def company_workload(workspace, *, now=None, project_ids=None):
     doing = Q(project__isnull=False, state__name="در حال انجام") | Q(project__isnull=True, status="in_progress")
     # Transfer one aggregate per recipient, not every open ticket and assignment.
     assignments = IssueAssignee.objects.filter(workspace=workspace, issue_id__in=queryset.values("id"))
+    if user_ids is not None:
+        assignments = assignments.filter(assignee_id__in=user_ids)
     grouped = (
         assignments.order_by()
         .values("assignee_id")
@@ -220,6 +222,8 @@ def company_workload(workspace, *, now=None, project_ids=None):
         result[row["assignee_id"]] = {key: row[key] for key in ("open_count", "in_progress_count", "overdue_count")}
     # Active relation rows remain authoritative; direct assignment is a fallback.
     active = IssueAssignee.objects.filter(issue_id=OuterRef("pk"))
+    if user_ids is not None:
+        queryset = queryset.filter(assignee_id__in=user_ids)
     direct = (
         queryset.exclude(assignee_id=None)
         .filter(~Exists(active))
@@ -260,27 +264,44 @@ def organization_memberships(workspace):
     return units, memberships, paths
 
 
-def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None, organization=None):
-    """Company-wide availability without exposing unrelated task titles."""
-
-    now = now or timezone.now()
-    admins = admin_ids if admin_ids is not None else {user.id for user in company_administrators(workspace)}
-    workloads = company_workload(workspace, now=now, project_ids=project_ids)
-    busy = {uid for uid, counts in workloads.items() if counts["in_progress_count"]}
-    member_rows = WorkspaceMember.objects.filter(
+def organization_people(workspace, memberships, *, project_ids=None, user_ids=None):
+    """Intersect chart membership with the existing company/project read scope."""
+    people = WorkspaceMember.objects.filter(
         workspace=workspace,
         is_active=True,
         member__is_active=True,
         member__is_bot=False,
-    ).exclude(member_id__in=admins | busy)
+        member_id__in=[uid for uid, units in memberships.items() if units],
+    )
     if user_ids is not None:
-        member_rows = member_rows.filter(member_id__in=user_ids)
+        people = people.filter(member_id__in=user_ids)
     if project_ids is not None:
         from plane.db.models import ProjectMember
 
-        member_rows = member_rows.filter(
-            member_id__in=ProjectMember.objects.filter(project_id__in=project_ids, is_active=True).values("member_id")
+        people = people.filter(
+            member_id__in=ProjectMember.objects.filter(
+                workspace=workspace,
+                project_id__in=project_ids,
+                is_active=True,
+            ).values("member_id")
         )
+    return people
+
+
+def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None, organization=None):
+    """Availability for active chart members within the existing read scope."""
+
+    now = now or timezone.now()
+    units, memberships, paths = organization if organization is not None else organization_memberships(workspace)
+    if not any(memberships.values()):
+        return []
+    admins = admin_ids if admin_ids is not None else {user.id for user in company_administrators(workspace)}
+    member_rows = organization_people(workspace, memberships, project_ids=project_ids, user_ids=user_ids).exclude(
+        member_id__in=admins
+    )
+    workloads = company_workload(workspace, now=now, project_ids=project_ids, user_ids=member_rows.values("member_id"))
+    busy = {uid for uid, counts in workloads.items() if counts["in_progress_count"]}
+    member_rows = member_rows.exclude(member_id__in=busy)
     members = list(
         member_rows.select_related("member", "member__avatar_asset").order_by("member__display_name", "member_id")
     )
@@ -291,7 +312,6 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None,
         workspace=workspace, user_id__in=ids, is_active=True, role__is_active=True
     ).select_related("role"):
         roles[row.user_id].append({"id": str(row.role_id), "name": row.role.name})
-    units, memberships, paths = organization if organization is not None else organization_memberships(workspace)
     events = EntityEvent.objects.filter(workspace=workspace, created_by_id__in=ids)
     if project_ids is not None:
         events = events.filter(
@@ -376,19 +396,7 @@ def team_cards(workspace, manager, request=None, options=None):
     cards = idle_company_cards(
         workspace, project_ids=project_ids, user_ids=user_ids, organization=(units, memberships, paths)
     )
-    people = WorkspaceMember.objects.filter(
-        workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False
-    )
-    if user_ids is not None:
-        people = people.filter(member_id__in=user_ids)
-    if project_ids is not None:
-        from plane.db.models import ProjectMember
-
-        people = people.filter(
-            member_id__in=ProjectMember.objects.filter(
-                workspace=workspace, project_id__in=project_ids, is_active=True
-            ).values("member_id")
-        )
+    people = organization_people(workspace, memberships, project_ids=project_ids, user_ids=user_ids)
     people_ids = set(people.values_list("member_id", flat=True))
     visible_units = (
         set(units)

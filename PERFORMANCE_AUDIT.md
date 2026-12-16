@@ -1,5 +1,20 @@
 # Performance audit — 2026-12-16
 
+## Active organization roster follow-up
+
+The repeated performance attachment has the same normalized text as the prior
+35-section guide. Existing performance/security changes remain in the release.
+The additional roster requirement is explicit: team cards now intersect active
+workspace membership with active organization-unit membership or unit management.
+A role alone, project membership alone or membership in a disabled unit does not
+create a card. Existing administrator/busy-user exclusions and viewer scope remain.
+
+Workload aggregates use that same people queryset as a SQL subquery. They no
+longer return counts for unrelated users. The authoritative assignment check
+still considers all assignments before applying the direct-assignee fallback.
+An empty chart skips workload and presence queries. Organization edits are read
+again on the next request, without a shared or long-lived roster cache.
+
 ## Scope and evidence
 
 The requested deployment target is **192.168.10.20:2026**, Compose project

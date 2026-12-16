@@ -2,6 +2,13 @@
 
 ## Organization filter follow-up
 
+The subsequent roster correction also limits cards and role options to people
+actually recorded as active unit members or managers in this workspace. The
+same roster is used by detail lookups and daily idle summaries. Project and
+manager scopes remain an intersection, never a way to include non-chart users.
+Workload aggregates now accept an optional people queryset, keeping unrelated
+assignments out of their results without adding a separate roster query.
+
 Team-card unit choices now come from the active organization chart, including
 empty units and parent paths. Scoped viewers see the units of authorized people
 and their ancestors. Role choices come from active assignments of scoped people,
