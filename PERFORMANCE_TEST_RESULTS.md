@@ -102,6 +102,10 @@
   The next manual run passed: zero inserts, 33 updates and zero conflicts.
   Physical removals are never propagated through independent test data.
   The user selected manual operation only; no automatic timer/service is installed.
+  The final tool revision also preserved independently pinned form schemas; its
+  manual run imported 13 additional rows, retained three conflicting field values,
+  and completed successfully. Missing prior snapshot keys include remapped
+  identities; their reported count is not evidence of physical source deletions.
 
 ## Published target verification
 
