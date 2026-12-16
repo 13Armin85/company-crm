@@ -15,6 +15,49 @@ still considers all assignments before applying the direct-assignee fallback.
 An empty chart skips workload and presence queries. Organization edits are read
 again on the next request, without a shared or long-lived roster cache.
 
+## Coverage of the 35-section instruction
+
+This maps the supplied instruction to concrete release evidence. A measured
+improvement is not treated as proof that every module or numerical target passes.
+
+| Section                         | Implementation, evidence, or explicit limit                                                                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1 — Preserve behavior           | Authorization boundaries retained; the requested chart-only roster is an explicit product correction, covered by 20 passing cases.                                             |
+| 2 — Diagnose delays             | Target-side read-only role profiles, database snapshot and synthetic export/concurrency measurements recorded.                                                                 |
+| 3 — Performance goals           | Query-count/export improvements measured; universal latency, CPU and RAM reduction targets are not claimed.                                                                    |
+| 4 — Source/dependencies         | Monorepo builds and affected hot paths reviewed on isolated branches; a manual review of every line of every module is not claimed.                                            |
+| 5 — Differences between users   | Administrator, manager and ordinary-member profiles; permission/exception/session regressions covered in the earlier runs. Different physical client machines were not tested. |
+| 6 — Authentication/session      | Current-user/CSRF deduplication retains navigation verification, cancellation, account switching and BFCache isolation.                                                        |
+| 7 — RBAC                        | Request-local permission and organization reuse; no account-specific shared cache and no permission relaxation.                                                                |
+| 8 — Ticket queries              | Scoped visibility, authoritative assignments, lean counters and SQL-scoped chart workload.                                                                                     |
+| 9 — PostgreSQL                  | Read-only EXPLAIN and query counts; relation descriptors/exports avoid repeated schema construction.                                                                           |
+| 10 — Indexes                    | Existing target index inventory reviewed; no speculative index or migration justified for the measured small database.                                                         |
+| 11 — Persian search/filters     | Existing Persian search and identifier semantics retained; ticket-category filtering uses authorized server rows. No unmeasured search-engine replacement.                     |
+| 12 — Table APIs                 | Category values/options/exports and field masking covered; pagination limits retained.                                                                                         |
+| 13 — Separate rows/counts       | Existing count envelopes and row requests stay separate; irrelevant field-policy work skipped for count-only responses.                                                        |
+| 14 — Client cache               | Stable query keys, private cancellation, targeted invalidation and session isolation tests.                                                                                    |
+| 15 — Prefetch                   | Existing bounded loading and route splitting retained; no speculative private-data or full-database preload.                                                                   |
+| 16 — Rendering                  | Bounded date formatters/stable options and widget layout request tests; actual browser checks at 1280/390/320 px.                                                              |
+| 17 — State                      | Existing state providers retained; cache identity/invalidation changes tested without replacing state-management dependencies.                                                 |
+| 18 — Dashboard                  | Two workload aggregates, stable widget requests, chart-derived filters and chart-only card roster.                                                                             |
+| 19 — Application shell          | Route/session safety retained; no navigation-verification removal without an equivalent security proof.                                                                        |
+| 20 — Bundles                    | Full monorepo production build passed previously; the roster follow-up changes backend code only. No unmeasured bundle-size reduction percentage.                              |
+| 21 — Redis/Valkey               | Existing persistence, capacity, session and eviction configuration preserved; absent native-test Redis integration remains documented.                                         |
+| 22 — Payloads                   | Lean field selection retained; the requested category adds a small payload rather than an invented response-size reduction.                                                    |
+| 23 — Caddy/network              | Limiter ordering corrected; assets/pages have separate budgets; compression, security headers, immutable assets and missing-asset 404 verified.                                |
+| 24 — PWA                        | Private API/session safety preserved; browser asset/cache checks and prior PWA regressions retained.                                                                           |
+| 25 — Linux/containers           | Existing resource budgets, networks, volumes and port mappings preserved; target-only images with backup/rollback.                                                             |
+| 26 — Real time                  | Existing websocket/notification protocols retained; a separate room/concurrent-connection benchmark has not been completed.                                                    |
+| 27 — Monitoring                 | Opt-in sampled numeric API/SQL timings; no SQL text, customer values, cookies or actual request paths logged by the monitor.                                                   |
+| 28 — Load testing               | Populated 1000-record/10–100-user matrix and 10k export benchmark completed. A 100k matrix and physical-client lab are not completed.                                          |
+| 29 — Existing performance tests | Existing 10k query/time/export assertions retained and passed; no threshold inflation.                                                                                         |
+| 30 — Numerical targets          | Saturated synthetic P95 targets remain unmet; exact observed percentiles are published in the benchmark report.                                                                |
+| 31 — Feature regression         | Broad previous API/frontend runs and their remaining failures are recorded; the new roster suite passes all 20 cases.                                                          |
+| 32 — Quality checks             | Full lint/types/build evidence retained; pre-existing unrelated formatting and environment/platform test failures remain explicit.                                             |
+| 33 — Order of changes           | Evidence before changes, isolated branches, focused tests, source hashes and target-only deployment.                                                                           |
+| 34 — Documentation              | Six root performance reports contain changes, measurements, tests, deployment and rollback evidence.                                                                           |
+| 35 — Final constraints          | No production-stack publish, registry push, destructive cleanup, permission bypass or automatic data sync. Manual sync remains the user's selected mode.                       |
+
 ## Scope and evidence
 
 The requested deployment target is **192.168.10.20:2026**, Compose project

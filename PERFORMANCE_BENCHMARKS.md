@@ -1,5 +1,23 @@
 # Performance benchmarks — 2026-12-16
 
+## Active chart roster follow-up
+
+Fresh read-only profiles used the same target database, one CPU, three roles and
+three samples per role. Means below exclude the first sample. This small database
+already had all 12 displayed idle people in the chart, so card counts stayed 12.
+
+| Role            | Queries before / after | Warm ms before / after | HTTP status |
+| --------------- | ---------------------- | ---------------------- | ----------- |
+| Administrator   | 76 / 76                | 592.04 / 607.61        | 200         |
+| Manager         | 77 / 77                | 652.03 / 624.07        | 200         |
+| Ordinary member | 13 / 13                | 93.83 / 98.28          | 403         |
+
+This follow-up establishes chart-only roster correctness and bounds workload
+aggregation by the authorized chart people. It does **not** establish a latency
+improvement in this small sample; timing changes can reflect shared-host noise.
+The focused regression suite verifies that scoped aggregate results equal the
+original counts and that unrelated assignment rows do not enable legacy fallback.
+
 ## Server comparison
 
 The installed target and candidate used the same `plane-test` database, network,

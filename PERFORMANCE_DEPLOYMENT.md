@@ -43,8 +43,8 @@ that activation happened.
 
 ## Completed release
 
-Application revision `d402f76628baa31490566dde43c17bf5d2fe5e19` is running on
-port 2026. API/web health, Django checks, exact source/artifact hashes, public
+The initial application revision `d402f76628baa31490566dde43c17bf5d2fe5e19` was
+published on port 2026. API/web health, Django checks, exact source/artifact hashes, public
 login/CSRF/assets and read-only category/report/organization checks passed.
 The main API/web image IDs and start timestamps are unchanged. Later commits
 contain synchronization tooling, tests and evidence; they do not imply a main
@@ -54,3 +54,19 @@ The one-way merge is **manual only**, explicitly selected by the user. No system
 timer or persistent sync service is installed. See `scripts/crm_sync/README.md`
 for the manual commands, conflict policy and retained private target backup.
 Existing test edits are preserved; the two environments are not identical mirrors.
+
+## Active chart roster release
+
+API revision `a617101a9c1e36510d728b1ad94bb4d41c6abc61` is now active on port 2026,
+including the worker and beat-worker. Its 1068 API file hashes matched the local
+archive. The web source did not change; the existing verified web image remains.
+Only the three API services were recreated. Main API/web and target web/proxy
+image IDs and start timestamps remained unchanged.
+
+Private backup/evidence directory: `/home/plane/crm-org-roster-20261216`.
+The saved Compose document and target database dump were validated before
+activation. Django checks and the exact-roster read-only verification passed:
+25 active company accounts, 24 people recorded in the active chart, eight units,
+12 eligible idle cards, zero outside-chart cards, and unchanged workload totals
+for each displayed person. An ordinary unprivileged user still receives 403.
+This publication does not activate or run automatic data synchronization.

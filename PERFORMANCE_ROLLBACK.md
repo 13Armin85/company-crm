@@ -1,5 +1,16 @@
 # Rollback — application images only
 
+## Most recent API roster follow-up
+
+Restore `/home/plane/crm-org-roster-20261216/compose.before.yml` to the target
+`/home/plane/company-crm-test-20261208/compose.yml`, validate it, and recreate only
+`api worker beat-worker` with `--no-build --no-deps`. This restores the preceding
+verified API image. Keep the existing web/proxy and all data volumes. The private
+target dump for this release is `database.before.dump` in that release directory;
+normal application rollback does not restore it over later saved work.
+
+## Earlier full application release
+
 This release adds no schema migration or destructive data change. Normal rollback
 restores application images/configuration; it does not restore an old database
 over work saved since deployment.

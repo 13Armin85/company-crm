@@ -118,6 +118,17 @@ was not broadened. Python formatting and critical static checks passed.
 
 ## Published target verification
 
+The later chart-only roster revision `a617101a9c1e36510d728b1ad94bb4d41c6abc61`
+passed Django checks and exact-set verification after activation on port 2026:
+12 eligible idle cards, eight active units, 24 chart people among 25 active
+company users, zero outside-chart cards, and aggregate counts equal to the full
+workload calculation for every displayed person. The focused suite passed all
+20 cases. Main API/web and target web/proxy start times and images were unchanged.
+All 1068 candidate API files matched their packaged source hashes.
+The public Edge browser smoke check was repeated successfully against this
+revision: working CSRF/login form, API/auth on port 2026, immutable scripts,
+missing-asset 404, and no page errors or document overflow at 1280/390/320 px.
+
 Application revision `d402f76628baa31490566dde43c17bf5d2fe5e19` was activated on
 `http://192.168.10.20:2026` only. All 1068 packaged API files and the served web
 index matched their source/artifact hashes. API and web are healthy; worker and
