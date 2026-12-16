@@ -38,6 +38,28 @@ import { TicketHeader } from "./ticket-header";
 import { isTicketTimelineEvent, referralDurationErrors, scheduleDays, scheduleEnd } from "./model";
 
 describe("referral form and concise timeline", () => {
+  it("shows the configured workflow destination status without progress input or a competing status selector", () => {
+    const card = {
+      details: {},
+      deadline: {},
+      status: {
+        current: "todo",
+        can_change: false,
+        options: [],
+        workflow_managed: true,
+        referral_routes: [{ code: "handoff", title: "ارجاع", status: "queued", status_title: "در صف انجام" }],
+      },
+    } as unknown as TicketCard;
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <ReferDialog id="ticket" card={card} mode="refer" onClose={() => {}} />
+      </MemoryRouter>
+    );
+    expect(html).toContain("وضعیت پس از ارجاع");
+    expect(html).toContain("در صف انجام");
+    expect(html).not.toContain("درصد پیشرفت");
+    expect(html).not.toContain("<select");
+  });
   it("puts the combined action inside the ticket overflow menu and not among header buttons", () => {
     const card = {
       id: "ticket",

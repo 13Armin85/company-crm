@@ -29,6 +29,7 @@ from .work_table_values import work_table_values
 
 NATIVE = {
     "native:عنوان کار": "title", "native:شناسه": "reference", "native:پروژه": "project",
+    "native:دسته‌بندی تیکت": "ticket_type",
     "native:وضعیت": "status", "native:اولویت": "priority", "native:مهلت انجام": "deadline",
     "native:تاریخ پایان تیکت": "end", "native:تاریخ ایجاد تیکت": "created",
     "native:مسئول": "assignee", "native:ایجادکنندهٔ تیکت": "creator",
@@ -101,6 +102,7 @@ def native_values(row, now, statuses, priorities):
         "title": item.get("name", ""),
         "reference": item.get("work_number") or f"{project.get('identifier', 'TEAM')}-{item.get('sequence_id', '')}",
         "project": project.get("name", "خارج از پروژه"),
+        "ticket_type": (item.get("ticket_type") or {}).get("title", "بدون دسته‌بندی"),
         "status": state.get("name") or statuses.get({"Todo": "todo", "In Progress": "in_progress", "Review": "review", "Done": "done", "Blocked": "blocked"}.get(code, code), code),
         "priority": priorities.get(item.get("priority"), item.get("priority") or "بدون اولویت"),
         "deadline": duration, "end": date_text(end) if end else "پس از شروع و تعیین مهلت",

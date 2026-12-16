@@ -1,0 +1,42 @@
+# Deployment — port 2026 only
+
+## Target and preparation
+
+- Server: `192.168.10.20`; requested site: `http://192.168.10.20:2026`.
+- Compose project: `plane-test`.
+- Existing configuration: `/home/plane/company-crm-test-20261208/compose.yml`.
+- Release evidence/backups: `/home/plane/crm-performance-20261216`.
+- GitHub branch: `main`. No container-registry push and no localhost application
+  deployment are part of this release.
+
+The API/web candidate images derive from the exact installed target images.
+The API source overlay excludes credentials/environment files. The web overlay
+contains the verified monorepo build and preserves old hashed assets for clients
+already using the previous release. Caddy configuration is validated before use.
+
+Before activation, save the target Compose file, installed image IDs, main-stack
+image IDs/start timestamps, and a private custom-format dump of the **target test
+database** on the server. Validate the dump's table of contents. Never copy
+database/customer data or deployment secrets to GitHub.
+
+## Activation
+
+Update only the `api`, `worker`, `beat-worker` and `web` image references in the
+target Compose document. Keep service environment, network, volume, port and
+resource settings intact. Optionally enable low-rate sampled timings on the API
+using `CRM_PERFORMANCE_SAMPLE_RATE`; leave public timing headers disabled.
+
+Run the target Compose configuration validation, then recreate only those four
+services with `--no-build --no-deps`. Do not recreate the proxy, databases,
+Valkey, RabbitMQ, MinIO, main stack or unrelated applications. No new migration
+is required by this release.
+
+Require Django checks, public API/login/hashed assets, new source hashes and
+service health to pass. Check that the main-stack image IDs and start timestamps
+match the pre-release snapshot. Verify the new site on port 2026. Preserve the
+backup and the previous images until acceptance.
+
+Activation scripts include a failure trap restoring the exact saved target
+Compose document and previous application images. Deployment status and final
+commit identity are recorded after completion; preparation alone is not proof
+that activation happened.

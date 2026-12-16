@@ -14,8 +14,9 @@ def test_counts_use_current_assignments_and_real_deadlines(org):
     user, now = org['employee'], timezone.now()
     first = ticket(org, user, status='todo')
     ticket(org, user, status='queued')
-    late = ticket(org, user, status='review')
-    Issue.objects.filter(pk=late.pk).update(target_minutes=60, target_anchor_at=now-timedelta(hours=2), target_at=now-timedelta(hours=1))
+    # A legacy date deadline remains overdue during review; duration clocks pause
+    # outside the explicit in-progress status (covered separately below).
+    late = ticket(org, user, status='review', target_date=(now-timedelta(days=1)).date())
     doing = ticket(org, user, status='in_progress')
     Issue.objects.filter(pk=doing.pk).update(assignee=user)  # Both assignment representations must not double count.
     for code in ('done', 'closed', 'test_passed', 'duplicate', 'impossible'):
@@ -29,6 +30,18 @@ def test_counts_use_current_assignments_and_real_deadlines(org):
     card = next(card for card in idle_company_cards(org['workspace'], now=now) if card['id']==str(user.id))
     assert card['open_count']==3 and card['in_progress_count']==0 and card['overdue_count']==1
     assert not card['active_tasks']
+
+
+def test_duration_overdue_count_pauses_outside_in_progress(org):
+    user, now = org['employee'], timezone.now()
+    item = ticket(org, user, status='review')
+    Issue.objects.filter(pk=item.pk).update(target_minutes=60, target_anchor_at=now-timedelta(hours=2),
+                                          target_at=now-timedelta(hours=1))
+    counts = company_workload(org['workspace'], now=now)[user.id]
+    assert counts == {'open_count': 1, 'in_progress_count': 0, 'overdue_count': 0}
+    Issue.objects.filter(pk=item.pk).update(status='in_progress')
+    counts = company_workload(org['workspace'], now=now)[user.id]
+    assert counts == {'open_count': 1, 'in_progress_count': 1, 'overdue_count': 1}
 
 
 def test_referral_does_not_count_stale_or_deleted_assignment(org):

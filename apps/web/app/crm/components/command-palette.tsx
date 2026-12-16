@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { CheckCircle2, CircleDot, FolderKanban, Inbox, Search, Sparkles } from "lucide-react";
 import {
-  useIssues,
   useMembers,
   useOrganizationRoles,
   useOrganizationUnits,
@@ -13,6 +12,8 @@ import {
 } from "../api";
 import { useUIStore } from "../store";
 import { issueReference, matchesRecordSearch } from "../identifiers";
+import { useTasksTable } from "../table-hooks";
+import { useDebouncedValue } from "../table-query";
 
 const commands = [
   { label: "رفتن به خانه", hint: "G H", path: "/", icon: Sparkles },
@@ -25,14 +26,29 @@ export function CommandPalette() {
   const setOpen = useUIStore((state) => state.setCommandOpen);
   const [query, setQuery] = useState("");
   const navigate = useNavigate();
+  const search = useDebouncedValue(query);
+  const searching = open && Boolean(search.trim());
   const { data: projects = [] } = useProjects();
-  // Every project's issues are only needed while the palette is open.
-  const { data: issues = [] } = useIssues(undefined, undefined, open);
+  const taskSearch = useTasksTable({
+    view: "all",
+    tab: "all",
+    q: search,
+    today: "",
+    unifiedTabs: true,
+    page: 1,
+    pageSize: 10,
+    includeCounts: false,
+    enabled: searching,
+  });
+  const issues = taskSearch.data?.rows || [];
   const { data: access } = useWorkspaceAccess();
-  const { data: members = [] } = useMembers(undefined, undefined, open && access?.can("User.View") === true);
-  const { data: roles = [] } = useOrganizationRoles(undefined, open && access?.can("Role.View") === true);
-  const { data: units = [] } = useOrganizationUnits(undefined, open && access?.can("OrganizationUnit.View") === true);
-  const { data: rules = [] } = useTicketRoutingRules(undefined, open && access?.can("Routing.View") === true);
+  const { data: members = [] } = useMembers(undefined, undefined, searching && access?.can("User.View") === true);
+  const { data: roles = [] } = useOrganizationRoles(undefined, searching && access?.can("Role.View") === true);
+  const { data: units = [] } = useOrganizationUnits(
+    undefined,
+    searching && access?.can("OrganizationUnit.View") === true
+  );
+  const { data: rules = [] } = useTicketRoutingRules(undefined, searching && access?.can("Routing.View") === true);
   const filtered = commands.filter((item) => matchesRecordSearch(query, [item.label]));
   const projectResults = query.trim()
     ? projects

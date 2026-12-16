@@ -43,7 +43,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const dashboardFilter = searchParams.get("dashboard_filter") || undefined;
   const dashboardView = searchParams.get("view") || undefined;
   const drilldown = { dashboardFilter, dashboardView };
-  const defaultTab = personal && !dashboardFilter && !dashboardView ? "in_progress" : "all";
+  const defaultTab = "all";
   const [view, setView] = useState<"list" | "board">("list");
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState(emptyIssueFilters);
@@ -331,7 +331,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
                 setTab(
                   nextTabs.some((item) => item.id === activeTab)
                     ? activeTab
-                    : (nextTabs.find((item) => item.id === "in_progress") || nextTabs[0] || WORK_LIST_TABS[1]).id
+                    : (nextTabs.find((item) => item.id === defaultTab) || nextTabs[0] || WORK_LIST_TABS[0]).id
                 );
               }}
             />

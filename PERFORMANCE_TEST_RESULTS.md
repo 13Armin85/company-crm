@@ -1,0 +1,75 @@
+# Performance verification — 2026-12-16
+
+## Completed checks
+
+- Full monorepo `pnpm check:lint`: passed with the repository's existing warning
+  budgets. Changed frontend files also passed a separate zero-warning lint run.
+- Full monorepo `pnpm check:types`: 28 tasks passed.
+- Full monorepo `pnpm build`: 16 tasks passed, including web/admin/space/live.
+- The targeted telephone/category/monitoring regression initially passed ten of
+  eleven cases; the remaining synthetic fixture's update timestamp was corrected
+  to match the controlled test day and passed in the broader follow-up.
+- All four descriptor/read-only POST/10,000-record benchmark cases passed after
+  the optimization, without increasing the existing query/time limits.
+- The initial focused frontend run passed 28 cases covering daily-report times
+  and the table's column/filter behavior. Broader results are recorded below.
+
+## Known baseline and environment issues
+
+- `pnpm check` stops at pre-existing formatting differences in seven files in
+  `packages/hooks`. That package was not changed by this work. Its unrelated
+  formatting was not rewritten to manufacture a clean repository-wide result.
+- A daily-report test assumes that removing current assignment revokes all
+  historical ticket participation. The identical failure was reproduced with
+  the original `HEAD` draft implementation. The actual ticket access policy is
+  preserved; this existing expectation is not silently weakened.
+- The initial large API run reached the 10k CSV exercise after recording several
+  old access expectations; it was interrupted to fix the measured export
+  bottleneck and replaced by a fresh-database final run. An interrupted run is
+  not counted as a passing suite.
+- Frontend tests were initially affected by overlapping dependency builds.
+  The builds were completed before restarting tests. The standalone Vitest
+  configuration avoids running route-generation/HMR/PWA-build plugins in unit
+  workers. Interrupted runs are not reported as passing.
+- The first Caddy probe accidentally included healthcheck requests in the same
+  loopback page bucket; final isolated probes disable healthchecks only in the
+  temporary test containers, not in the deployed services.
+
+## Final completed runs
+
+- The broad API regression completed with **249 passed and four failures**.
+  Two magic-registration checks need the absent Redis service. The invited-user
+  check reaches a Redis-specific `cache.keys()` operation unavailable in the
+  isolated LocMemCache substitute. The fourth failure is the historical ticket
+  participation expectation reproduced with the original implementation above.
+  These failures are not represented as a clean authentication integration run.
+- The complete frontend run executed **3928 cases in 134 files**: 3925 passed and
+  three failed. One exposed a real loss of report calculation help when native
+  headings became dynamic table headings; that help is now retained. Two used
+  obsolete selection labels or invoked a mutation callback without its required
+  variables/query-client catalog. Their assertions were updated to exercise the
+  real callback and verify both deadline invalidation and retained form metadata.
+- The follow-up run passed **93 cases across 12 files**, including all three
+  failures, work-table/category rendering, telephone times, session/cache
+  isolation, record synchronization, report invalidation and settings performance.
+- Changed frontend files passed final zero-warning lint and formatting. The web
+  typecheck and production build were repeated successfully after the heading fix.
+- Browser interaction checks passed at 1280, 390 (dark) and 320 px: category
+  filtering produced 13/25 synthetic rows and clearing restored 25; selection and
+  status controls worked without horizontal document overflow or page errors.
+  Twenty widget layout changes retained one data request; changing its filter
+  caused the second request.
+- The stricter load run passed with 1000 synthetic records, populated 25-row
+  pages for every role and zero failed responses at 10/25/50/100 virtual users.
+  Its latency remains above the proposed budgets under saturation; see the full
+  percentile table in `PERFORMANCE_BENCHMARKS.md`.
+- Isolated Caddy runtime probes completed within two seconds per scenario: the
+  baseline served all 320 asset requests because its limiter ran too late; the
+  corrected candidate served all 320 assets and returned 429 on page request 301.
+  No production rate-limit stress test was performed.
+- A read-only target consistency check found 73 tickets, 61 with a native type,
+  and **zero stored subtypes missing their native type**. The remaining untyped
+  tickets have no stored subtype to invent or backfill.
+
+Additional unit/workflow results and activation evidence are appended after
+completion. No unexecuted check is represented as successful.

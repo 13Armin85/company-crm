@@ -90,6 +90,7 @@ export function MainTableGrid<T extends { id: string }>({
   exportLoading = false,
   onExport,
   toolbar,
+  headerHints,
   renderGroupLabel,
   selection,
 }: {
@@ -106,6 +107,7 @@ export function MainTableGrid<T extends { id: string }>({
   exportLoading?: boolean;
   onExport?: (options: GridExportOptions) => Promise<void>;
   toolbar?: ReactNode;
+  headerHints?: Record<string, ReactNode>;
   renderGroupLabel?: (row: T, field: string) => ReactNode;
   selection?: {
     ids: string[];
@@ -690,10 +692,14 @@ export function MainTableGrid<T extends { id: string }>({
                       <TableColumnFilter
                         field={column.field}
                         title={column.title}
-                        options={[...new Set(rows.map((row) => getText(row, column.field)))].map((value) => ({
-                          id: value,
-                          label: value || "بدون مقدار",
-                        }))}
+                        options={
+                          filterContext && columnFilterField(column.field)
+                            ? []
+                            : [...new Set(rows.map((row) => getText(row, column.field)))].map((value) => ({
+                                id: value,
+                                label: value || "بدون مقدار",
+                              }))
+                        }
                         selected={
                           filterContext && columnFilterField(column.field)!
                             ? filterContext.selected[columnFilterField(column.field)!] || []
@@ -707,6 +713,7 @@ export function MainTableGrid<T extends { id: string }>({
                         onSort={(direction) => update({ sort: column.field, direction })}
                       />
                     )}
+                    {headerHints?.[column.field]}
                   </div>
                   <button
                     type="button"

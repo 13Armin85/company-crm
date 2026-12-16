@@ -4,7 +4,7 @@ Deterministic and traceable, by construction:
 
 - input is only the person's *own* recorded activity of that local day (workspace calendar
   zone): ticket history rows (``EntityEvent``), created tickets, comments (``IssueComment``),
-  native ``IssueActivity``, workflow decisions (``WorkflowDecision``) and past calendar events
+  native ``IssueActivity`` and past calendar events
   they took part in (``WorkEvent``; an ``ActivityConfirmation`` of "not done" removes it);
 - no language model and no free text: every suggestion is built from a fixed template and
   only names facts present in the data (a ticket number/title, an action, an event title).
@@ -31,7 +31,6 @@ from plane.db.models import (
     IssueComment,
     SupportActivity,
     WorkEvent,
-    WorkflowDecision,
 )
 from .report_scope import visible_ticket_ids
 from .entity_records import permission, record_queryset
@@ -140,11 +139,28 @@ def suggestions(workspace, user, day, request=None, now=None):
             _add(actions, issue.id, "ثبت یادداشت داخلی", row["created_at"])
         else:
             _add(actions, issue.id, "ثبت نظر", row["created_at"])
-    numbers = dict(
-        EntityRecord.objects.filter(workspace=workspace, source_id__in=list(issues), entity__code="ticket").values_list(
-            "source_id", "number"
-        )
-    )
+    # Phone work belongs to the actual call date, even if entered on another day.
+    # Keep the query bounded by date/actor and apply current ticket visibility below.
+    phone_records = EntityRecord.objects.filter(
+        workspace=workspace, entity__code="ticket", subtype__code__in=("ticket-phone", "phone-call"),
+        data__ticket_phone_date=day.isoformat(),
+    ).filter(Q(created_by=user) | Q(source_id__in=Issue.objects.filter(
+        workspace=workspace, issue_assignee__assignee=user,
+    ).values("id")))
+    for row in phone_records.only("source_id", "data", "created_at"):
+        _add(actions, row.source_id, "", row.created_at)
+    missing_ids = set(actions) - set(issues)
+    if missing_ids:
+        issues.update({row.id: row for row in Issue.objects.filter(
+            workspace=workspace, id__in=missing_ids,
+        ).filter(id__in=visible_ticket_ids(user, workspace, request)).select_related("state", "project", "workspace")})
+    records = {
+        row.source_id: row
+        for row in EntityRecord.objects.filter(
+            workspace=workspace, source_id__in=issues, entity__code="ticket",
+        ).only("source_id", "number", "data")
+    }
+    numbers = {key: row.number for key, row in records.items()}
     result = []
     for issue_id, entry in actions.items():
         issue = issues.get(issue_id)
@@ -153,9 +169,20 @@ def suggestions(workspace, user, day, request=None, now=None):
         number = numbers.get(issue.id) or f"#{issue.sequence_id}"
         category = category_of(issue)
         description = (issue.description_stripped or "").strip()
-        summary = f"{number} «{issue.name}»: {'، '.join(entry['phrases'])}"
+        # Audit operations identify relevant work; they are never report content.
+        summary = f"{number} «{issue.name}»"
         if description:
             summary += f" — {description[:1200]}"
+        interval = {}
+        record = records.get(issue_id)
+        if record and record.data.get("ticket_phone_date"):
+            from .entity_issue_types import report_phone_interval
+
+            if record.data["ticket_phone_date"] != day.isoformat():
+                continue
+            interval = report_phone_interval(record.data, workspace, day)
+            if interval and datetime.fromisoformat(interval["ends_at"]) > now:
+                continue
         result.append(
             {
                 "key": f"issue:{issue.id}",
@@ -166,33 +193,8 @@ def suggestions(workspace, user, day, request=None, now=None):
                 "source_label": f"تیکت {number} — وضعیت فعلی: {CATEGORY_TITLES[category]}",
                 "issue": {"id": str(issue.id), "number": number, "title": issue.name},
                 "link": f"/edit/ticket/{issue.id}",
-                "at": entry["at"].astimezone(zone).isoformat(),
-            }
-        )
-    # 5. workflow decisions taken by the person (no record details beyond the record type).
-    for decision in (
-        WorkflowDecision.objects.filter(
-            actor=user, instance__workspace=workspace, created_at__gte=start, created_at__lt=end
-        )
-        .exclude(kind__in=("error", "start", "engine", "system"))
-        .select_related("instance__entity")
-        .order_by("created_at")
-    ):
-        entity = decision.instance.entity
-        if entity.code == "ticket" and decision.instance.record_id not in issues:
-            continue
-        title = entity.title if entity else "فرایند"
-        result.append(
-            {
-                "key": f"decision:{decision.id}",
-                "kind": "done",
-                "text": f"ثبت تصمیم در گردش‌کار «{title}»",
-                "source_kind": "decision",
-                "source_id": str(decision.id),
-                "source_label": f"گردش‌کار — {title}",
-                "issue": None,
-                "link": None,
-                "at": decision.created_at.astimezone(zone).isoformat(),
+                "at": interval.get("ends_at") or entry["at"].astimezone(zone).isoformat(),
+                **interval,
             }
         )
     # 6. Only past events explicitly confirmed as done by this person.
@@ -243,21 +245,21 @@ def suggestions(workspace, user, day, request=None, now=None):
     # 7. Confirmed support intervals are suggested from their own record.
     from .customer_directory import customer_entity as find_customer_entity
 
-    customer_entity = find_customer_entity(workspace)
+    activity_rows = SupportActivity.objects.filter(
+        workspace=workspace, supporter=user, issue__isnull=False,
+        starts_at__gte=start, starts_at__lt=_bounds(day, workspace)[1],
+        ends_at__lte=now, confirmed_at__isnull=False,
+    )
+    customer_entity = find_customer_entity(workspace) if activity_rows.exists() else None
     if customer_entity and permission(customer_entity, user, "view", request):
         visible_customers = record_queryset(customer_entity, user, request).values("id")
-        activities = SupportActivity.objects.filter(
-            workspace=workspace,
-            supporter=user,
+        activities = activity_rows.filter(
             customer_id__in=visible_customers,
-            starts_at__gte=start,
-            starts_at__lt=_bounds(day, workspace)[1],
-            confirmed_at__isnull=False,
+            issue_id__in=visible_ticket_ids(user, workspace, request),
         ).select_related("customer", "issue")
-        visible_issues = set(visible_ticket_ids(user, workspace, request).values_list("id", flat=True))
+        activity_issues = set()
         for activity in activities:
-            if activity.issue_id and activity.issue_id not in visible_issues:
-                continue
+            activity_issues.add(str(activity.issue_id))
             title = (activity.customer.data or {}).get(customer_entity.title_field) or activity.customer.number
             text = activity.summary or (activity.issue.name if activity.issue_id else f"رسیدگی به مشتری «{title}»")
             result.append(
@@ -283,5 +285,7 @@ def suggestions(workspace, user, day, request=None, now=None):
                     "ends_at": activity.ends_at.astimezone(zone).isoformat(),
                 }
             )
+        # A confirmed ticket interval supersedes its generic ticket suggestion.
+        result = [row for row in result if row["source_kind"] != "issue" or row["source_id"] not in activity_issues]
     result.sort(key=lambda row: row["at"])
     return result

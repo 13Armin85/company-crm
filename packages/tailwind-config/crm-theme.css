@@ -554,6 +554,7 @@ fieldset:disabled label {
   color: var(--text-primary);
   box-shadow: var(--shadow);
   min-width: 0;
+  box-sizing: border-box;
 }
 .selector-multi-options {
   --anchor-gap: 6px;
@@ -577,6 +578,28 @@ fieldset:disabled label {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.stable-options-panel {
+  box-sizing: border-box;
+  height: min(var(--options-panel-height, 280px), calc(100dvh - 24px));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.selector-multi-options.stable-options-panel {
+  display: flex;
+  flex-direction: column;
+}
+.selector-multi-options.stable-options-panel > :not(.selector-options) {
+  flex-shrink: 0;
+}
+.selector-multi-options.stable-options-panel > .selector-options {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
 .selector-single-option {
   box-sizing: border-box;
   width: 100%;
@@ -585,12 +608,16 @@ fieldset:disabled label {
   overflow-wrap: anywhere;
 }
 .selector-single-options-nowrap {
-  width: max-content;
+  width: max(var(--input-width), 180px);
   min-width: max(var(--input-width), 150px);
 }
 .selector-single-options-nowrap .selector-single-option {
   white-space: nowrap;
   overflow-wrap: normal;
+}
+.selector-single-options-nowrap .selector-option-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .selector-single-option small {
   display: block;
@@ -852,6 +879,7 @@ fieldset:disabled label {
 }
 .persian-calendar-grid {
   margin-block: 8px 12px;
+  grid-template-rows: repeat(6, 36px);
   grid-auto-rows: 36px;
 }
 .persian-calendar-grid > * {

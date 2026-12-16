@@ -32,3 +32,29 @@ def user_search_filter(search):
             | Q(username__icontains=word)
         )
     return match
+
+
+def user_label_expression(prefix=""):
+    """SQL counterpart for searchable, paginated choices; never return a UUID as a name."""
+    from django.db.models import Case, CharField, F, Q, Value, When
+    from django.db.models.functions import Coalesce, Concat, NullIf, Trim
+
+    def named(field):
+        name = prefix + field
+        invalid = Q(**{name + "__isnull": True}) | Q(
+            **{
+                name
+                + "__regex": r"^\s*(?:\d+|[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})\s*$"
+            }
+        )
+        return NullIf(Case(When(invalid, then=Value(None)), default=Trim(F(name)), output_field=CharField()), Value(""))
+
+    full_name = Trim(Concat(F(prefix + "first_name"), Value(" "), F(prefix + "last_name")))
+    return Coalesce(
+        NullIf(full_name, Value("")),
+        named("display_name"),
+        named("username"),
+        named("email"),
+        Value("کاربر بدون نام"),
+        output_field=CharField(),
+    )

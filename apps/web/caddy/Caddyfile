@@ -3,18 +3,30 @@
 		trusted_proxies static private_ranges
 	}
 
-	order rate_limit before file_server
+	order rate_limit before handle
 }
 
 :3000 {
 	root * /usr/share/caddy/html
 	encode zstd gzip
 
-	# Per-client-IP rate limiting for static asset requests
+	# Keep page protection separate from hashed assets: colleagues behind one NAT
+	# must be able to download their route chunks without sharing a 300-file budget.
 	rate_limit {
 		zone static {
+			match {
+				not path /assets/*
+			}
 			key {client_ip}
 			events 300
+			window 1m
+		}
+		zone assets {
+			match {
+				path /assets/*
+			}
+			key {client_ip}
+			events {$STATIC_ASSET_RATE_LIMIT:3000}
 			window 1m
 		}
 	}

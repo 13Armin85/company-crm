@@ -21,10 +21,9 @@ def count_by_filters(queryset, filters):
     # Scope by IDs first: reverse relations can duplicate rows, and correlated
     # EXISTS predicates must bind to the outer issue, not a DISTINCT wrapper.
     scoped = queryset.model.objects.filter(pk__in=queryset.order_by().values("pk"))
-    counts = scoped.aggregate(**{
-        f"count_{key}": Count("pk", filter=condition, distinct=True)
-        for key, condition in filters.items()
-    })
+    counts = scoped.aggregate(
+        **{f"count_{key}": Count("pk", filter=condition, distinct=True) for key, condition in filters.items()}
+    )
     return {key: counts[f"count_{key}"] for key in filters}
 
 
@@ -83,7 +82,17 @@ def list_values(request, param):
 
 def paginate(request, items, serialize, extra=None):
     page, size = page_params(request)
-    count = len(items) if isinstance(items, list) else items.count()
+    if isinstance(items, list):
+        count = len(items)
+    else:
+        # A DISTINCT model query otherwise counts a subquery containing every
+        # column, including rich descriptions. Preserve grouped/distinct-on queries.
+        count_rows = (
+            items.order_by().values("pk")
+            if items.query.distinct and not items.query.distinct_fields and not items.query.group_by
+            else items
+        )
+        count = count_rows.count()
     pages = max(1, ceil(count / size))
     page = min(page, pages)
     chunk = items[(page - 1) * size : page * size]

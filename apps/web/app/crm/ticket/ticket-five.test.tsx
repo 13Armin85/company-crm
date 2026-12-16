@@ -368,7 +368,7 @@ describe("first-contact resolution (section 6.6)", () => {
 });
 
 describe("referral card", () => {
-  it("shows the recorded progress beside a referral", () => {
+  it("keeps legacy progress values out of the referral card", () => {
     const html = renderToStaticMarkup(
       <ReferralCard
         card={card(
@@ -400,7 +400,7 @@ describe("referral card", () => {
         onAccept={noop}
       />
     );
-    expect(html).toContain("پیشرفت: 45٪");
+    expect(html).not.toContain("پیشرفت: 45٪");
   });
 
   it("target sees accept / reject / forward; others wait", () => {

@@ -95,7 +95,9 @@ export function DefaultValueEditor({
     layout: { tabs: [], sections: [{ id: "default", columns: 1, bindings: [{ field: code }] }] },
   };
   const loadOptions: OptionsLoader = async (_field, search, page, _parent, selected, resolve) => {
-    if (field.config.provider && field.id) {
+    // Saved relation fields own their catalog scope. Browsing the destination
+    // records directly loses that scope and may require unrelated page access.
+    if (field.id && (field.config.provider || field.kind === "relation")) {
       return (
         await api.get(`${enginePath(slug)}/condition-options/${encodeURIComponent(field.code)}/`, {
           params: { search, page, page_size: resolve ? 100 : 30, selected: selected?.join(","), resolve },

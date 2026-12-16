@@ -80,7 +80,13 @@ export function PersianDatePicker({
             : "انتخاب تاریخ شمسی"}
           <CalendarDays size={18} aria-hidden="true" />
         </PopoverButton>
-        <PopoverPanel className="selector-panel persian-calendar" anchor="bottom start" dir="rtl">
+        <PopoverPanel
+          className="selector-panel persian-calendar"
+          anchor={{ to: "bottom start", gap: 8, padding: 12 }}
+          portal
+          modal={false}
+          dir="rtl"
+        >
           {({ close }) => (
             <>
               <div className="persian-calendar-header">

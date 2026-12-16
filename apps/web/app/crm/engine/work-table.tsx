@@ -160,6 +160,7 @@ export const WorkTable = memo(function WorkTable({
           <th scope="col">عنوان کار</th>
           <th scope="col">شناسه</th>
           <th scope="col">پروژه</th>
+          <th scope="col">دسته‌بندی تیکت</th>
           <th scope="col">وضعیت</th>
           <th scope="col">اولویت</th>
           <th scope="col">مهلت انجام</th>
@@ -215,6 +216,9 @@ export const WorkTable = memo(function WorkTable({
                     {issue.scope === "workspace" ? "خارج از پروژه" : issue.projectName || issue.projectIdentifier}
                   </span>
                 </span>
+              </td>
+              <td>
+                <span className="crm-truncate">{issue.ticketType?.title || "بدون دسته‌بندی"}</span>
               </td>
               <td>
                 <WorkStatus issue={issue} readOnly={readOnly} />

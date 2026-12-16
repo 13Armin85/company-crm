@@ -86,11 +86,25 @@ def status_label(value):
     return _STATUS_LABELS.get(label.lower().replace("_", "-").replace("-", " "), label)
 
 
+def export_field(query, path):
+    """Resolve metadata once per export/query, including authorized relation paths.
+
+    The cache belongs to this query object only. A download creates a new query
+    and revalidates current access before calculating its fingerprint.
+    """
+    definitions = getattr(query, "_export_field_definitions", None)
+    if definitions is None:
+        definitions = query._export_field_definitions = {}
+    if path not in definitions:
+        definitions[path] = query.describe(path)
+    return definitions[path]
+
+
 def value_labels(query, records):
     result = {}
     paths = {key for row in records for key in row["values"]}
     for path in paths:
-        field = query.describe(path)
+        field = export_field(query, path)
         is_status = path in {"status", "task_status", "ticket_state", "state_id"} or field["title"] == "وضعیت"
         values = set(
             str(v) for row in records for v in flatten(row["values"].get(path))
@@ -309,7 +323,7 @@ def safe_text(value):
 
 
 def export_cell(query, path, value, labels):
-    field = query.describe(path)
+    field = export_field(query, path)
     kind = field["kind"]
     if value is None:
         return ""

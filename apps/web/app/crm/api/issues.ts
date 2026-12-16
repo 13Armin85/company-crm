@@ -12,24 +12,34 @@ import { workspaceMembers } from "./workspace";
 export const useIssues = (providedSlug?: string, projectId?: string, enabled = true) => {
   const slug = useSlug(providedSlug),
     client = useQueryClient(),
-    projectsQuery = useProjects(slug);
+    projectsQuery = useProjects(slug, enabled);
   return useQuery({
     queryKey: ["issues", slug, projectId ?? "all", projectsQuery.data?.map((p) => p.id).join(",")],
     enabled: enabled && Boolean(slug && (projectId || projectsQuery.data)),
-    queryFn: async (): Promise<Issue[]> => {
+    queryFn: async ({ signal }): Promise<Issue[]> => {
       const [members, workspaceTaskResponse] = await Promise.all([
         // Shares the cached member list instead of downloading it once per issue query.
-        client.ensureQueryData({ queryKey: ["members", slug, "workspace"], queryFn: () => workspaceMembers(slug) }),
-        projectId ? Promise.resolve({ data: [] }) : api.get(`/api/workspaces/${slug}/tasks/`),
+        client.fetchQuery({
+          queryKey: ["members", slug, "workspace"],
+          queryFn: ({ signal: sharedSignal }) => workspaceMembers(slug, sharedSignal),
+        }),
+        projectId ? Promise.resolve({ data: [] }) : api.get(`/api/workspaces/${slug}/tasks/`, { signal }),
       ]);
       const projectIssues = (
         await Promise.all(
           (projectId ? [projectId] : (projectsQuery.data ?? []).map((p) => p.id)).map(async (id) => {
-            const [issueResponse, stateResponse] = await Promise.all([
-              api.get(`/api/workspaces/${slug}/projects/${id}/issues/?expand=state,assignees,labels,project`),
-              api.get(`/api/workspaces/${slug}/projects/${id}/states/`),
+            const [issueResponse, states] = await Promise.all([
+              api.get(`/api/workspaces/${slug}/projects/${id}/issues/?expand=state,assignees,labels,project`, {
+                signal,
+              }),
+              client.fetchQuery({
+                queryKey: ["states", slug, id],
+                queryFn: async ({ signal: stateSignal }) =>
+                  unwrap<Record<string, unknown>[]>(
+                    (await api.get(`/api/workspaces/${slug}/projects/${id}/states/`, { signal: stateSignal })).data
+                  ).map(mapState),
+              }),
             ]);
-            const states = unwrap<Record<string, unknown>[]>(stateResponse.data).map(mapState);
             const project = projectsQuery.data?.find((candidate) => candidate.id === id);
             return unwrap<Record<string, unknown>[]>(issueResponse.data).map((item) =>
               mapIssue(item, id, states, members, project?.identifier, project?.name)
@@ -171,6 +181,9 @@ export const useUpdateIssueStatus = (slug: string) => {
         client.invalidateQueries({ queryKey: ["task-history", slug] }),
         client.invalidateQueries({ queryKey: ["dashboard-team", slug] }),
         client.invalidateQueries({ queryKey: ["dashboard-team-detail", slug] }),
+        client.invalidateQueries({ queryKey: ["workflow-record", slug] }),
+        client.invalidateQueries({ queryKey: ["workflow-inbox", slug] }),
+        client.invalidateQueries({ queryKey: ["ticket-core", slug] }),
       ]);
     },
   });
@@ -202,6 +215,8 @@ export const useReassignIssue = (slug: string) => {
       client.invalidateQueries({ queryKey: ["entity-engine", slug] });
       client.invalidateQueries({ queryKey: ["ticket-core", slug] });
       client.invalidateQueries({ queryKey: ["ticket-history", slug] });
+      client.invalidateQueries({ queryKey: ["workflow-record", slug] });
+      client.invalidateQueries({ queryKey: ["workflow-inbox", slug] });
       client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
       client.invalidateQueries({ queryKey: ["notifications", slug] });
     },

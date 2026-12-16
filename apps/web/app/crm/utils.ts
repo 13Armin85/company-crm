@@ -27,11 +27,22 @@ const decodeEntities = (value: string) =>
 /** Text shown outside the rich-text editor must never contain editor markup. */
 export const plainText = (value: unknown) => {
   let text = String(value ?? "");
+  if (!/[<>&]/.test(text)) return text.replace(/\s+/g, " ").trim();
   for (let index = 0; index < 3; index++) {
     text = sanitizeHTML(decodeEntities(text).replace(/<\/(?:p|div|li|h[1-6]|blockquote)>|<br\s*\/?>/gi, " "));
   }
   return decodeEntities(text).replace(/\s+/g, " ").trim();
 };
+const clockFormatters = new Map<string, Intl.DateTimeFormat>();
+function persianClock(zone: string) {
+  let formatter = clockFormatters.get(zone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("fa-IR", { timeZone: zone, hour: "2-digit", minute: "2-digit" });
+    if (clockFormatters.size >= 32) clockFormatters.delete(clockFormatters.keys().next().value!);
+    clockFormatters.set(zone, formatter);
+  }
+  return formatter;
+}
 export const persianDate = (date?: string | Date, options?: Intl.DateTimeFormatOptions) => {
   if (!date) return "بدون تاریخ";
   const parsed = displayPersianDate(date, validTimeZone(options?.timeZone));
@@ -51,14 +62,7 @@ export const persianDate = (date?: string | Date, options?: Intl.DateTimeFormatO
     "بهمن",
     "اسفند",
   ];
-  const clock = options?.hour
-    ? " · " +
-      new Intl.DateTimeFormat("fa-IR", {
-        timeZone: validTimeZone(options.timeZone),
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(new Date(date))
-    : "";
+  const clock = options?.hour ? " · " + persianClock(validTimeZone(options.timeZone)).format(new Date(date)) : "";
   return `${toFa(jd)} ${months[jm - 1]}${options?.year ? ` ${toFa(jy)}` : ""}${clock}`;
 };
 export const persianDateValue = (value: unknown) => {

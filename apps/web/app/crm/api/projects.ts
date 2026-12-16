@@ -10,11 +10,11 @@ export const useProjects = (providedSlug?: string, enabled = true) => {
   return useQuery({
     queryKey: ["projects", slug],
     enabled: Boolean(slug) && enabled,
-    refetchInterval: 15_000,
-    queryFn: async (): Promise<Project[]> =>
-      unwrap<Record<string, unknown>[]>((await api.get(`/api/workspaces/${slug}/projects/details/`)).data).map(
-        mapProject
-      ),
+    refetchOnWindowFocus: true,
+    queryFn: async ({ signal }): Promise<Project[]> =>
+      unwrap<Record<string, unknown>[]>(
+        (await api.get(`/api/workspaces/${slug}/projects/details/`, { signal })).data
+      ).map(mapProject),
   });
 };
 export const useProject = (projectId: string, providedSlug?: string) => {
@@ -23,30 +23,30 @@ export const useProject = (projectId: string, providedSlug?: string) => {
     queryKey: ["project", slug, projectId],
     enabled: Boolean(slug && projectId),
     refetchInterval: 60_000,
-    retry: 1,
-    queryFn: async () => mapProject((await api.get(`/api/workspaces/${slug}/projects/${projectId}/`)).data),
+    queryFn: async ({ signal }) =>
+      mapProject((await api.get(`/api/workspaces/${slug}/projects/${projectId}/`, { signal })).data),
   });
 };
-export const useStates = (projectId?: string, providedSlug?: string) => {
+export const useStates = (projectId?: string, providedSlug?: string, enabled = true) => {
   const slug = useSlug(providedSlug);
   return useQuery({
     queryKey: ["states", slug, projectId],
-    enabled: Boolean(slug && projectId),
-    queryFn: async (): Promise<ProjectState[]> =>
+    enabled: Boolean(slug && projectId) && enabled,
+    queryFn: async ({ signal }): Promise<ProjectState[]> =>
       unwrap<Record<string, unknown>[]>(
-        (await api.get(`/api/workspaces/${slug}/projects/${projectId}/states/`)).data
+        (await api.get(`/api/workspaces/${slug}/projects/${projectId}/states/`, { signal })).data
       ).map(mapState),
   });
 };
 
-export const useCycles = (projectId: string, providedSlug?: string) => {
+export const useCycles = (projectId: string, providedSlug?: string, enabled = true) => {
   const slug = useSlug(providedSlug);
   return useQuery({
     queryKey: ["cycles", slug, projectId],
-    enabled: Boolean(slug && projectId),
-    queryFn: async (): Promise<Cycle[]> =>
+    enabled: Boolean(slug && projectId) && enabled,
+    queryFn: async ({ signal }): Promise<Cycle[]> =>
       unwrap<Record<string, unknown>[]>(
-        (await api.get(`/api/workspaces/${slug}/projects/${projectId}/cycles/`)).data
+        (await api.get(`/api/workspaces/${slug}/projects/${projectId}/cycles/`, { signal })).data
       ).map((item) => ({
         id: String(item.id),
         name: String(item.name),

@@ -261,8 +261,14 @@ def prepare_native_request(request):
             submitted[code] = route[3]
     request._engine_record_id = str(native.id) if native else ""
     request._engine_sidecar_id = sidecar.id if sidecar else None
+    if native is not None:
+        from .workflow_engine import step_field_lock
+
+        locked = step_field_lock(entity, native.id, submitted, old)
+        if locked:
+            raise PermissionDenied(locked)
     values, fields = validate_values(
-        entity, request.user, submitted, old, subtype, native is None, request
+        entity, request.user, submitted, old, subtype, native is None, request, native=native
     )
     if native is None:
         for code, field in fields.items():
@@ -428,9 +434,44 @@ def finish_native_change(request, response):
             )
 
 
-def mask_native_response(request, response):
+    if previous is not None:
+        from .workflow_actions import record_changed
+
+        if record_changed(entity, native.id, request.user, request=request):
+            native.refresh_from_db()
+            for key in ("status", "state_id", "assignee_id"):
+                if isinstance(response.data, dict) and key in response.data:
+                    value = getattr(native, key, None)
+                    response.data[key] = str(value) if value is not None else None
+
+
+def mask_native_response(request, response, objects=None):
     route = native_route(request.path)
     if response.status_code >= 400 or not hasattr(response, "data"):
+        return
+    if objects is None:
+        from uuid import UUID
+
+        objects = []
+
+        def collect(data):
+            if isinstance(data, list):
+                for item in data:
+                    collect(item)
+            elif isinstance(data, dict):
+                if data.get("id"):
+                    try:
+                        UUID(str(data["id"]))
+                        objects.append(data)
+                    except (ValueError, TypeError):
+                        pass
+                for value in data.values():
+                    if isinstance(value, (dict, list)):
+                        collect(value)
+
+        collect(response.data)
+    # Counts and other envelopes contain no native records to mask.
+    if not objects:
         return
     if not route:
         match = re.match(r"/api/(?:v1/)?workspaces/([^/]+)/", request.path)
@@ -440,7 +481,7 @@ def mask_native_response(request, response):
         try:
             for suffix in ("issues/", "tasks/", "projects/", "organization/absences/"):
                 request.path = f"/api/workspaces/{match[1]}/{suffix}"
-                mask_native_response(request, response)
+                mask_native_response(request, response, objects)
         finally:
             request.path = original
         return
@@ -494,22 +535,9 @@ def mask_native_response(request, response):
         "assignee_id": {"assignee_id", "assignee", "assignee_detail"},
         "user_id": {"user", "user_id", "user_name"},
         "project_id": {"project_id", "project", "project_detail"},
+        "type_id": {"type_id", "type", "ticket_type"},
         "project_lead_id": {"project_lead_id", "project_lead"},
     }
-    objects = []
-
-    def collect(data):
-        if isinstance(data, list):
-            for item in data:
-                collect(item)
-        elif isinstance(data, dict):
-            if data.get("id"):
-                objects.append(data)
-            for value in list(data.values()):
-                if isinstance(value, (dict, list)):
-                    collect(value)
-
-    collect(response.data)
     from uuid import UUID
 
     identifiers = []
@@ -577,11 +605,14 @@ def ensure_legacy_export_access(workspace, user):
 
 
 class EntityPolicyMixin:
+    # Opt-in only for handlers whose POST body is a read query, never a mutation.
+    read_only_post = False
+
     def dispatch(self, request, *args, **kwargs):
         from .entity_schema import schema_request_cache
 
         token = schema_request_cache.set(
-            {} if request.method in {"GET", "HEAD"} else None
+            {} if request.method in {"GET", "HEAD"} or request.method == "POST" and self.read_only_post else None
         )
         try:
             if request.method in {"POST", "PUT", "PATCH", "DELETE"} and native_route(

@@ -3,6 +3,12 @@ import { api, errorMessage, invalidateOrganizationAccess } from "../api";
 import { useUIStore } from "../store";
 import type { Absence, EffectiveAccess, PermissionException } from "./types";
 
+type AccessPayload = Omit<EffectiveAccess, "can">;
+const selectAccess = (data: AccessPayload): EffectiveAccess => {
+  const permissions = new Set(data.permissions);
+  return { ...data, can: (code) => permissions.has(code) };
+};
+
 export const useAccess = (providedSlug?: string) => {
   const slug = useUIStore((state) => providedSlug || state.workspaceSlug);
   const query = useQuery({
@@ -13,13 +19,22 @@ export const useAccess = (providedSlug?: string) => {
     staleTime: 10_000,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<EffectiveAccess> => {
-      const { data } = await api.get<Omit<EffectiveAccess, "can">>(`/api/workspaces/${slug}/access/me/`, { signal });
-      const permissions = new Set(data.permissions);
-      return { ...data, can: (code) => permissions.has(code) };
-    },
+    queryFn: async ({ signal }): Promise<AccessPayload> =>
+      (await api.get<AccessPayload>(`/api/workspaces/${slug}/access/me/`, { signal })).data,
+    // Keep equal permission responses equal; a fresh function in queryFn used
+    // to rerender every subscribed table row on each permission poll.
+    select: selectAccess,
   });
-  return { ...query, data: query.isError ? undefined : query.data };
+  // Spreading the tracked query result subscribes every row to polling-only
+  // changes such as isFetching/dataUpdatedAt. Expose the state consumers use.
+  return {
+    data: query.isError ? undefined : query.data,
+    error: query.error,
+    isPending: query.isPending,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: query.refetch,
+  };
 };
 
 export const useUserAccess = (userId: string, enabled: boolean) => {

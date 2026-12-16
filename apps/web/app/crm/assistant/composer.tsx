@@ -72,7 +72,7 @@ export function AssistantComposer({
         rows={compact ? 2 : 3}
         aria-label={compact ? "پرسش از جست و جوی هوشمند در ویجت" : undefined}
         aria-describedby={compact ? undefined : `${id}-hint`}
-        placeholder="مثلاً کدام کارهای من نزدیک موعد هستند؟"
+        placeholder={compact ? "پرسش خود را اینجا بنویسید…" : "مثلاً کدام کارهای من نزدیک موعد هستند؟"}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {

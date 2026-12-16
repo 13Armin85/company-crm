@@ -167,6 +167,19 @@ def phone_interval(values, workspace):
     return {PHONE_START_FIELD: datetime.combine(day, start, zone).isoformat(), PHONE_END_FIELD: datetime.combine(day, end, zone).isoformat()}
 
 
+def report_phone_interval(values, workspace, day=None):
+    """Reuse a saved call interval; never guess times for incomplete legacy data."""
+    from rest_framework.exceptions import ValidationError
+
+    if not values.get(PHONE_DATE_FIELD) or day is not None and values[PHONE_DATE_FIELD] != day.isoformat():
+        return {}
+    try:
+        moments = phone_interval(values, workspace)
+    except ValidationError:
+        return {}
+    return {"starts_at": moments[PHONE_START_FIELD], "ends_at": moments[PHONE_END_FIELD]}
+
+
 def ensure_default_ticket_types(workspace):
     """Seed standard ticket choices without changing administrator types."""
     for position, (code, name) in enumerate(DEFAULT_TICKET_TYPES, 1):

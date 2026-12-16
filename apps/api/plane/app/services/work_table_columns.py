@@ -9,10 +9,11 @@ from django.db.models import Case, CharField, Exists, F, Func, OuterRef, Q, Subq
 from django.db.models.functions import Cast, Coalesce, Concat, TruncDate
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from plane.db.models import EntityType, IssueAssignee, LookupValue, User
+from plane.db.models import EntityType, IssueAssignee, LookupValue, OrganizationRole, OrganizationUnit, User, WorkspaceMember
 from plane.utils.work_statuses import WORK_STATUSES
+from .user_labels import user_label_expression
 
-FIELDS = {"title", "reference", "project", "status", "priority", "deadline", "assignee", "creator", "created", "end"}
+FIELDS = {"title", "reference", "project", "ticket_type", "status", "priority", "deadline", "assignee", "creator", "created", "end"}
 EMPTY = "__empty__"
 LABELS = {code: title for code, title, _ in WORK_STATUSES}
 TERMINAL_CODES = {"done", "test_passed", "duplicate", "impossible", "closed"}
@@ -47,6 +48,22 @@ def engine_column(rows, field, request, workspace):
         lookup = LookupValue.objects.filter(category__workspace=entity.workspace, category__code=definition["lookup"])
         lookup = lookup.annotate(_key=F("code") if definition["config"].get("lookup_codes") else Cast("id", CharField()))
         label = Subquery(lookup.filter(_key=OuterRef(value)).values("title")[:1])
+    elif definition["kind"] in {"user", "role", "unit"}:
+        from .entity_query_expressions import RelationMatch
+
+        kind = definition["kind"]
+        if kind == "user":
+            people = WorkspaceMember.all_objects.filter(workspace=entity.workspace).values("member_id")
+            references = User.objects.filter(pk__in=people).annotate(_choice_title=user_label_expression())
+        else:
+            model = OrganizationRole if kind == "role" else OrganizationUnit
+            references = model.all_objects.filter(workspace=entity.workspace).annotate(
+                _choice_title=F("name" if kind == "role" else "title"),
+            )
+        references = references.annotate(_matches=RelationMatch(
+            F("id"), ToJSON(OuterRef(value)), bool(definition["config"].get("multiple")),
+        )).filter(_matches=True)
+        label = Cast(ToJSON(ArraySubquery(references.order_by("id").values("_choice_title"))), output_field=CharField())
     options = query.rows.annotate(
         _option_id=Func(
             Coalesce(Cast(ToJSON(F(value)), CharField()), Value("null")),
@@ -71,6 +88,7 @@ def ensure_column_access(user, workspace, requested):
         return
     sources = {
         "title": {"name"}, "reference": {"sequence_id"}, "project": {"project_id"},
+        "ticket_type": {"type_id"},
         "status": {"status", "state_id", "work_status"}, "priority": {"priority"},
         "deadline": {"target_minutes", "target_date"}, "assignee": {"assignee_id", "assignee_ids"},
         "creator": {"created_by_id"}, "created": {"created_at"},
@@ -122,6 +140,8 @@ def apply_filters(rows, filters, exclude=None, request=None, workspace=None):
             rows = rows.filter(id__in=_uuids(values))
         elif field == "project":
             rows = rows.filter(Q(project_id__in=_uuids(named)) | (Q(project__isnull=True) if EMPTY in values else Q(pk__in=[])))
+        elif field == "ticket_type":
+            rows = rows.filter(Q(type_id__in=_uuids(named)) | (Q(type__isnull=True) if EMPTY in values else Q(pk__in=[])))
         elif field == "creator":
             rows = rows.filter(Q(created_by_id__in=_uuids(named)) | (Q(created_by__isnull=True) if EMPTY in values else Q(pk__in=[])))
         elif field == "assignee":
@@ -181,6 +201,8 @@ def column_options(rows, field, request, workspace=None):
         label = Concat(Coalesce("project__identifier", Value("TEAM")), Value("-"), cast("sequence_id"))
     elif field == "project":
         identifier, label = Coalesce(cast("project_id"), Value(EMPTY)), Coalesce("project__name", Value("بدون پروژه"))
+    elif field == "ticket_type":
+        identifier, label = Coalesce(cast("type_id"), Value(EMPTY)), Coalesce("type__name", Value("بدون دسته‌بندی"))
     elif field == "status":
         identifier = Case(When(project__isnull=True, then=Concat(Value("s:"), F("status"))), default=Concat(Value("p:"), cast("state_id")), output_field=CharField())
         label = Case(When(project__isnull=True, then=Case(*[When(status=code, then=Value(title)) for code, title in LABELS.items()], default=F("status"))), default=Coalesce("state__name", Value("بدون وضعیت")), output_field=CharField())
@@ -191,7 +213,7 @@ def column_options(rows, field, request, workspace=None):
         identifier = Coalesce(cast("target_minutes"), Value(EMPTY))
         label = Coalesce(cast("target_minutes"), Value("بدون مهلت"))
     elif field == "creator":
-        identifier, label = Coalesce(cast("created_by_id"), Value(EMPTY)), Coalesce("created_by__display_name", Value("نامشخص"))
+        identifier, label = Coalesce(cast("created_by_id"), Value(EMPTY)), user_label_expression("created_by__")
     elif field == "created":
         identifier = Cast(TruncDate("created_at", tzinfo=ZoneInfo("Asia/Tehran")), output_field=CharField())
         label = identifier
@@ -205,7 +227,7 @@ def column_options(rows, field, request, workspace=None):
     elif field == "assignee":
         assigned = IssueAssignee.objects.filter(issue_id__in=rows.values("id"))
         people = User.objects.filter(Q(id__in=assigned.values("assignee_id")) | Q(id__in=rows.values("assignee_id")))
-        options = people.annotate(_option_id=cast("id"), _option_label=F("display_name")).values("_option_id", "_option_label").order_by()
+        options = people.annotate(_option_id=cast("id"), _option_label=user_label_expression()).values("_option_id", "_option_label").order_by()
         empty = rows.filter(assignee__isnull=True).filter(~Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk")))).annotate(_option_id=Value(EMPTY, output_field=CharField()), _option_label=Value("بدون مسئول", output_field=CharField())).values("_option_id", "_option_label").order_by()
         options = options.union(empty)
     else:
@@ -213,7 +235,7 @@ def column_options(rows, field, request, workspace=None):
     term = request.query_params.get("options_q", "").strip()[:100]
     # UNION cannot be filtered in Django: restrict its source branches instead.
     if term and field == "assignee":
-        options = people.filter(display_name__icontains=term).annotate(_option_id=cast("id"), _option_label=F("display_name")).values("_option_id", "_option_label").order_by().union(empty if term in "بدون مسئول" else empty.none())
+        options = people.annotate(_option_id=cast("id"), _option_label=user_label_expression()).filter(_option_label__icontains=term).values("_option_id", "_option_label").order_by().union(empty if term in "بدون مسئول" else empty.none())
     elif term:
         options = options.filter(_option_label__icontains=term)
     try:

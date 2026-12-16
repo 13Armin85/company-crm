@@ -203,6 +203,8 @@ class EngineViewSchemaEndpoint(EngineAPIView):
 
 
 class EngineViewQueryEndpoint(EngineAPIView):
+    read_only_post = True
+
     def post(self, request, slug, code):
         entity = self.entity(slug, code)
         definition, system = resolve_definition(entity, request, request.data)

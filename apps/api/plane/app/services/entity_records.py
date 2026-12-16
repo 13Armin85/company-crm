@@ -72,6 +72,19 @@ def json_value(value):
 
 
 def permission(entity, user, action, request=None):
+    from .entity_schema import schema_request_cache
+
+    cache = schema_request_cache.get()
+    key = ("record-permission", str(entity.pk), str(user.pk), action)
+    if cache is not None and key in cache:
+        return cache[key]
+    result = _record_permission(entity, user, action, request)
+    if cache is not None:
+        cache[key] = result
+    return result
+
+
+def _record_permission(entity, user, action, request=None):
     if not entity.adapter:
         from plane.db.models import RolePermission, UserPermissionException, WorkspaceMember
 
@@ -605,7 +618,7 @@ def default_value(field, user, entity=None):
 
 
 def validate_reference(
-    entity, user, field, value, values, old_value=None, request=None
+    entity, user, field, value, values, old_value=None, request=None, *, native=None
 ):
     if empty(value):
         return
@@ -616,7 +629,12 @@ def validate_reference(
     identifiers = value if many else [value]
     if kind in {"select", "multi_select"}:
         if config.get("provider") in {"project_states", "work_states"}:
-            project = values.get(config.get("depends_on", "project"))
+            dependency = config.get("depends_on", "project")
+            project = values.get(dependency)
+            # Removing the project input does not detach an existing ticket.
+            # Only absent dependencies inherit native scope; explicit form values win.
+            if dependency not in values and entity.adapter in {"ticket", "task"}:
+                project = getattr(native, "project_id", None)
             if not project and config.get("provider") == "work_states":
                 if not LookupValue.objects.filter(
                     category__workspace=entity.workspace,
@@ -758,6 +776,8 @@ def validate_values(
     request=None,
     stage="",
     form_version=None,
+    *,
+    native=None,
 ):
     if not isinstance(submitted, dict) or len(submitted) > 300:
         raise ValidationError("مقادیر فرم باید یک شیء با حداکثر سیصد فیلد باشند.")
@@ -935,7 +955,7 @@ def validate_values(
         if not empty(value) and not unchanged_reference:
             try:
                 validate_reference(
-                    entity, user, field, value, values, old.get(code), request
+                    entity, user, field, value, values, old.get(code), request, native=native
                 )
             except (ValueError, DjangoValidationError):
                 raise ValidationError({code: "شناسه یا مقدار انتخابی معتبر نیست."})
@@ -1404,6 +1424,7 @@ def save_record(entity, user, payload, request=None, identifier=None):
     values, fields = validate_values(
         entity, user, payload.get("values", {}), old, subtype, creating, request,
         form_version=row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None,
+        native=native,
     )
     routing_rule = None
     if payload.get("routing_rule_id"):
@@ -1601,6 +1622,13 @@ def save_record(entity, user, payload, request=None, identifier=None):
             row.refresh_from_db()
             if native is not None:
                 native.refresh_from_db()
+    elif not creating:
+        from .workflow_actions import record_changed
+
+        if record_changed(entity, public_id, user, request=request):
+            row.refresh_from_db()
+            if native is not None:
+                native.refresh_from_db()
     result = record_payload(entity, user, row, native, request)
     result["warnings"] = getattr(request, "_engine_unique_warnings", [])
     return result
@@ -1747,7 +1775,7 @@ def apply_workflow_status(entity, actor, record_id, status_code, metadata=None):
     ``record.status_changed`` event of a normal save are kept.
     Returns True when the status changed.
     """
-    from .workflow_engine import STATE_GROUPS, record_source, status_field
+    from .workflow_engine import record_source, status_field
 
     metadata = metadata or {}
     source = record_source(entity)
@@ -1780,20 +1808,21 @@ def apply_workflow_status(entity, actor, record_id, status_code, metadata=None):
             .objects.select_for_update()
             .get(workspace=entity.workspace, id=record_id)
         )
-        if not LookupValue.objects.filter(
+        status_choice = LookupValue.objects.filter(
             category__workspace=entity.workspace,
             category__code="task-status",
             category__is_active=True,
             code=status_code,
             is_active=True,
-        ).exists():
+        ).first()
+        if status_choice is None:
             raise ValidationError("وضعیت مرحله در فهرست وضعیت کارها فعال نیست.")
         if entity.adapter == "ticket" and native.project_id:
-            group = STATE_GROUPS.get(status_code, "started")
+            from plane.utils.work_statuses import canonical_status
+
             state = (
-                State.objects.filter(project_id=native.project_id, group=group)
-                .order_by("-default", "sequence")
-                .first()
+                next((candidate for candidate in State.objects.filter(project_id=native.project_id).order_by("sequence", "id")
+                      if candidate.name == status_choice.title or canonical_status(candidate.name) == status_code), None)
             )
             if state is None:
                 raise ValidationError(

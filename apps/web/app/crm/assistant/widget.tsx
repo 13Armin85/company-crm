@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { ArrowUpLeft } from "lucide-react";
+import { ArrowUpLeft, RotateCcw, Search, UserRound } from "lucide-react";
 import { categoryUrl } from "../navigation-paths";
 import { useNavigationDocument } from "../navigation";
 import { toFa } from "../utils";
@@ -20,6 +20,7 @@ export function AssistantChatView({
   onChange,
   onAsk,
   fullPath,
+  onReset,
 }: {
   turns: WidgetTurn[];
   question: string;
@@ -27,6 +28,7 @@ export function AssistantChatView({
   onChange: (value: string) => void;
   onAsk: (value: string) => void;
   fullPath: string;
+  onReset?: () => void;
 }) {
   const navigation = useNavigationDocument();
   const messages = useRef<HTMLDivElement>(null);
@@ -36,15 +38,49 @@ export function AssistantChatView({
   }, [turns, pending]);
   return (
     <div className="assistant-widget assistant-chat-widget">
+      <div className="assistant-widget-toolbar">
+        <span className="assistant-widget-caption">پرسش شما، از داده‌های شما</span>
+        <div>
+          {turns.length > 0 && onReset && (
+            <button type="button" onClick={onReset} aria-label="گفت‌وگوی جدید" title="گفت‌وگوی جدید">
+              <RotateCcw size={15} aria-hidden="true" />
+            </button>
+          )}
+          <Link to={fullPath} aria-label="باز کردن صفحهٔ جست و جوی هوشمند">
+            نمای کامل <ArrowUpLeft size={14} aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
       <div ref={messages} className="assistant-widget-messages" role="log" aria-label="گفت‌وگو با جست و جوی هوشمند">
         {!turns.length && (
-          <p className="assistant-subtitle">پرسش خود را بنویسید یا یکی از موارد نیازمند پیگیری را انتخاب کنید.</p>
+          <div className="assistant-widget-welcome">
+            <span className="assistant-widget-mark">
+              <Search size={24} aria-hidden="true" />
+            </span>
+            <strong>امروز چه چیزی را پیگیری کنیم؟</strong>
+            <p>از کارها، موعدها و گزارش‌ها بپرسید.</p>
+            <div className="assistant-widget-starters" aria-label="پرسش‌های پیشنهادی شخصی">
+              {["کارهای عقب‌افتاده من", "برنامه امروز من", "منتظر اقدام من"].map((text) => (
+                <button key={text} type="button" disabled={pending} onClick={() => onAsk(text)}>
+                  {text}
+                  <ArrowUpLeft size={13} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          </div>
         )}
         {!turns.length && <AssistantSuggestions compact onAsk={onAsk} />}
         {turns.map((turn) => (
           <div key={turn.id} className="assistant-widget-turn">
-            <p className="assistant-question">{turn.question}</p>
-            {turn.error && <p role="alert">{turn.error}</p>}
+            <div className="assistant-widget-question">
+              <UserRound size={14} aria-hidden="true" />
+              <p>{turn.question}</p>
+            </div>
+            {turn.error && (
+              <p className="assistant-widget-error" role="alert">
+                {turn.error}
+              </p>
+            )}
             {turn.answer && (
               <div className="assistant-widget-response">
                 {isEmptyAnswer(turn.answer.status) ? (
@@ -62,14 +98,18 @@ export function AssistantChatView({
                 ) : (
                   <>
                     <strong>{turn.answer.answer_fa}</strong>
-                    {turn.answer.metrics?.map((metric) => (
-                      <div key={metric.key}>
-                        {metric.label}:{" "}
-                        <b>
-                          {metric.value === null ? "در دسترس نیست" : toFa(metric.value)} {metric.unit}
-                        </b>
+                    {Boolean(turn.answer.metrics?.length) && (
+                      <div className="assistant-widget-metrics">
+                        {turn.answer.metrics?.map((metric) => (
+                          <div key={metric.key}>
+                            <span>{metric.label}</span>
+                            <b>
+                              {metric.value === null ? "در دسترس نیست" : toFa(metric.value)} {metric.unit}
+                            </b>
+                          </div>
+                        ))}
                       </div>
-                    ))}
+                    )}
                     {Boolean(turn.answer.table?.rows.length) && turn.answer.table && (
                       <div className="assistant-table assistant-widget-table">
                         <table>
@@ -116,7 +156,12 @@ export function AssistantChatView({
             )}
           </div>
         ))}
-        {pending && <p role="status">در حال بررسی پرسش…</p>}
+        {pending && (
+          <p className="assistant-widget-pending" role="status">
+            <span aria-hidden="true" />
+            در حال بررسی پرسش…
+          </p>
+        )}
       </div>
       <AssistantComposer
         compact
@@ -125,11 +170,6 @@ export function AssistantChatView({
         onSubmit={() => onAsk(question)}
         pending={pending}
         inputRef={input}
-        footer={
-          <Link to={fullPath}>
-            صفحهٔ جست و جوی هوشمند <ArrowUpLeft size={14} />
-          </Link>
-        }
       />
     </div>
   );
@@ -188,6 +228,14 @@ export function AssistantWidget() {
       onChange={setQuestion}
       onAsk={(text) => void ask(text)}
       fullPath={categoryUrl(navigation, "/assistant")}
+      onReset={() => {
+        request.current?.abort();
+        request.current = null;
+        context.current = undefined;
+        setTurns([]);
+        setQuestion("");
+        setPending(false);
+      }}
     />
   );
 }

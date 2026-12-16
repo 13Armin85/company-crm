@@ -592,7 +592,8 @@ def test_draft_uses_only_own_activity_of_that_day_with_sources_and_merges_per_ti
     by_kind = {row["source_kind"]: row for row in items}
     ticket_rows = [row for row in items if row["source_kind"] == "issue"]
     assert len(ticket_rows) == 1 and ticket_rows[0]["source_id"] == str(mine.id)
-    assert "تغییر وضعیت به «در حال انجام»" in ticket_rows[0]["text"] and "ارجاع تیکت" in ticket_rows[0]["text"]
+    assert "تیکت من" in ticket_rows[0]["text"]
+    assert "تغییر وضعیت" not in ticket_rows[0]["text"] and "ارجاع تیکت" not in ticket_rows[0]["text"]
     assert "توضیح درخواست مشتری" in ticket_rows[0]["text"]
     assert "بستن" not in ticket_rows[0]["text"]  # yesterday's action is not today's work
     assert by_kind["event"]["source_id"] == str(past.id)

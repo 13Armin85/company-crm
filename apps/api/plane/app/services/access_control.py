@@ -46,8 +46,16 @@ def role_permissions(user_id, workspace_id):
 
 def delegation_context(workspace, now=None):
     """Resolve all substitutions in batches; no transitive or exception inheritance."""
+    from .entity_schema import schema_request_cache
+
+    read_cache = schema_request_cache.get()
+    if now is None and read_cache is not None:
+        now = read_cache.setdefault("authorization_now", timezone.now())
     now = now or timezone.now()
     workspace_id = getattr(workspace, "id", workspace)
+    key = ("delegation-context", str(workspace_id), now)
+    if read_cache is not None and key in read_cache:
+        return read_cache[key]
     absences = {
         row.user_id: row
         for row in UserAbsence.objects.filter(
@@ -89,12 +97,30 @@ def delegation_context(workspace, now=None):
                     "ends_at": absence.ends_at,
                 }
                 break
+    if read_cache is not None:
+        read_cache[key] = result
     return result
 
 
 def get_effective_permissions(user, workspace, *, now=None, include_delegation=True, admin_override=True):
+    from .entity_schema import schema_request_cache
+
+    read_cache = schema_request_cache.get()
     workspace_id = getattr(workspace, "id", workspace)
-    registry = permission_registry(workspace if hasattr(workspace, "id") else Workspace.objects.get(pk=workspace_id))
+    key = ("permission-catalog", str(workspace_id))
+    shared = read_cache.get(key) if read_cache is not None else None
+    if shared is None:
+        workspace_row = workspace if hasattr(workspace, "id") else Workspace.objects.get(pk=workspace_id)
+        registry = permission_registry(workspace_row)
+        catalog = list(OrganizationPermission.objects.filter(
+            workspace_id=workspace_id, is_active=True, code__in=registry
+        ).values("id", "code", "name", "category", "description"))
+        shared = (workspace_row, registry, catalog)
+        if read_cache is not None:
+            read_cache[key] = shared
+    workspace_row, registry, catalog = shared
+    if now is None and read_cache is not None:
+        now = read_cache.setdefault("authorization_now", timezone.now())
     now = now or timezone.now()
     if (
         not user.is_authenticated
@@ -102,11 +128,6 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
         or not WorkspaceMember.objects.filter(workspace_id=workspace_id, member=user, is_active=True).exists()
     ):
         return {"permissions": [], "explanations": [], "role_grants": [], "is_admin": False}
-    catalog = list(
-        OrganizationPermission.objects.filter(
-            workspace_id=workspace_id, is_active=True, code__in=registry
-        ).values("id", "code", "name", "category", "description")
-    )
     system_roles = set(UserOrganizationRole.objects.filter(
         workspace_id=workspace_id, user=user, is_active=True,
         role__is_active=True, role__deleted_at__isnull=True,
@@ -218,7 +239,7 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
             if code not in sources:
                 sources[code] = {"source": "project_responsibility", "project_ids": list(map(str, managed_projects))}
     from .organizational_tasks import manager_scope
-    organizational = manager_scope(user, Workspace.objects.get(pk=workspace_id))
+    organizational = manager_scope(user, workspace_row)
     if organizational:
         for code in ('Issue.View', 'Issue.Create', 'Issue.Edit', 'Issue.Status.Edit', 'Routing.Route', 'Ticket.TargetSet', 'Project.View', 'Issue.ViewManagedProjects'):
             if sources.get(code, {}).get('source') != 'user_deny':
@@ -262,7 +283,11 @@ def has_permission(user, workspace, permission_code, *, request=None):
         parts = permission_code.split(".")
         if len(parts) != 3 or parts[0] != "Page" or parts[2] not in {"View", "Edit", "Delete"}:
             return False
-        if not EntityType.objects.filter(workspace=workspace, code=parts[1], adapter="", parent__isnull=True, is_active=True).exists():
+        pages = read_cache.setdefault("permission_pages", {}) if read_cache is not None else {}
+        page_key = (str(getattr(workspace, "pk", workspace)), parts[1])
+        if page_key not in pages:
+            pages[page_key] = EntityType.objects.filter(workspace=workspace, code=parts[1], adapter="", parent__isnull=True, is_active=True).exists()
+        if not pages[page_key]:
             return False
     key = (str(user.id), str(getattr(workspace, "id", workspace)))
     if request is None and read_cache is None:

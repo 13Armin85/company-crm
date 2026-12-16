@@ -1,4 +1,5 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChevronDown, Search } from "lucide-react";
@@ -11,16 +12,19 @@ export const workColumnFields: Record<string, string> = {
   "native:عنوان کار": "title",
   "native:شناسه": "reference",
   "native:پروژه": "project",
+  "native:دسته‌بندی تیکت": "ticket_type",
   "native:وضعیت": "status",
   "native:اولویت": "priority",
   "native:مهلت انجام": "deadline",
   "native:تاریخ پایان تیکت": "end",
   "native:مسئول": "assignee",
+  "native:گیرنده": "assignee",
   "native:ایجادکنندهٔ تیکت": "creator",
   "native:تاریخ ایجاد تیکت": "created",
   "engine:title": "title",
   "engine:project": "project",
   "engine:assignee": "assignee",
+  "engine:ticket_assignees": "assignee",
   "engine:ticket_state": "status",
   "engine:task_status": "status",
   "engine:priority": "priority",
@@ -127,18 +131,29 @@ function FilterBody({
   onApply,
   close,
   onSort,
+  anchor,
 }: {
   field: string;
   options: ColumnOption[];
   selected: string[];
   onApply: (values: string[]) => void;
-  close: () => void;
+  close: (target?: HTMLElement) => void;
   onSort: (direction: "asc" | "desc") => void;
+  anchor: RefObject<HTMLButtonElement | null>;
 }) {
   const context = useContext(TableColumnFilterContext);
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState(selected);
   const remote = context && columnFilterField(field);
+  useEffect(() => {
+    if (!anchor.current || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      // Dismiss when scrolling hides the heading; focusing it would undo the scroll.
+      if (!entry.isIntersecting) close(document.body);
+    });
+    observer.observe(anchor.current);
+    return () => observer.disconnect();
+  }, [anchor, close]);
   return (
     <>
       <small>مرتب‌سازی ردیف‌های این صفحه</small>
@@ -173,20 +188,22 @@ function FilterBody({
           onChange={(event) => setSearch(event.target.value)}
         />
       </label>
-      {remote ? (
-        <RemoteOptions field={remote} search={search} draft={draft} setDraft={setDraft} />
-      ) : (
-        <>
-          <small>گزینه‌های این صفحه</small>
-          <OptionList
-            options={options.filter((option) =>
-              option.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
-            )}
-            draft={draft}
-            setDraft={setDraft}
-          />
-        </>
-      )}
+      <div className="table-column-results">
+        {remote ? (
+          <RemoteOptions field={remote} search={search} draft={draft} setDraft={setDraft} />
+        ) : (
+          <>
+            <small>گزینه‌های این صفحه</small>
+            <OptionList
+              options={options.filter((option) =>
+                option.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+              )}
+              draft={draft}
+              setDraft={setDraft}
+            />
+          </>
+        )}
+      </div>
       <footer>
         <button
           type="button"
@@ -227,11 +244,13 @@ export function TableColumnFilter({
   onApply: (values: string[]) => void;
   onSort: (direction: "asc" | "desc") => void;
 }) {
+  const anchor = useRef<HTMLButtonElement>(null);
   return (
     <Popover className="table-column-filter">
       {({ close }) => (
         <>
           <PopoverButton
+            ref={anchor}
             className={`main-table-heading${selected.length ? " is-filtered" : ""}`}
             aria-label={`فیلتر ستون ${title}`}
           >
@@ -239,7 +258,15 @@ export function TableColumnFilter({
             <ChevronDown size={13} />
             {selected.length > 0 && <b>{selected.length.toLocaleString("fa-IR")}</b>}
           </PopoverButton>
-          <PopoverPanel className="table-column-filter-panel" anchor="bottom start" portal dir="rtl">
+          <PopoverPanel
+            className="table-column-filter-panel"
+            anchor={{ to: "bottom start", gap: 6, padding: 12 }}
+            portal
+            modal={false}
+            dir="rtl"
+            role="dialog"
+            aria-label={`فیلتر ستون ${title}`}
+          >
             <FilterBody
               field={field}
               options={options}
@@ -247,6 +274,7 @@ export function TableColumnFilter({
               onApply={onApply}
               onSort={onSort}
               close={close}
+              anchor={anchor}
             />
           </PopoverPanel>
         </>

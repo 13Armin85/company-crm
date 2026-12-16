@@ -726,6 +726,20 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
         )
         if issue_ids - allowed:
             raise ValidationError({"items": "تیکت انتخاب‌شده پیدا نشد یا اجازهٔ دیدن آن را ندارید."})
+        from .entity_issue_types import report_phone_interval
+        from plane.db.models import EntityRecord
+
+        intervals = {
+            row.source_id: report_phone_interval(row.data, workspace, day)
+            for row in EntityRecord.objects.filter(
+                workspace=workspace, entity__code="ticket", source_id__in=issue_ids,
+            ).only("source_id", "data")
+        }
+        for item in cleaned:
+            interval = intervals.get(item["issue_id"])
+            if interval and item["start_time"] is None and item["end_time"] is None:
+                item["start_time"] = datetime.fromisoformat(interval["starts_at"]).time()
+                item["end_time"] = datetime.fromisoformat(interval["ends_at"]).time()
     if project_ids:
         allowed = set(
             visible_projects(Project.objects.filter(workspace=workspace), actor, workspace.slug)
@@ -926,11 +940,15 @@ def work_options(workspace, actor, query="", request=None, now=None):
     if term:
         rows = rows.filter(name__icontains=term)
     rows = list(rows.order_by("-updated_at")[:30])
-    numbers = dict(
-        EntityRecord.objects.filter(
+    records = {
+        row.source_id: row
+        for row in EntityRecord.objects.filter(
             workspace=workspace, source_id__in=[r.id for r in rows], entity__code="ticket"
-        ).values_list("source_id", "number")
-    )
+        ).only("source_id", "number", "data")
+    }
+    from .entity_issue_types import report_phone_interval
+
+    numbers = {key: record.number for key, record in records.items()}
     from .ticket_core import CATEGORY_TITLES, category_of
 
     projects = visible_projects(
@@ -946,6 +964,7 @@ def work_options(workspace, actor, query="", request=None, now=None):
                 "title": row.name,
                 "status": CATEGORY_TITLES[category_of(row)],
                 "project": {"id": str(row.project_id), "name": row.project.name} if row.project_id else None,
+                **(report_phone_interval(records[row.id].data, workspace) if row.id in records else {}),
             }
             for row in rows
         ],

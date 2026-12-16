@@ -11,10 +11,9 @@ export function useDashboard(roleId?: string) {
   return useQuery({
     queryKey: ["dashboard", slug, roleId || "personal"],
     enabled: Boolean(slug),
-    staleTime: 0,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: "always",
-    refetchInterval: 15_000,
+    staleTime: 30_000,
+    // Layout is configuration. Widget data has its own refresh policy.
+    refetchOnWindowFocus: true,
     queryFn: async ({ signal }): Promise<DashboardPayload> =>
       (await api.get(roleId ? `${base(slug)}defaults/${roleId}/` : base(slug), { signal })).data,
   });
@@ -103,12 +102,14 @@ export function useWidgetData(widget: DashboardWidget) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
   const seconds = Number(widget.config.refresh_seconds || 0);
   return useQuery({
-    queryKey: ["dashboard-widget", slug, widget.id, widget],
+    // Position, size and title do not change the data. Dragging/resizing must
+    // not restart a query for every layout update.
+    queryKey: ["dashboard-widget", slug, widget.id, widget.type, widget.config],
     enabled: Boolean(slug),
     retry: false,
     refetchInterval: [30, 60, 300].includes(seconds) ? seconds * 1000 : false,
-    queryFn: async (): Promise<Record<string, unknown>> =>
-      (await api.post(`${base(slug)}widgets/data/`, { widget })).data,
+    queryFn: async ({ signal }): Promise<Record<string, unknown>> =>
+      (await api.post(`${base(slug)}widgets/data/`, { widget }, { signal })).data,
   });
 }
 

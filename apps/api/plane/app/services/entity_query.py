@@ -243,6 +243,7 @@ class EntityQuery:
                 self.rows = self.rows.annotate(_edit_manager=manager)
                 self.scope_aliases.append("_edit_manager")
         self.aliases, self.paths, self.warnings = {}, {}, []
+        self._descriptions = {}
 
     def child(self, field):
         if self.depth >= 3:
@@ -268,6 +269,15 @@ class EntityQuery:
             raise ValidationError(
                 "مسیر ستون معتبر نیست؛ حداکثر سه سطح ارتباط مجاز است."
             )
+        # A query already owns one actor's authorized field snapshot. Repeated
+        # validation/projection/labels must not rebuild relation schemas. Child
+        # querysets themselves stay independent because relation filters mutate them.
+        key = (path, capability)
+        if key not in self._descriptions:
+            self._descriptions[key] = self._describe(path, capability)
+        return dict(self._descriptions[key])
+
+    def _describe(self, path, capability=None):
         head, *tail = path.split(".", 1)
         if (
             self.depth > 0

@@ -24,8 +24,9 @@ export const useCurrentUser = () =>
     queryFn: async ({ signal }): Promise<Member> =>
       mapMember((await api.get("/api/users/me/", { signal, headers: { "Cache-Control": "no-cache" } })).data),
     retry: false,
-    staleTime: 0,
-    refetchOnMount: "always",
+    // The authentication boundary revalidates navigation/focus. Row controls
+    // share that identity instead of refetching it whenever another row mounts.
+    staleTime: 30_000,
   });
 
 export const useSignOut = () => {

@@ -149,6 +149,15 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it("shows ticket subtype labels in both work tables", () => {
+    state.admin = true;
+    state.issues = [task("telephone", { ticketType: { id: "phone-type", title: "تماس تلفنی" } })];
+    for (const element of [<IssuesPage key="all" />, <MyWorkPage key="mine" />]) {
+      const html = renderPage(element);
+      expect(html).toContain("دسته‌بندی تیکت");
+      expect(html).toContain("تماس تلفنی");
+    }
+  });
   it("opens all personal work for a chart drilldown so a completed slice is not hidden by the default doing tab", () => {
     const filter = JSON.stringify({ field: "ticket_state", op: "eq", value: "done" });
     renderPage(<MyWorkPage />, `/my-work?dashboard_filter=${encodeURIComponent(filter)}`);
@@ -234,12 +243,14 @@ describe("member task pages", () => {
       for (const entry of ["/", "/?tab=unknown"]) {
         state.tableCalls = [];
         const html = renderPage(element, entry);
-        expect(state.tableCalls[0]?.tab).toBe(page === "my-work" ? "in_progress" : "all");
+        expect(state.tableCalls[0]?.tab).toBe("all");
         expect(html).toContain("received-from-manager");
-        if (page === "my-work") expect(html).not.toContain("historical-completed");
-        else expect(html).toContain("historical-completed");
+        expect(html).toContain("historical-completed");
       }
       expect(renderPage(element, "/?tab=all")).toContain("historical-completed");
+      state.tableCalls = [];
+      expect(renderPage(element, "/?tab=in_progress")).not.toContain("historical-completed");
+      expect(state.tableCalls[0]?.tab).toBe("in_progress");
     }
   );
   it("shows All Work for the separate unprojected ticket grant", () => {
@@ -279,12 +290,12 @@ describe("member task pages", () => {
       vi.unstubAllGlobals();
     }
   });
-  it("shows current received work and a task creation action in My Work", () => {
+  it("shows all personal work and a task creation action in My Work", () => {
     const html = renderPage(<MyWorkPage />);
     expect(html).toContain("received-from-manager");
     expect(html).toContain("legacy-self-created");
-    expect(html).not.toContain("historical-completed");
-    expect(html).not.toContain("historical-transferred");
+    expect(html).toContain("historical-completed");
+    expect(html).toContain("historical-transferred");
     expect(html).not.toContain('aria-label="انتقال به عضو دیگر"');
     expect(html).toContain('aria-label="تغییر وضعیت');
     expect(html).toContain('aria-label="عملیات کار"');

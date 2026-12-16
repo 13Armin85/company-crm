@@ -22,6 +22,7 @@ describe("current receiver synchronization", () => {
     mutation.onSuccess();
     for (const key of ["issues", "entity-engine", "ticket-core", "ticket-history"])
       expect(state.invalidate).toHaveBeenCalledWith({ queryKey: [key, "amard"] });
+    expect(state.invalidate).toHaveBeenCalledWith({ queryKey: ["workflow-record", "amard"] });
   });
   it("refreshes list and record data after referral from the ticket page or drawer", () => {
     state.invalidate.mockClear();
@@ -29,5 +30,6 @@ describe("current receiver synchronization", () => {
     mutation.onSuccess();
     expect(state.invalidate).toHaveBeenCalledWith({ queryKey: ["entity-engine"] });
     expect(state.invalidate).toHaveBeenCalledWith({ queryKey: ["issues", "amard"] });
+    expect(state.invalidate).toHaveBeenCalledWith({ queryKey: ["workflow-record", "amard"] });
   });
 });

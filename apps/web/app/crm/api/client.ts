@@ -9,10 +9,31 @@ import { describeError } from "../error-messages";
 const origin = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/api\/v1\/?$/, "").replace(/\/$/, "");
 export const api = create({ baseURL: origin, timeout: 20000, withCredentials: true });
 let csrfToken: string | undefined;
+let csrfRequest: Promise<string> | undefined;
 let sessionGeneration = 0;
 let sessionRequests = new AbortController();
 const requestGenerations = new WeakMap<object, number>();
 const requestSignalCleanups = new WeakMap<object, () => void>();
+
+/** Concurrent saves share one CSRF handshake within the authenticated session. */
+const getCsrfToken = () => {
+  if (csrfToken) return Promise.resolve(csrfToken);
+  if (!csrfRequest) {
+    const generation = sessionGeneration;
+    const pending = api
+      .get<{ csrf_token: string }>("/auth/get-csrf-token/")
+      .then(({ data }) => {
+        if (generation !== sessionGeneration) throw new CanceledError("Session changed");
+        csrfToken = data.csrf_token;
+        return csrfToken;
+      })
+      .finally(() => {
+        if (csrfRequest === pending) csrfRequest = undefined;
+      });
+    csrfRequest = pending;
+  }
+  return csrfRequest;
+};
 
 const disposeRequestSignal = (config: object | undefined) => {
   if (!config) return;
@@ -31,8 +52,7 @@ api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
   } else config.signal = signal;
   try {
     if (config.method && !["get", "head", "options"].includes(config.method)) {
-      if (!csrfToken) csrfToken = (await api.get<{ csrf_token: string }>("/auth/get-csrf-token/")).data.csrf_token;
-      config.headers["X-CSRFTOKEN"] = csrfToken;
+      config.headers["X-CSRFTOKEN"] = await getCsrfToken();
     }
     if (generation !== sessionGeneration) throw new CanceledError("Session changed");
     return config;
@@ -74,9 +94,10 @@ export async function clearClientSession(client: QueryClient) {
   sessionGeneration++;
   sessionRequests.abort();
   sessionRequests = new AbortController();
+  csrfToken = undefined;
+  csrfRequest = undefined;
   await client.cancelQueries();
   client.clear();
-  csrfToken = undefined;
   if (typeof localStorage !== "undefined") {
     for (const key of ["api_key", "access_token", "accessToken", "hamkar-workspace"]) localStorage.removeItem(key);
   }

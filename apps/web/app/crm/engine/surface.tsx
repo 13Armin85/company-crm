@@ -618,6 +618,16 @@ function ConnectedTable({
         <MainTableGrid
           selection={selection}
           toolbar={toolbar}
+          headerHints={Object.fromEntries(
+            headings.map((heading, index) => [
+              providedColumns[index],
+              isValidElement<{ children?: ReactNode }>(heading)
+                ? Children.toArray(heading.props.children).filter(
+                    (child) => isValidElement<{ title?: unknown }>(child) && typeof child.props.title === "string"
+                  )
+                : null,
+            ])
+          )}
           key={`${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
           storageKey={`crm-main-grid:${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
           tableClassName={props.className}

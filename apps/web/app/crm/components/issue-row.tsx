@@ -224,7 +224,14 @@ export function IssueActionsMenu({
             <PopoverButton className="plain-icon" aria-label="عملیات کار" aria-haspopup="menu">
               <MoreHorizontal size={16} />
             </PopoverButton>
-            <PopoverPanel className="action-menu issue-action-menu" role="menu" anchor="bottom end" portal dir="rtl">
+            <PopoverPanel
+              className="action-menu issue-action-menu"
+              role="menu"
+              anchor={{ to: "bottom end", gap: 6, padding: 12 }}
+              modal={false}
+              portal
+              dir="rtl"
+            >
               <header className="issue-action-head">
                 <strong title={issue.name}>{issue.name}</strong>
                 <small dir="ltr">{issueReference(issue)}</small>

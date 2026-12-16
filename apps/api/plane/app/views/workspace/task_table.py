@@ -85,6 +85,8 @@ def _search(raw):
 
 
 class TaskTableEndpoint(BaseAPIView):
+    read_only_post = True
+
     def post(self, request, slug):
         # Body transport keeps Persian column titles and large filter selections out
         # of URL/request-line limits; the exact same read/visibility path handles it.

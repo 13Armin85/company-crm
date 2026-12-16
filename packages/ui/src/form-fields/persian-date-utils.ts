@@ -20,10 +20,30 @@ export const persianMonths = [
 export const persianDigits = (value: string | number) =>
   String(value).replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
 const pad = (value: number) => String(value).padStart(2, "0");
+// Reuse only immutable Intl configuration, never dates or account data.
+const zonedFormatters = new Map<string, Intl.DateTimeFormat>();
+function zonedFormatter(zone: string) {
+  let formatter = zonedFormatters.get(zone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    if (zonedFormatters.size >= 32) zonedFormatters.delete(zonedFormatters.keys().next().value!);
+    zonedFormatters.set(zone, formatter);
+  }
+  return formatter;
+}
 export function validTimeZone(zone?: string) {
   try {
     if (zone) {
-      new Intl.DateTimeFormat("en", { timeZone: zone }).format();
+      zonedFormatter(zone);
       return zone;
     }
   } catch {
@@ -55,16 +75,7 @@ export function jalaliToDateOnly(year: number, month: number, day: number) {
 export function zonedDateTime(value: string | Date, zone = CRM_TIME_ZONE) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return undefined;
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: validTimeZone(zone),
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
+  const parts = zonedFormatter(validTimeZone(zone)).formatToParts(date);
   const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? "00";
   return {
     date: `${get("year")}-${get("month")}-${get("day")}`,

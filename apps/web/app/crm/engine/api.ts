@@ -174,6 +174,37 @@ export function engineActionLabel(path: string, method: "post" | "put" | "patch"
   return `${verb} ${target} انجام نشد`;
 }
 
+const engineMutationDependencies = [
+  "entity-engine",
+  "ticket-core",
+  "ticket-history",
+  "crm-navigation",
+  "issues",
+  "projects",
+  "project",
+  "absences",
+  "task-history",
+  "workspace-access",
+  "organization-permissions",
+  "report-catalog",
+  "report-run",
+  "portal-requests",
+  "workflow-record",
+  "workflow-inbox",
+  "workflow-instances",
+];
+
+export function engineMutationKeys(path: string, adapter?: string): string[] {
+  const recordWrite = /^entities\/[^/]+\/(?:records|bulk|import)\//.test(path);
+  if (!recordWrite || adapter === undefined || !["", "ticket", "task"].includes(adapter))
+    return engineMutationDependencies;
+  return engineMutationDependencies.filter(
+    (key) =>
+      !["crm-navigation", "absences", "workspace-access", "organization-permissions"].includes(key) &&
+      !(adapter === "" && ["projects", "project"].includes(key))
+  );
+}
+
 export function useEngineMutation(successMessage = "تغییرات ذخیره شد") {
   const slug = useEngineSlug(),
     client = useQueryClient();
@@ -187,24 +218,24 @@ export function useEngineMutation(successMessage = "تغییرات ذخیره ش
       data?: unknown;
       method?: "post" | "put" | "patch" | "delete";
     }): Promise<unknown> => (await api.request({ url: `${enginePath(slug)}/${path}`, method, data })).data,
-    onSuccess: () => {
-      for (const key of [
-        "entity-engine",
-        "ticket-core",
-        "ticket-history",
-        "crm-navigation",
-        "issues",
-        "projects",
-        "project",
-        "absences",
-        "task-history",
-        "workspace-access",
-        "organization-permissions",
-        "report-catalog",
-        "report-run",
-        "portal-requests",
-      ]) {
-        void client.invalidateQueries({ queryKey: [key, slug] }).catch(() => {});
+    onSuccess: (_result, variables) => {
+      const code = /^entities\/([^/]+)\//.exec(variables.path)?.[1];
+      const catalog = client.getQueryData<Catalog>(["entity-engine", slug, "catalog", "catalog/"]);
+      const adapter = catalog?.entities.find((entity) => entity.code === code)?.adapter;
+      const keys = engineMutationKeys(variables.path, adapter);
+      const recordWrite = !keys.includes("workspace-access");
+      for (const key of keys) {
+        void client
+          .invalidateQueries({
+            queryKey: [key, slug],
+            predicate: (query) =>
+              !(
+                recordWrite &&
+                key === "entity-engine" &&
+                ["catalog", "form", "surface"].includes(String(query.queryKey[2]))
+              ),
+          })
+          .catch(() => {});
       }
       useUIStore.getState().toast(successMessage);
     },

@@ -110,7 +110,9 @@ describe("editable work-table status columns", () => {
       expect(html).toContain('data-column="engine:ticket_status"');
       expect(html).toContain('aria-label="تغییر وضعیت کار آزمایشی"');
       for (const title of Object.values(WORK_STATUS_LABELS)) expect(html).toContain(title);
-      expect(html).not.toContain('disabled=""');
+      const statusSelect = html.match(/<select[^>]*aria-label="تغییر وضعیت کار آزمایشی"[^>]*>/)?.[0];
+      expect(statusSelect).toBeDefined();
+      expect(statusSelect).not.toContain('disabled=""');
     }
   );
   it("keeps field-level locks and read-only tables noninteractive", () => {

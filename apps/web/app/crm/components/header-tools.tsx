@@ -19,7 +19,8 @@ export function HeaderTools({ children }: { children: ReactNode }) {
         <MoreHorizontal size={20} />
       </PopoverButton>
       <PopoverPanel
-        anchor="bottom end"
+        anchor={{ to: "bottom end", gap: 8, padding: 12 }}
+        modal={false}
         portal
         className="shell-mobile-tools-panel"
         aria-label="ابزارهای صفحه"

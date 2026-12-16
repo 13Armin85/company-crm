@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { Eye, Search, Trash2 } from "lucide-react";
-import { normalizePersianSearch } from "@plane/ui";
+import { normalizePersianSearch, useStableOptionsPanel } from "@plane/ui";
 
 export const MAIN_TABLE_TAB = "__main__";
 export const LOCAL_TAB_PREFIX = "local:";
@@ -86,6 +86,9 @@ export function TableTabPicker({
 }) {
   const [query, setQuery] = useState("");
   const options = includeMain ? [{ id: MAIN_TABLE_TAB, title: "جدول اصلی" }, ...tabs] : tabs;
+  const panelRef = useStableOptionsPanel(
+    Math.min(480, Math.max(160, options.length * 38 + 120 + (activeColumns ? 120 : 0)))
+  );
   const first = options[0]?.id;
   const shown = options.filter((tab) => normalizePersianSearch(tab.title).includes(normalizePersianSearch(query)));
   const visibleCount = options.filter((tab) => !hidden.includes(tab.id)).length;
@@ -101,9 +104,11 @@ export function TableTabPicker({
         </span>
       </PopoverButton>
       <PopoverPanel
+        ref={inline ? undefined : panelRef}
         portal={!inline}
-        anchor={inline ? undefined : "bottom end"}
-        className={`table-tab-picker-panel${inline ? " is-inline" : ""}`}
+        anchor={inline ? undefined : { to: "bottom end", gap: 6, padding: 12 }}
+        modal={false}
+        className={`table-tab-picker-panel${inline ? " is-inline" : " stable-options-panel"}`}
         dir="rtl"
       >
         {options.length > 1 && (

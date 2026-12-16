@@ -18,6 +18,7 @@ import {
   itemsFromPrevious,
   parseEffort,
   pendingSuggestions,
+  reportInterval,
   savePayload,
   shiftDate,
 } from "./model";
@@ -189,6 +190,17 @@ describe("daily report — form", () => {
     expect(kept).toMatchObject({ kind: "done", text: "متن ویرایش‌شده", source_kind: "issue", source_id: "1" });
     expect(pendingSuggestions([suggestion], [kept])).toHaveLength(0);
     expect(pendingSuggestions([suggestion], [])).toHaveLength(1);
+  });
+
+  it("reuses telephone times on the report day and sends them without re-entry", () => {
+    const interval = { starts_at: "2027-01-09T09:15:00+03:30", ends_at: "2027-01-09T10:05:00+03:30" };
+    const kept = itemFromSuggestion({ ...suggestion, ...interval });
+    expect(kept).toMatchObject({ start_time: "09:15", end_time: "10:05" });
+    expect(savePayload([kept], undefined, true).items[0]).toMatchObject({ start_time: "09:15", end_time: "10:05" });
+    expect(reportInterval(interval, "2027-01-09")).toEqual({ start_time: "09:15", end_time: "10:05" });
+    for (const value of [{}, { starts_at: interval.starts_at }, { ...interval, ends_at: "2027-01-10T10:05:00+03:30" }])
+      expect(reportInterval(value)).toEqual({ start_time: null, end_time: null });
+    expect(reportInterval(interval, "2027-01-10")).toEqual({ start_time: null, end_time: null });
   });
 
   it("builds the save body with the revision and only non-empty lines", () => {

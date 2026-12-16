@@ -53,7 +53,7 @@ export function matchesCondition(
   const raw = Array.isArray(rule.value) ? rule.value.map((value) => alias(value)) : alias(rule.value);
   const kind = field?.kind;
   const zone = schema?.time_zone || CRM_TIME_ZONE;
-  const today = zonedDateTime(new Date(), zone)?.date;
+  const today = raw && typeof raw === "object" && "dynamic" in raw ? zonedDateTime(new Date(), zone)?.date : undefined;
   const right =
     raw && typeof raw === "object" && "dynamic" in raw
       ? kind === "datetime" && today

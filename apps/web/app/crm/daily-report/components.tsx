@@ -30,7 +30,7 @@ import type {
 } from "../api/reports";
 import { Button, IconButton } from "../components";
 import { persianDate, toFa } from "../utils";
-import { FULL_LEAVE_TEXT, KINDS, PRESENCE_LABEL, emptyItem, sourceKindLabel } from "./model";
+import { FULL_LEAVE_TEXT, KINDS, PRESENCE_LABEL, emptyItem, reportInterval, sourceKindLabel } from "./model";
 
 export type Tone = "success" | "warning" | "danger" | "neutral" | "info";
 
@@ -163,12 +163,14 @@ function LinkPicker({
   onSearch,
   onPick,
   disabled,
+  reportDate,
 }: {
   item: ReportItem;
   options?: WorkOptions;
   onSearch: (query: string) => void;
-  onPick: (link: Pick<ReportItem, "issue" | "project">) => void;
+  onPick: (link: Pick<ReportItem, "issue" | "project"> & Partial<Pick<ReportItem, "start_time" | "end_time">>) => void;
   disabled?: boolean;
+  reportDate?: string;
 }) {
   const [open, setOpen] = useState(false);
   const label = item.issue ? `${item.issue.number ?? ""} ${item.issue.title}`.trim() : item.project?.name;
@@ -201,7 +203,11 @@ function LinkPicker({
               aria-selected={false}
               key={ticket.id}
               onClick={() => {
-                onPick({ issue: { id: ticket.id, title: ticket.title, number: ticket.number }, project: null });
+                onPick({
+                  issue: { id: ticket.id, title: ticket.title, number: ticket.number },
+                  project: null,
+                  ...(!item.start_time && !item.end_time && reportDate ? reportInterval(ticket, reportDate) : {}),
+                });
                 setOpen(false);
               }}
             >
@@ -240,6 +246,7 @@ export function ItemSection({
   options,
   onSearch,
   dateText,
+  reportDate,
 }: {
   kind: ItemKind;
   items: ReportItem[];
@@ -248,6 +255,7 @@ export function ItemSection({
   options?: WorkOptions;
   onSearch: (query: string) => void;
   dateText?: string;
+  reportDate?: string;
 }) {
   const meta = KINDS.find((entry) => entry.code === kind)!;
   const [draft, setDraft] = useState("");
@@ -289,6 +297,7 @@ export function ItemSection({
                   options={options}
                   onSearch={onSearch}
                   disabled={disabled}
+                  reportDate={reportDate}
                   onPick={(link) => update(index, link)}
                 />
                 {kind === "blocker" && (

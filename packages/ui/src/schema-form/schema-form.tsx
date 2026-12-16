@@ -11,6 +11,7 @@ import {
 } from "@headlessui/react";
 import { ChevronDown } from "lucide-react";
 import { ErrorNotice } from "../error-notice";
+import { useStableOptionsPanel } from "../hooks/use-stable-options-panel";
 import type { CSSProperties } from "react";
 import { PersianDatePicker, PersianDateTimePicker } from "../form-fields/persian-date-picker";
 import { PersianTimePicker } from "../form-fields/persian-time-picker";
@@ -151,12 +152,14 @@ export function OptionField({
   onChange: (value: FieldValue) => void;
 }) {
   const multiple = field.kind === "multi_select" || Boolean(field.config.multiple);
+  const panelRef = useStableOptionsPanel(multiple ? 360 : 280);
   const selected = Array.isArray(value) ? value : value ? [String(value)] : [];
   const source = useOptionSource(field, loadOptions, parent, selected);
   if (!multiple)
     return (
       <div className="searchable-select schema-picker" onFocusCapture={source.activate}>
         <Combobox
+          immediate
           value={selected[0] ?? null}
           onChange={(next: string | null) => {
             if (next !== null) onChange(next);
@@ -191,8 +194,9 @@ export function OptionField({
             </ComboboxButton>
           </div>
           <ComboboxOptions
-            className="selector-panel selector-single-options"
-            anchor="bottom start"
+            ref={panelRef}
+            className="selector-panel selector-single-options stable-options-panel"
+            anchor={{ to: "bottom start", gap: 6, padding: 12 }}
             portal
             modal={false}
             dir="rtl"
@@ -217,24 +221,6 @@ export function OptionField({
     onChange(checked ? [...new Set([...selected, optionId])] : selected.filter((v) => v !== optionId));
   return (
     <fieldset className="compact-selector schema-picker schema-picker-multi" disabled={disabled}>
-      {selected.length > 0 && (
-        <div className="selector-selected" aria-label="انتخاب‌های فعلی">
-          {selected.map((optionId) => (
-            <span key={optionId}>
-              {source.label(optionId)}
-              {!disabled && (
-                <button
-                  type="button"
-                  aria-label={`حذف انتخاب ${source.label(optionId)}`}
-                  onClick={() => toggle(optionId, false)}
-                >
-                  ×
-                </button>
-              )}
-            </span>
-          ))}
-        </div>
-      )}
       <Popover>
         <PopoverButton
           id={id}
@@ -257,9 +243,11 @@ export function OptionField({
           </span>
         </PopoverButton>
         <PopoverPanel
-          className="selector-panel selector-multi-options"
+          ref={panelRef}
+          className="selector-panel selector-multi-options stable-options-panel"
           focus={false}
-          anchor="bottom start"
+          anchor={{ to: "bottom start", gap: 6, padding: 12 }}
+          modal={false}
           portal
           dir="rtl"
         >
@@ -309,6 +297,24 @@ export function OptionField({
           <OptionStatus source={source} emptyMessage={field.config.empty_message} />
         </PopoverPanel>
       </Popover>
+      {selected.length > 0 && (
+        <div className="selector-selected" aria-label="انتخاب‌های فعلی">
+          {selected.map((optionId) => (
+            <span key={optionId}>
+              {source.label(optionId)}
+              {!disabled && (
+                <button
+                  type="button"
+                  aria-label={`حذف انتخاب ${source.label(optionId)}`}
+                  onClick={() => toggle(optionId, false)}
+                >
+                  ×
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
     </fieldset>
   );
 }

@@ -51,8 +51,16 @@ export const emptyItem = (kind: ItemKind, text = ""): ReportItem => ({
 export const itemsOf = (items: ReportItem[], kind: ItemKind) => items.filter((item) => item.kind === kind);
 
 /** A kept suggestion becomes an ordinary line that remembers where it came from. */
+export function reportInterval(source: { starts_at?: string; ends_at?: string }, date?: string) {
+  const start = source.starts_at;
+  const end = source.ends_at;
+  const sameDay = Boolean(
+    start && end && start.slice(0, 10) === end.slice(0, 10) && (!date || start.slice(0, 10) === date)
+  );
+  return { start_time: sameDay ? start!.slice(11, 16) : null, end_time: sameDay ? end!.slice(11, 16) : null };
+}
+
 export function itemFromSuggestion(suggestion: Suggestion, text = suggestion.text): ReportItem {
-  const sameDay = suggestion.starts_at?.slice(0, 10) === suggestion.ends_at?.slice(0, 10);
   return {
     ...emptyItem(suggestion.kind, text),
     issue: suggestion.issue
@@ -60,8 +68,7 @@ export function itemFromSuggestion(suggestion: Suggestion, text = suggestion.tex
       : null,
     source_kind: suggestion.source_kind,
     source_id: suggestion.source_id,
-    start_time: sameDay ? suggestion.starts_at?.slice(11, 16) : null,
-    end_time: sameDay ? suggestion.ends_at?.slice(11, 16) : null,
+    ...reportInterval(suggestion),
   };
 }
 

@@ -43,3 +43,4 @@ export * from "./schema-form";
 export { SchemaDataGrid } from "./tables/schema-data-grid";
 export type { SchemaGridColumn, SchemaDataGridProps } from "./tables/schema-data-grid";
 export * from "./error-notice";
+export * from "./hooks/use-stable-options-panel";

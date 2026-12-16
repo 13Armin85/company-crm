@@ -39,22 +39,30 @@ export const useProjectMemberCounts = (providedSlug?: string) => {
   });
 };
 
-export const workspaceMembers = async (slug?: string): Promise<Member[]> =>
-  unwrap<Record<string, unknown>[]>((await api.get(`/api/workspaces/${slug}/members/`)).data).map(mapMember);
+export const workspaceMembers = async (slug?: string, signal?: AbortSignal): Promise<Member[]> =>
+  unwrap<Record<string, unknown>[]>((await api.get(`/api/workspaces/${slug}/members/`, { signal })).data).map(
+    mapMember
+  );
 export const useMembers = (providedSlug?: string, projectId?: string, enabled = true) => {
   const slug = useSlug(providedSlug);
+  const client = useQueryClient();
   return useQuery({
     queryKey: ["members", slug, projectId ?? "workspace"],
     enabled: Boolean(slug) && enabled,
-    queryFn: async (): Promise<Member[]> => {
-      if (!projectId) return workspaceMembers(slug);
-      const members = await workspaceMembers(slug);
-      const projectRows = unwrap<Record<string, unknown>[]>(
-        (await api.get(`/api/workspaces/${slug}/projects/${projectId}/members/`)).data
-      );
+    queryFn: async ({ signal }): Promise<Member[]> => {
+      if (!projectId) return workspaceMembers(slug, signal);
+      const [members, response] = await Promise.all([
+        client.fetchQuery({
+          queryKey: ["members", slug, "workspace"],
+          queryFn: ({ signal: sharedSignal }) => workspaceMembers(slug, sharedSignal),
+        }),
+        api.get(`/api/workspaces/${slug}/projects/${projectId}/members/`, { signal }),
+      ]);
+      const projectRows = unwrap<Record<string, unknown>[]>(response.data);
+      const byId = new Map(members.map((member) => [member.id, member]));
       return projectRows.flatMap((membership) => {
         const memberId = String(membership.member ?? "");
-        const member = members.find((candidate) => candidate.id === memberId);
+        const member = byId.get(memberId);
         if (!member) return [];
         return [{ ...member, membershipId: String(membership.id) }];
       });

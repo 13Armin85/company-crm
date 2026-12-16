@@ -121,6 +121,36 @@ it("allows typed chat and renders answers safely inside the widget", () => {
   expect(markup).toContain("ارسال");
 });
 
+it.each([false, true])(
+  "keeps personal starter questions and one full-view link accessible while pending=%s",
+  (pending) => {
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <AssistantChatView
+            turns={[]}
+            question=""
+            pending={pending}
+            onChange={() => {}}
+            onAsk={() => {}}
+            onReset={() => {}}
+            fullPath="/assistant"
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(markup).toContain('aria-label="پرسش‌های پیشنهادی شخصی"');
+    expect(markup).toContain("کارهای عقب‌افتاده من");
+    expect(markup).toContain("برنامه امروز من");
+    expect(markup).toContain("منتظر اقدام من");
+    expect(markup.match(/href="\/assistant"/g)).toHaveLength(1);
+    expect(markup).not.toContain('aria-label="گفت‌وگوی جدید"');
+    const starters = markup.split('class="assistant-widget-starters"')[1].split("</div>")[0];
+    expect(starters.match(/disabled=""/g)?.length ?? 0).toBe(pending ? 3 : 0);
+    expect(markup.includes('class="assistant-widget-pending" role="status"')).toBe(pending);
+  }
+);
+
 it("opens personal assistant without granting the reports module", () => {
   const allowed = new Set(["Assistant.View"]);
   const can = (code: string) => allowed.has(code);

@@ -76,6 +76,7 @@ SURFACES = {
             "عنوان کار",
             "شناسه",
             "پروژه",
+            "دسته‌بندی تیکت",
             "وضعیت",
             "اولویت",
             "مهلت انجام",
@@ -95,6 +96,7 @@ SURFACES = {
             "عنوان کار",
             "شناسه",
             "پروژه",
+            "دسته‌بندی تیکت",
             "وضعیت",
             "اولویت",
             "مهلت انجام",
@@ -358,6 +360,11 @@ def configuration(workspace, code):
         "columns", [f"native:{title}" for title in SURFACES[code].get("default_columns", SURFACES[code]["columns"])]
     )
     definition.setdefault("table_tabs", [])
+    if code in {"ticket", "task"} and "native:دسته‌بندی تیکت" not in definition["columns"]:
+        # Expose the new native column on saved work layouts without changing stored preferences.
+        columns = definition["columns"]
+        position = columns.index("native:پروژه") + 1 if "native:پروژه" in columns else len(columns)
+        columns.insert(position, "native:دسته‌بندی تیکت")
     if "عملیات" in SURFACES[code].get("columns", []):
         # Row operations are controls, not optional data fields in the form layout.
         for layout in [definition, *definition["table_tabs"]]:

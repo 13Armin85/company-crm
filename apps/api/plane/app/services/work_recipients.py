@@ -3,6 +3,7 @@
 This is a read projection: it never changes the recipient input's cardinality,
 assignment permissions, referral rules or workflow ownership.
 """
+
 from plane.db.models import IssueAssignee
 
 
@@ -10,9 +11,11 @@ def recipient_source(entity, field):
     from .entity_schema import is_ticket_recipient_alias
 
     source = field.get("binding", {}).get("source")
-    return bool(entity.adapter in {"ticket", "task"} and field.get("kind") == "user" and (
-        source in {"assignee_id", "assignee_ids"} or is_ticket_recipient_alias(entity, field)
-    ))
+    return bool(
+        entity.adapter in {"ticket", "task"}
+        and field.get("kind") == "user"
+        and (source in {"assignee_id", "assignee_ids"} or is_ticket_recipient_alias(entity, field))
+    )
 
 
 def presentation_source(entity, field):
@@ -25,14 +28,18 @@ def prefetch_recipients(items):
         return
     for item in missing.values():
         item.current_assignments = []
-    for assignment in IssueAssignee.objects.filter(issue_id__in=missing).select_related("assignee").order_by("created_at", "id"):
+    for assignment in (
+        IssueAssignee.objects.filter(issue_id__in=missing)
+        .select_related("assignee__avatar_asset")
+        .order_by("created_at", "id")
+    ):
         missing[assignment.issue_id].current_assignments.append(assignment)
 
 
 def current_recipients(issue):
     assignments = getattr(issue, "current_assignments", None)
     if assignments is None:
-        assignments = list(issue.issue_assignee.select_related("assignee").order_by("created_at", "id"))
+        assignments = list(issue.issue_assignee.select_related("assignee__avatar_asset").order_by("created_at", "id"))
     result = {}
     for assignment in sorted(assignments, key=lambda row: (row.created_at, str(row.pk))):
         if assignment.deleted_at is None:

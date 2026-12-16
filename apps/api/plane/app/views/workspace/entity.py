@@ -786,6 +786,14 @@ class EngineOptionsEndpoint(EngineAPIView):
             from plane.db.models import Project
 
             project = request.query_params.get("parent")
+            if (
+                native_record is not None
+                and entity is not None
+                and "parent" not in request.query_params
+                and config.get("depends_on", "project") not in fields
+                and entity.adapter in {"ticket", "task"}
+            ):
+                project = getattr(native_record, "project_id", None)
             if request.query_params.get("record_scope") == "true":
                 if native_record is None or entity.adapter not in {"ticket", "task"}:
                     raise ValidationError({"record": "برای انتخاب وضعیت، یک کار قابل مشاهده مشخص کنید."})

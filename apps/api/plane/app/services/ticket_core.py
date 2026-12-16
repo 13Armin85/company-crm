@@ -1263,9 +1263,6 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
     from .task_policy import is_workspace_administrator, validate_other_assignees
 
     reason = _reason(data, required=False)
-    progress = data.get("progress_percent")
-    if progress is not None and (isinstance(progress, bool) or not isinstance(progress, int) or not 0 <= progress <= 100):
-        raise ValidationError({"progress_percent": "درصد پیشرفت باید عدد صحیحی بین صفر و صد باشد."})
     with transaction.atomic():
         if data.get("status") is not None:
             Workspace.objects.select_for_update().get(pk=workspace.pk)
@@ -1335,10 +1332,18 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
         require_production_deadline(
             workspace, [target.id], minutes=effective_minutes(issue)[0], due_date=issue.target_date,
         )
+        from .workflow_actions import ticket_referral
+
+        entity = root_entity(workspace.id)
+        workflow_handled = entity is not None and ticket_referral(
+            entity, issue, actor, target, reason, request, data.get("workflow_transition"), advance=not reclaim,
+        )
         status_value = data.get("status")
         if status_value is not None:
             status = status_payload(issue, actor, request)
             if str(status_value) != str(status["current"]):
+                if workflow_handled:
+                    raise ValidationError({"status": "وضعیت پس از ارجاع را مرحلهٔ مقصد گردش‌کار تعیین می‌کند؛ وضعیت دیگری ارسال نکنید."})
                 if not status["can_change"] or not any(option["id"] == str(status_value) for option in status["options"]):
                     raise ValidationError({"status": "تغییر وضعیت به این مقدار مجاز نیست."})
                 from plane.db.models import EntityRecord
@@ -1352,10 +1357,7 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
                     request=request, identifier=issue.id,
                 )
                 issue.refresh_from_db()
-        if progress is not None:
-            Issue.objects.filter(pk=issue.pk).update(progress_percent=progress)
-            issue.progress_percent = progress
-        before = _replace_assignee(issue, target)
+        before = list(receivers) if workflow_handled else _replace_assignee(issue, target)
         decision = TicketRoutingDecision.objects.create(
             issue=issue,
             outcome=TicketRoutingDecision.Outcome.REFERRED,
@@ -1366,7 +1368,7 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
             reason=reason,
             response=TicketRoutingDecision.Response.ACCEPTED,
             responded_at=timezone.now(),
-            details={"previous_assignees": [str(x) for x in before], "progress_percent": progress, "reclaimed": reclaim,
+            details={"previous_assignees": [str(x) for x in before], "reclaimed": reclaim,
                      "status": status_payload(issue, actor, request),
                      "due_date": str(issue.target_date) if issue.target_date else None},
         )
@@ -1380,7 +1382,6 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
             reason=reason,
             decision_id=str(decision.id),
             to_name=user_name(target),
-            progress_percent=progress,
             status=status_payload(issue, actor, request),
         )
         _notify(issue, [target.id], actor.id, "تیکت به شما ارجاع شد", f"«{issue.name}»" + (f" — {reason}" if reason else ""), "referral")
@@ -1411,7 +1412,7 @@ def respond_referral(workspace, actor, issue_id, data, request=None):
             return refer(
                 workspace, actor, issue.id,
                 {"user_id": data.get("user_id"), "reason": reason,
-                 "progress_percent": data.get("progress_percent"), "status": data.get("status"),
+                 "status": data.get("status"), "workflow_transition": data.get("workflow_transition"),
                  **{key: data[key] for key in ("start_date", "due_date", "days", "target_minutes") if key in data}},
                 request, decision,
             )
@@ -1941,13 +1942,30 @@ def status_payload(issue, viewer, request=None):
     )
     if field:
         can = can and can_field(fields[field], role_ids(viewer, issue.workspace), edit=True) and not fields[field]["config"].get("readonly")
+    from . import workflow_engine as workflow
+    instance = workflow.instance_for(entity, issue.pk, active_only=True) if entity else None
+    workflow_managed = bool(instance and instance.status == "running")
+    referral_routes = []
+    if workflow_managed:
+        from plane.utils.work_statuses import canonical_status
+
+        steps = workflow.steps_of(instance.version.graph)
+        for edge in workflow.referral_transitions(instance):
+            destination = steps[edge["to"]]
+            option = next((option for option in options if (canonical_status(option["title"]) if issue.project_id else option["id"]) == destination.get("status_code")), None)
+            referral_routes.append({"code": edge["code"], "title": edge.get("label") or destination.get("title"),
+                "status": option["id"] if option else None, "status_title": option["title"] if option else "بدون تغییر وضعیت",
+                "reason_required": bool(edge.get("reason_required") or edge.get("kind") in workflow.REASON_KINDS)})
+        can = can and workflow.status_driven(instance)
     return {
         "field": field,
         "current": current,
         "category": category_of(issue),
         "options": options,
         "can_change": bool(field and can),
-        "why": "" if field and can else "اجازهٔ تغییر وضعیت این تیکت را ندارید.",
+        "why": "" if field and can else "وضعیت این مرحله هنگام ارجاع یا اقدام گردش‌کار تعیین می‌شود." if workflow_managed else "اجازهٔ تغییر وضعیت این تیکت را ندارید.",
+        "workflow_managed": workflow_managed,
+        "referral_routes": referral_routes,
     }
 
 

@@ -343,9 +343,18 @@ export const useMigrationPreview = (instanceId: string, version: string, step = 
 };
 const invalidateAll = (client: ReturnType<typeof useQueryClient>, slug?: string) =>
   Promise.all(
-    ["workflow-definitions", "workflow-record", "workflow-inbox", "workflow-instances", "entity-engine"].map((key) =>
-      client.invalidateQueries({ queryKey: [key, slug] })
-    )
+    [
+      "workflow-definitions",
+      "workflow-record",
+      "workflow-inbox",
+      "workflow-instances",
+      "entity-engine",
+      "issues",
+      "ticket-core",
+      "ticket-history",
+      "dashboard-team",
+      "notifications",
+    ].map((key) => client.invalidateQueries({ queryKey: [key, slug] }))
   );
 
 const useWorkflowMutation = <T, R = unknown>(

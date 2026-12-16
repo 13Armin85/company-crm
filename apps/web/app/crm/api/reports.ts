@@ -150,6 +150,8 @@ export interface WorkOptions {
     title: string;
     status: string;
     project: { id: string; name: string } | null;
+    starts_at?: string;
+    ends_at?: string;
   }[];
   projects: { id: string; name: string }[];
 }

@@ -16,10 +16,10 @@ describe("ticket action controls", () => {
         ]}
         rows={[{ id: "a" }, { id: "b" }]}
         renderCell={(row, col) => (col.field === "title" ? row.id : <button>ارجاع</button>)}
-        selection={{ ids: ["a"], onChange: vi.fn() }}
+        selection={{ ids: ["a"], onChange: vi.fn(), label: (id) => `تیکت ${id}` }}
       />
     );
-    expect(html).toContain("انتخاب تیکت‌های این صفحه");
+    expect(html).toContain("انتخاب ردیف‌های این صفحه");
     expect(html).toContain("انتخاب تیکت a");
     expect(html).toContain("انتخاب تیکت b");
     expect(html.match(/checked=""/g)).toHaveLength(1);

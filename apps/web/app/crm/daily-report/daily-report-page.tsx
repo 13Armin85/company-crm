@@ -323,6 +323,7 @@ export default function DailyReportPage() {
                     options={options.data}
                     onSearch={setQuery}
                     dateText={data.date_text}
+                    reportDate={data.date}
                     onChange={(next) => setItems((rows) => [...rows.filter((row) => row.kind !== kind.code), ...next])}
                   />
                 ))}

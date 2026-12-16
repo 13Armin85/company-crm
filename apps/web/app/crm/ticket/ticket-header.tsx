@@ -139,7 +139,8 @@ export function TicketHeader({
                   <PopoverPanel
                     className="action-menu issue-action-menu"
                     role="menu"
-                    anchor="bottom end"
+                    anchor={{ to: "bottom end", gap: 6, padding: 12 }}
+                    modal={false}
                     portal
                     dir="rtl"
                   >

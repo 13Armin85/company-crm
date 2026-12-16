@@ -3,6 +3,18 @@ import { describe, expect, it } from "vitest";
 import { createCrmQueryClient } from "./report-cache";
 
 describe("reports connected to application writes", () => {
+  it("expires inactive page data and never retries denied or canceled requests", () => {
+    const client = createCrmQueryClient();
+    const options = client.getDefaultOptions().queries!;
+    expect(options.gcTime).toBe(60_000);
+    expect(options.refetchIntervalInBackground).toBe(false);
+    const retry = options.retry as (count: number, error: unknown) => boolean;
+    for (const status of [400, 401, 403, 404, 422, 429]) expect(retry(0, { response: { status } })).toBe(false);
+    expect(retry(0, { __CANCEL__: true })).toBe(false);
+    expect(retry(0, new Error("Temporary network error"))).toBe(true);
+    expect(retry(1, new Error("Still unavailable"))).toBe(false);
+    client.clear();
+  });
   it("invalidates saved/base report results in every workspace after a successful mutation", async () => {
     const client = createCrmQueryClient();
     for (const slug of ["company-a", "company-b"]) {

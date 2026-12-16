@@ -169,7 +169,7 @@ export default function RolesPage() {
                         </MenuButton>
                         <MenuItems
                           className="action-menu issue-action-menu"
-                          anchor="bottom end"
+                          anchor={{ to: "bottom end", gap: 6, padding: 12 }}
                           portal
                           modal={false}
                           dir="rtl"

@@ -98,6 +98,9 @@ def condition(rule, values, fields=None):
             if kind in NUMBER_KINDS or kind == "computed":
                 left = Decimal(str(left))
                 right = [Decimal(str(v)) for v in right] if isinstance(right, list) else Decimal(str(right))
+                thresholds = right if isinstance(right, list) else [right]
+                if not left.is_finite() or any(not value.is_finite() for value in thresholds):
+                    return False
             elif kind == "datetime":
                 left = datetime.fromisoformat(str(left).replace("Z", "+00:00"))
                 right = datetime.fromisoformat(str(right).replace("Z", "+00:00"))

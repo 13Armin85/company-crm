@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
+import { useStableOptionsPanel } from "../hooks/use-stable-options-panel";
 import { ErrorNotice } from "../error-notice";
 import { Combobox, ComboboxButton, ComboboxInput, ComboboxOption, ComboboxOptions } from "@headlessui/react";
 import { Check, ChevronDown } from "lucide-react";
@@ -44,7 +45,7 @@ export function SearchableSelect({
   showLabel?: boolean;
 }) {
   const [query, setQuery] = useState("");
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useStableOptionsPanel(Math.min(280, Math.max(60, options.length * 42 + 20)));
   const generatedId = useId();
   const inputId = id || generatedId;
   const filtered = options.filter((option) =>
@@ -61,6 +62,7 @@ export function SearchableSelect({
     >
       {showLabel && <label htmlFor={inputId}>{label}</label>}
       <Combobox
+        immediate
         value={value}
         onChange={(next: string | null) => {
           if (next !== null) onChange(next);
@@ -83,19 +85,16 @@ export function SearchableSelect({
               options.find((option) => option.id === current)?.title ?? selectedLabel ?? ""
             }
             onChange={(event) => setQuery(event.target.value)}
-            onClick={(event) => {
-              if (!disabled && !loading && event.currentTarget.getAttribute("aria-expanded") !== "true")
-                buttonRef.current?.click();
-            }}
           />
-          <ComboboxButton ref={buttonRef} type="button" aria-label={`باز کردن ${label}`}>
+          <ComboboxButton type="button" aria-label={`باز کردن ${label}`}>
             <ChevronDown className="selector-chevron" size={16} strokeWidth={2.2} aria-hidden="true" />
           </ComboboxButton>
         </div>
         <ComboboxOptions
+          ref={containedOptions ? undefined : panelRef}
           data-transfer-options={optionClassName === "member-transfer-options" ? "" : undefined}
-          className={`selector-panel selector-single-options${wrapOptions ? "" : " selector-single-options-nowrap"}${containedOptions ? " selector-single-options-contained" : ""} ${optionClassName}`}
-          anchor={containedOptions ? undefined : "bottom start"}
+          className={`selector-panel selector-single-options${containedOptions ? "" : " stable-options-panel"}${wrapOptions ? "" : " selector-single-options-nowrap"}${containedOptions ? " selector-single-options-contained" : ""} ${optionClassName}`}
+          anchor={containedOptions ? undefined : { to: "bottom start", gap: 6, padding: 12 }}
           portal={!containedOptions}
           modal={false}
           dir="rtl"

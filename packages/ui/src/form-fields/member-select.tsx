@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Combobox, ComboboxButton, ComboboxInput, Label, ComboboxOption, ComboboxOptions } from "@headlessui/react";
 import { Check, ChevronDown, Search, UserRound } from "lucide-react";
+import { useStableOptionsPanel } from "../hooks/use-stable-options-panel";
 
 export type MemberSelectOption = {
   id: string;
@@ -25,6 +26,7 @@ export function MemberSelect({
   disabled?: boolean;
 }) {
   const [query, setQuery] = useState("");
+  const panelRef = useStableOptionsPanel(Math.min(320, Math.max(110, options.length * 50 + 50)));
   const filtered = options.filter((option) => normalize(option.title).includes(normalize(query)));
   return (
     <Combobox
@@ -50,8 +52,11 @@ export function MemberSelect({
         </ComboboxButton>
       </div>
       <ComboboxOptions
+        ref={panelRef}
         anchor={{ to: "bottom start", gap: 6, padding: 16 }}
-        className="crm-member-select-options"
+        className="crm-member-select-options stable-options-panel"
+        portal
+        modal={false}
         dir="rtl"
       >
         <div className="crm-member-select-hint">{filtered.length.toLocaleString("fa-IR")} کاربر قابل انتخاب</div>

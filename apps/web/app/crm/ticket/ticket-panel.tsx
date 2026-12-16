@@ -858,7 +858,9 @@ export function ReferDialog({
   const [days, setDays] = useState(String(initialDuration.days));
   const [hours, setHours] = useState(String(initialDuration.hours));
   const [reason, setReason] = useState("");
-  const [progress, setProgress] = useState(String(card.progress_percent ?? 0));
+  const routes = card.status?.referral_routes || [];
+  const [workflowTransition, setWorkflowTransition] = useState(routes.length === 1 ? routes[0].code : "");
+  const selectedRoute = routes.find((route) => route.code === workflowTransition);
   const [statusValue, setStatusValue] = useState(card.status?.current ?? "");
   const [submitted, setSubmitted] = useState(false);
   const refer = useReferTicket(id);
@@ -875,9 +877,10 @@ export function ReferDialog({
     ...(mode !== "reject" && !userId ? ["گیرنده را انتخاب کنید."] : []),
     ...(withDeadline && durationError(days, hours) ? [durationError(days, hours)!] : []),
     ...(mode === "reject" && !reason.trim() ? ["دلیل رد ارجاع الزامی است."] : []),
-    ...(mode !== "reject" && (!/^\d+$/.test(progress) || Number(progress) > 100)
-      ? ["درصد پیشرفت باید عدد صحیحی بین صفر و صد باشد."]
+    ...(mode !== "reject" && selectedRoute?.reason_required && !reason.trim()
+      ? ["برای این مسیر گردش‌کار، توضیح ارجاع الزامی است."]
       : []),
+    ...(mode !== "reject" && routes.length > 1 && !selectedRoute ? ["مسیر گردش‌کار را انتخاب کنید."] : []),
   ];
   const titles = { refer: "ارجاع تیکت", forward: "ارجاع به فرد دیگر", reject: "رد ارجاع" };
   return (
@@ -891,13 +894,16 @@ export function ReferDialog({
         event.preventDefault();
         setSubmitted(true);
         if (errors.length) return;
-        const status = statusValue !== card.status?.current && card.status?.can_change ? statusValue : undefined;
+        const status =
+          !card.status?.workflow_managed && statusValue !== card.status?.current && card.status?.can_change
+            ? statusValue
+            : undefined;
         if (mode === "refer")
           refer.mutate(
             {
               user_id: userId,
               reason,
-              progress_percent: Number(progress),
+              ...(workflowTransition ? { workflow_transition: workflowTransition } : {}),
               status,
               ...(withDeadline ? { set_deadline: true, target_minutes: Number(days) * 1440 + Number(hours) * 60 } : {}),
             },
@@ -908,7 +914,13 @@ export function ReferDialog({
             {
               action: mode,
               reason,
-              ...(mode === "forward" ? { user_id: userId, progress_percent: Number(progress), status } : {}),
+              ...(mode === "forward"
+                ? {
+                    user_id: userId,
+                    status,
+                    ...(workflowTransition ? { workflow_transition: workflowTransition } : {}),
+                  }
+                : {}),
             },
             { onSuccess: onClose }
           );
@@ -926,18 +938,22 @@ export function ReferDialog({
       )}
       {mode !== "reject" && (
         <>
-          <label>
-            <span>درصد پیشرفت</span>
-            <input
-              type="number"
-              min="0"
-              max="100"
-              step="1"
-              value={progress}
-              onChange={(event) => setProgress(event.target.value)}
+          {routes.length > 1 && (
+            <SearchableSelect
+              label="مسیر گردش‌کار"
+              value={workflowTransition}
+              onChange={setWorkflowTransition}
+              options={routes.map((route) => ({ id: route.code, title: route.title }))}
             />
-          </label>
-          {card.status && (
+          )}
+          {card.status?.workflow_managed && (
+            <p className="ticket-muted">
+              وضعیت پس از ارجاع:{" "}
+              {selectedRoute?.status_title ||
+                stateNameFa(card.status.options.find((option) => option.id === card.status?.current)?.title || "")}
+            </p>
+          )}
+          {card.status && !card.status.workflow_managed && (
             <label>
               <span>وضعیت</span>
               <select
@@ -957,8 +973,18 @@ export function ReferDialog({
         </>
       )}
       <label>
-        <span>{mode === "reject" ? "دلیل رد (اجباری)" : "توضیح ارجاع (اختیاری)"}</span>
-        <textarea value={reason} onChange={(event) => setReason(event.target.value)} required={mode === "reject"} />
+        <span>
+          {mode === "reject"
+            ? "دلیل رد (اجباری)"
+            : selectedRoute?.reason_required
+              ? "توضیح ارجاع (الزامی)"
+              : "توضیح ارجاع (اختیاری)"}
+        </span>
+        <textarea
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          required={mode === "reject" || selectedRoute?.reason_required}
+        />
       </label>
       <Errors items={submitted ? errors : []} />
       {mutation.error && <Errors items={[errorMessage(mutation.error, "ارجاع انجام نشد.")]} />}
@@ -1024,7 +1050,6 @@ export function ReferralCard({
               {row.response_title && (
                 <span className={`ticket-chip-static is-${row.response}`}>{row.response_title}</span>
               )}
-              {row.details?.progress_percent != null && <span>پیشرفت: {row.details.progress_percent}٪</span>}
             </li>
           ))}
         </ol>

@@ -156,7 +156,12 @@ export function useTasksTable({
   ...paging
 }: Paging & TaskTableOptions) {
   return usePagedTable<
-    { kind: "issue" | "task"; item: Raw; deadline?: Issue["deadline"]; category?: Issue["category"] },
+    {
+      kind: "issue" | "task";
+      item: Raw & { ticket_type?: Issue["ticketType"] };
+      deadline?: Issue["deadline"];
+      category?: Issue["category"];
+    },
     Issue,
     {
       project_states?: Record<string, Raw[]>;
@@ -194,6 +199,7 @@ export function useTasksTable({
           : mapWorkspaceTask(row.item, [])),
         deadline: row.deadline ?? null,
         category: row.category ?? null,
+        ticketType: row.item.ticket_type ?? null,
       }));
     },
   });

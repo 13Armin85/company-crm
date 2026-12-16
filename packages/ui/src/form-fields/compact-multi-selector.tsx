@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { ChevronDown } from "lucide-react";
 import { normalizePersianSearch } from "./searchable-select";
+import { useStableOptionsPanel } from "../hooks/use-stable-options-panel";
 
 export function CompactMultiSelector({
   label,
@@ -27,6 +28,7 @@ export function CompactMultiSelector({
   expanded?: boolean;
 }) {
   const [query, setQuery] = useState("");
+  const panelRef = useStableOptionsPanel(Math.min(360, Math.max(160, options.length * 38 + 110)));
   const filtered = options.filter((option) =>
     normalizePersianSearch(`${option.title} ${option.description ?? ""} ${option.category ?? ""}`).includes(
       normalizePersianSearch(query)
@@ -38,26 +40,6 @@ export function CompactMultiSelector({
       <legend>
         {label} · {selected.length.toLocaleString("fa-IR")} انتخاب
       </legend>
-      {selected.length > 0 && (
-        <div className="selector-selected" aria-label="انتخاب‌های فعلی">
-          {options
-            .filter((option) => selected.includes(option.id))
-            .slice(0, 2)
-            .map((option) => (
-              <span key={option.id}>
-                {option.title}
-                <button
-                  type="button"
-                  aria-label={`حذف انتخاب ${option.title}`}
-                  onClick={() => onChange(selected.filter((id) => id !== option.id))}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          {selected.length > 2 && <span>{(selected.length - 2).toLocaleString("fa-IR")} مورد دیگر</span>}
-        </div>
-      )}
       <Popover>
         {!expanded && (
           <PopoverButton type="button" className="selector-trigger" disabled={disabled}>
@@ -69,10 +51,12 @@ export function CompactMultiSelector({
           </PopoverButton>
         )}
         <PopoverPanel
+          ref={expanded ? undefined : panelRef}
           static={expanded}
-          className={`selector-panel${expanded ? "" : " selector-multi-options"}`}
+          className={`selector-panel${expanded ? "" : " selector-multi-options stable-options-panel"}`}
           focus={false}
-          anchor={expanded ? undefined : "bottom start"}
+          anchor={expanded ? undefined : { to: "bottom start", gap: 6, padding: 12 }}
+          modal={false}
           portal={!expanded}
         >
           <label className="selector-search">
@@ -163,6 +147,26 @@ export function CompactMultiSelector({
           </div>
         </PopoverPanel>
       </Popover>
+      {selected.length > 0 && (
+        <div className="selector-selected" aria-label="انتخاب‌های فعلی">
+          {options
+            .filter((option) => selected.includes(option.id))
+            .slice(0, 2)
+            .map((option) => (
+              <span key={option.id}>
+                {option.title}
+                <button
+                  type="button"
+                  aria-label={`حذف انتخاب ${option.title}`}
+                  onClick={() => onChange(selected.filter((id) => id !== option.id))}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          {selected.length > 2 && <span>{(selected.length - 2).toLocaleString("fa-IR")} مورد دیگر</span>}
+        </div>
+      )}
     </fieldset>
   );
 }

@@ -5,9 +5,33 @@ import { canonicalSurfaceColumns } from "./column-aliases";
 import { dataViewDefinition } from "./view-types";
 import type { ViewDefinition } from "./view-types";
 import { primaryTablePath } from "./entity-records";
-import { columnFilterField } from "./table-column-filter";
+import { columnFilterField, TableColumnFilterContext } from "./table-column-filter";
+
+const remoteFilterContext = {
+  cacheKey: "render-budget",
+  selected: {},
+  onChange: () => {},
+  load: async () => ({ options: [], page: 1, more: false }),
+};
 
 describe("one primary table", () => {
+  it("leaves remote filter options lazy without deriving every page cell on render", () => {
+    const text = vi.fn(() => "عنوان");
+    const html = renderToStaticMarkup(
+      <TableColumnFilterContext.Provider value={remoteFilterContext}>
+        <MainTableGrid
+          storageKey="lazy-filter-options"
+          columns={[{ field: "engine:title", title: "عنوان", width: 180 }]}
+          rows={[{ id: "record" }]}
+          renderCell={() => "دادهٔ ردیف"}
+          cellText={text}
+        />
+      </TableColumnFilterContext.Provider>
+    );
+    expect(html).toContain("دادهٔ ردیف");
+    expect(html).toContain('aria-label="فیلتر ستون عنوان"');
+    expect(text).not.toHaveBeenCalled();
+  });
   it("honors visibility choices for date, deadline and creator columns", () => {
     const optional = [
       "native:تاریخ ایجاد تیکت",
@@ -83,6 +107,7 @@ describe("one primary table", () => {
     expect(columnFilterField("engine:assignee")).toBe("assignee");
     expect(columnFilterField("engine:ticket_state")).toBe("status");
     expect(columnFilterField("engine:project")).toBe("project");
+    expect(columnFilterField("native:دسته‌بندی تیکت")).toBe("ticket_type");
     expect(columnFilterField("engine:ticketid")).toBe("engine:ticketid");
   });
   it("restores historical deadline aliases without losing or duplicating the live column", () => {

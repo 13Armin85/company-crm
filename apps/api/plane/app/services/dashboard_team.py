@@ -5,7 +5,7 @@ from datetime import time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
-from django.db.models import BooleanField, Case, Max, Q, Value, When
+from django.db.models import Count, Exists, Max, OuterRef, Q
 from django.utils import timezone
 from django.utils.module_loading import import_string
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -105,7 +105,6 @@ def settings_for(workspace, manager):
 
 
 def company_administrators(workspace):
-    from .task_policy import is_workspace_administrator
     from plane.db.models import RolePermission, UserPermissionException
 
     administrative_roles = RolePermission.objects.filter(
@@ -117,10 +116,16 @@ def company_administrators(workspace):
     direct = UserPermissionException.objects.filter(
         workspace=workspace, is_active=True, effect="ALLOW", permission__code="Role.Permission.Assign",
     ).values("user_id")
+    built_in = UserOrganizationRole.objects.filter(
+        workspace=workspace, user_id=OuterRef("member_id"), is_active=True,
+        role__system_key="admin", role__is_active=True, role__deleted_at__isnull=True,
+    )
     members = WorkspaceMember.objects.filter(
         workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False,
-    ).filter(Q(member_id__in=assigned) | Q(member_id__in=direct)).select_related("member")
-    return [row.member for row in members if is_workspace_administrator(row.member, workspace)
+    ).filter(Q(member_id__in=assigned) | Q(member_id__in=direct)).select_related("member").annotate(
+        _company_system_admin=Exists(built_in),
+    )
+    return [row.member for row in members if row._company_system_admin
             or has_permission(row.member, workspace, "Role.Permission.Assign")]
 
 
@@ -135,24 +140,27 @@ def company_workload(workspace, *, now=None, project_ids=None):
     ).filter(open_q())
     if project_ids is not None:
         queryset = queryset.filter(project_id__in=project_ids)
-    issues = list(queryset.annotate(
-        late=Case(When(overdue_q(now), then=Value(True)), default=Value(False), output_field=BooleanField()),
-    ).values("id", "assignee_id", "project_id", "status", "state__name", "late"))
-    owners = defaultdict(set)
-    for issue_id, user_id in IssueAssignee.objects.filter(
-        workspace=workspace, issue_id__in=[issue["id"] for issue in issues],
-    ).values_list("issue_id", "assignee_id"):
-        owners[issue_id].add(user_id)
+    doing = Q(project__isnull=False, state__name="در حال انجام") | Q(project__isnull=True, status="in_progress")
+    # Transfer one aggregate per recipient, not every open ticket and assignment.
+    assignments = IssueAssignee.objects.filter(workspace=workspace, issue_id__in=queryset.values("id"))
+    grouped = assignments.order_by().values("assignee_id").annotate(
+        open_count=Count("issue_id", distinct=True),
+        in_progress_count=Count("issue_id", filter=Q(issue_id__in=queryset.filter(doing).values("id")), distinct=True),
+        overdue_count=Count("issue_id", filter=Q(issue_id__in=queryset.filter(overdue_q(now)).values("id")), distinct=True),
+    )
     result = defaultdict(lambda: {"open_count": 0, "in_progress_count": 0, "overdue_count": 0})
-    for issue in issues:
-        # Active relation rows are authoritative; legacy direct assignment is a fallback.
-        assigned = owners[issue["id"]] or ({issue["assignee_id"]} if issue["assignee_id"] else set())
-        doing = issue["state__name"] == "در حال انجام" if issue["project_id"] else issue["status"] == "in_progress"
-        for user_id in assigned:
-            card = result[user_id]
-            card["open_count"] += 1
-            card["in_progress_count"] += int(doing)
-            card["overdue_count"] += int(issue["late"])
+    for row in grouped:
+        result[row["assignee_id"]] = {key: row[key] for key in ("open_count", "in_progress_count", "overdue_count")}
+    # Active relation rows remain authoritative; direct assignment is a fallback.
+    active = IssueAssignee.objects.filter(issue_id=OuterRef("pk"))
+    direct = queryset.exclude(assignee_id=None).filter(~Exists(active)).order_by().values("assignee_id").annotate(
+        open_count=Count("id"), in_progress_count=Count("id", filter=doing),
+        overdue_count=Count("id", filter=overdue_q(now)),
+    )
+    for row in direct:
+        card = result[row["assignee_id"]]
+        for key in ("open_count", "in_progress_count", "overdue_count"):
+            card[key] += row[key]
     return result
 
 

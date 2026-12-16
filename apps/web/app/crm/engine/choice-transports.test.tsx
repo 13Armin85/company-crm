@@ -37,6 +37,41 @@ beforeEach(() => {
 });
 
 describe("choice transports", () => {
+  it.each([false, true])(
+    "uses the saved municipality reference scope even without its catalog page, resolve=%s",
+    async (resolve) => {
+      const city = { id: "city-id", title: "شهرداری مرکزی" };
+      state.get.mockResolvedValue({ data: { results: [city], count: 1 } });
+      renderToStaticMarkup(
+        <DefaultValueEditor
+          field={{
+            id: "relation-id",
+            code: "municipality",
+            kind: "relation",
+            relation_entity: "private-catalog",
+            config: {},
+          }}
+          value={resolve ? city.id : null}
+          onChange={() => {}}
+        />
+      );
+      const props = state.props!;
+      const result = await props.loadOptions!(
+        props.schema.fields[0],
+        "",
+        1,
+        undefined,
+        resolve ? [city.id] : undefined,
+        resolve
+      );
+      expect(result.results).toEqual([city]);
+      expect(state.get).toHaveBeenCalledTimes(1);
+      expect(state.get).toHaveBeenCalledWith(
+        "/api/workspaces/example/engine/condition-options/municipality/",
+        expect.objectContaining({ params: expect.objectContaining({ resolve, page_size: resolve ? 100 : 30 }) })
+      );
+    }
+  );
   it("loads ticket status defaults from their configured provider without requiring a project", async () => {
     state.get.mockResolvedValue({ data: { results: [{ id: "review", title: "در دست بررسی" }], count: 1 } });
     renderToStaticMarkup(

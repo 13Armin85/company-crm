@@ -122,6 +122,14 @@ export interface TicketCard {
     options: TicketStatusOption[];
     can_change: boolean;
     why: string;
+    workflow_managed?: boolean;
+    referral_routes?: {
+      code: string;
+      title: string;
+      status: string | null;
+      status_title: string;
+      reason_required?: boolean;
+    }[];
   };
   details: TicketDetails;
   deadline: TicketDeadline;
@@ -215,6 +223,8 @@ function useTicketMutation<TBody, TResult = unknown>(
       void client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
       void client.invalidateQueries({ queryKey: ["ticket-extension-inbox", slug] });
       void client.invalidateQueries({ queryKey: ["workflow-inbox", slug] });
+      void client.invalidateQueries({ queryKey: ["workflow-record", slug] });
+      void client.invalidateQueries({ queryKey: ["workflow-instances", slug] });
       void client.invalidateQueries({ queryKey: ["ticket-action-center", slug] });
       toastSuccess(messages.success);
     },
@@ -307,7 +317,7 @@ export const useReferTicket = (id: string) =>
   useTicketMutation<{
     user_id: string;
     reason: string;
-    progress_percent: number;
+    workflow_transition?: string;
     status?: string;
     due_date?: string | null;
     start_date?: string | null;
@@ -324,7 +334,7 @@ export const useRespondReferral = (id: string) =>
     action: "accept" | "reject" | "forward";
     reason?: string;
     user_id?: string;
-    progress_percent?: number;
+    workflow_transition?: string;
     status?: string;
     due_date?: string | null;
     start_date?: string | null;

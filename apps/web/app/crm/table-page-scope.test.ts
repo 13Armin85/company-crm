@@ -19,4 +19,10 @@ describe("table page continuity", () => {
     expect(canKeepTablePage(categoryKey, "issues", "workspace-a", "mine", "tickets")).toBe(true);
     expect(canKeepTablePage(categoryKey, "issues", "workspace-a", "mine", "administrative")).toBe(false);
   });
+  it("discards previous rows when the selected project changes", () => {
+    const projectKey = ["issues", "workspace-a", "page", { view: "all", project_ids: "project-a" }, 2, 25];
+    expect(canKeepTablePage(projectKey, "issues", "workspace-a", "all", undefined, "project-a")).toBe(true);
+    expect(canKeepTablePage(projectKey, "issues", "workspace-a", "all", undefined, "project-b")).toBe(false);
+    expect(canKeepTablePage(projectKey, "issues", "workspace-a", "all")).toBe(false);
+  });
 });

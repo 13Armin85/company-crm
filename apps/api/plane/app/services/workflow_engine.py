@@ -709,6 +709,14 @@ def record_values(entity, row, native):
         values = source.values(native) if native is not None else {}
         return {**values,'__record_creator':str(getattr(native,'created_by_id','') or '')}
     values = all_values(entity, row, native)
+    # Form controls use project state UUIDs; workflow status options use the
+    # shared status catalog. Conditions must compare the same representation.
+    if entity.adapter in {"ticket", "task"} and getattr(native, "project_id", None) and native.state_id:
+        from plane.utils.work_statuses import canonical_status
+
+        for code, field in entity_fields(entity, row.subtype if row else None).items():
+            if field.get("binding", {}).get("source") in {"work_status", "state_id"}:
+                values[code] = canonical_status(native.state.name, native.state.group)
     values['__record_creator'] = str(getattr(native or row,'created_by_id','') or '')
     try:
         return compute(entity_fields(entity, row.subtype if row else None), values, strict=False)
@@ -1070,7 +1078,7 @@ def allowed_transitions(instance, step_run, actor, values, now=None):
         # The record owns this move (e.g. "sign and submit" of a leave request).
         if source is not None and source.blocks_transition(instance, row):
             continue
-        if row.get("kind") == "return" and row.get("to") not in visited:
+        if row.get("kind") == "return" and not return_available(instance, row, visited):
             continue
         if not transition_available(instance, row, values):
             continue
@@ -1153,16 +1161,99 @@ def step_field_lock(entity, record_id, submitted, old):
     if instance is None or instance.status != WorkflowInstance.Status.RUNNING:
         return {}
     step = current_step(instance)
-    status_code = status_field(entity, version_settings(instance.version))
+    status_codes = {
+        code
+        for code, field in entity_fields(entity, instance.definition.subtype).items()
+        if field.get("binding", {}).get("source") in {"work_status", "state_id", "status"}
+    }
+    if not entity.adapter:
+        status_codes.add(status_field(entity, version_settings(instance.version)))
     errors = {}
     for code, value in submitted.items():
         if value == old.get(code):
             continue
-        if code == status_code:
+        if code in status_codes and not status_input_allowed(instance, code, value):
             errors[code] = "وضعیت این رکورد را گردش‌کار تعیین می‌کند؛ از دکمه‌های اقدام گردش‌کار استفاده کنید."
         elif step.get("lock_fields") and code not in (step.get("editable_fields") or []):
             errors[code] = f"این فیلد در مرحلهٔ «{step.get('title', instance.current_step)}» قابل ویرایش نیست."
     return errors
+
+
+def status_driven(instance):
+    """A published outgoing status condition accepts normal status input."""
+    fields = entity_fields(instance.entity, instance.definition.subtype)
+    codes = {
+        code
+        for code, field in fields.items()
+        if field.get("binding", {}).get("source") in {"work_status", "state_id", "status"}
+    }
+    if not instance.entity.adapter:
+        codes.add(status_field(instance.entity, version_settings(instance.version)))
+    return any(
+        codes.intersection(_safe_fields(row.get("condition")))
+        for row in transitions_from(instance.version.graph, instance.current_step)
+    )
+
+
+def status_input_allowed(instance, code, value):
+    if not status_driven(instance):
+        return False
+    row, native = record_parts(instance.entity, instance.record_id)
+    if instance.entity.adapter in {"ticket", "task"}:
+        from plane.db.models import State
+        from plane.utils.work_statuses import WORK_STATUSES, canonical_status
+
+        if getattr(native, "project_id", None):
+            try:
+                state = State.objects.filter(project_id=native.project_id, pk=value).first()
+            except (ValueError, DjangoValidationError):
+                state = None
+            if state:
+                value = canonical_status(state.name, state.group)
+        terminal = {key for key, _, group in WORK_STATUSES if group in {"completed", "cancelled"}}
+        if value not in terminal and current_step(instance).get("type") != "approval":
+            return True
+    else:
+        return True
+    values = record_values(instance.entity, row, native)
+    values[code] = value
+    return any(
+        code in _safe_fields(edge.get("condition")) and transition_available(instance, edge, values)
+        for edge in transitions_from(instance.version.graph, instance.current_step)
+    )
+
+
+def referral_transitions(instance):
+    row, native = record_parts(instance.entity, instance.record_id)
+    values = record_values(instance.entity, row, native)
+    return [
+        edge
+        for edge in transitions_from(instance.version.graph, instance.current_step)
+        if not edge.get("auto")
+        and edge.get("kind") in {"advance", "refer", "return"}
+        and (edge.get("kind") != "return" or return_available(instance, edge))
+        and transition_available(instance, edge, values)
+    ]
+
+
+def return_available(instance, edge, visited=None):
+    """Return to a visited stage, possibly through configured correction stages."""
+    visited = visited if visited is not None else visited_steps(instance)
+    steps = steps_of(instance.version.graph)
+    pending, checked = deque([edge.get("to")]), set()
+    while pending:
+        code = pending.popleft()
+        if code in visited:
+            return True
+        if code in checked or steps.get(code, {}).get("type") != "normal":
+            continue
+        checked.add(code)
+        pending.extend(
+            row["to"]
+            for row in transitions_from(instance.version.graph, code)
+            if row.get("kind") in {"advance", "refer", "return"}
+        )
+    return False
 
 
 def published_version(definition):

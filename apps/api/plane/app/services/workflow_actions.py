@@ -31,6 +31,7 @@ from plane.db.models import (
     WorkflowPause,
     WorkflowStepRun,
     WorkflowVersion,
+    Workspace,
 )
 from . import workflow_engine as engine
 from .access_control import has_permission
@@ -132,6 +133,7 @@ def _decide(instance, run, kind, actor, *, reason="", transition="", from_step="
 
 
 def _locked_instance(workspace, instance_id, revision):
+    Workspace.objects.select_for_update().get(pk=workspace.pk)
     try:
         instance = (
             WorkflowInstance.objects.select_for_update(of=("self",))
@@ -682,6 +684,117 @@ def _run_transition(instance, run, actor, row, reason, now, *, explicit=None, da
     _after_transition(instance, actor, row, reason)
 
 
+def _check_forward(instance, run, row, values, now):
+    if row.get("kind") not in engine.FORWARD_KINDS | {"refer"}:
+        return
+    missing = engine.missing_required(instance, engine.current_step(instance), values)
+    if missing:
+        raise ValidationError(missing)
+    if run.paused_at:
+        raise ValidationError("مرحله متوقف است؛ ابتدا ادامهٔ کار را ثبت کنید.")
+    if engine.deadline_state(engine.current_step(instance), run, instance.workspace, now)[
+        "overdue"
+    ] and not engine.has_delay_report(run):
+        raise ValidationError({"transition": "این مرحله از مهلت گذشته است؛ پیش از ادامه، گزارش دیرکرد را ثبت کنید."})
+
+
+def record_changed(entity, record_id, actor, request=None):
+    """Resume the pinned automatic graph after an authorized form/native write."""
+    instance = engine.instance_for(entity, record_id, active_only=True)
+    if instance is None or instance.status != WorkflowInstance.Status.RUNNING:
+        return False
+    instance = _locked_instance(entity.workspace, instance.pk, instance.revision)
+    values = _values(instance)
+    row = next(
+        (
+            row
+            for row in engine.transitions_from(instance.version.graph, instance.current_step)
+            if row.get("auto") and engine.transition_available(instance, row, values)
+        ),
+        None,
+    )
+    if row is None:
+        return False
+    run, now = _active_run(instance), timezone.now()
+    _check_forward(instance, run, row, values, now)
+    _run_transition(instance, run, actor, row, "", now, data={"auto": True, "trigger": "record.changed"})
+    return True
+
+
+def ticket_referral(entity, issue, actor, target, reason, request=None, transition_code=None, *, advance=True):
+    """A native referral advances an unambiguous handoff or reassigns this step."""
+    instance = engine.instance_for(entity, issue.pk, active_only=True)
+    if instance is None:
+        return False
+    instance = _locked_instance(entity.workspace, instance.pk, instance.revision)
+    _require_running(instance)
+    run, now = _active_run(instance), timezone.now()
+    values = _values(instance)
+    rows = engine.referral_transitions(instance) if advance else []
+    if transition_code:
+        rows = [row for row in rows if row.get("code") == transition_code]
+        if not rows:
+            raise ValidationError({"workflow_transition": "مسیر ارجاع از مرحلهٔ جاری مجاز نیست؛ صفحه را تازه کنید."})
+    if len(rows) > 1:
+        raise ValidationError({"workflow_transition": "چند مسیر ارجاع تعریف شده است؛ مسیر موردنظر را انتخاب کنید."})
+    resolved = {"assignee": target, "candidates": [], "reason": reason, "error": None, "native_referral": True}
+    if rows:
+        row = rows[0]
+        if (row.get("reason_required") or row.get("kind") in engine.REASON_KINDS) and not reason:
+            raise ValidationError({"reason": "برای این مسیر گردش‌کار، توضیح ارجاع الزامی است."})
+        _check_forward(instance, run, row, values, now)
+        destination = engine.steps_of(instance.version.graph)[row["to"]]
+        rule = destination.get("assignee") or {}
+        recipient = engine.entity_fields(entity, instance.definition.subtype).get(rule.get("field"))
+        if row.get("kind") != "refer" and not (
+            rule.get("type") == "subject"
+            or rule.get("type") == "record_field"
+            and engine.recipient_field(entity, recipient)
+        ):
+            configured = engine.resolve_assignee(
+                destination,
+                workspace=instance.workspace,
+                subject=instance.subject,
+                values=values,
+                now=now,
+                entity=entity,
+                subtype=instance.definition.subtype,
+            )
+            allowed = (
+                {str(configured["assignee"].pk)}
+                if configured.get("assignee")
+                else set(map(str, configured.get("candidates", [])))
+            )
+            if str(target.pk) not in allowed:
+                raise ValidationError(
+                    {
+                        "user_id": "گیرنده با مسئول مرحلهٔ بعد در گردش‌کار مطابقت ندارد؛ گیرندهٔ تعیین‌شده در آن مرحله را انتخاب کنید."
+                    }
+                )
+        _run_transition(instance, run, actor, row, reason, now, explicit=resolved)
+    else:
+        from .workflow_ticket_assignment import synchronize_ticket_assignee
+
+        before = str(run.assignee_id or "")
+        synchronize_ticket_assignee(instance, engine.current_step(instance), resolved, actor, now, explicit=True)
+        run.assignee, run.candidate_ids = target, []
+        run.assignment_reason = reason
+        run.save()
+        _decide(
+            instance,
+            run,
+            "reassign",
+            actor,
+            reason=reason,
+            from_step=instance.current_step,
+            to_step=instance.current_step,
+            data={"before": before, "after": str(target.pk), "native_referral": True},
+        )
+        _bump(instance)
+    issue.refresh_from_db()
+    return True
+
+
 def _after_transition(instance, actor, row, reason):
     """Let a record source react (e.g. notify the next approver and the requester)."""
     if instance.entity.view_settings.get("internal_correspondence") is True:
@@ -721,7 +834,7 @@ def transition(workspace, actor, instance_id, data, request=None, now=None, *, v
         if message:
             raise ValidationError({"transition": message})
     label = row.get("label") or engine.TRANSITION_KINDS.get(row.get("kind"), "")
-    if row.get("kind") == "return" and row.get("to") not in engine.visited_steps(instance):
+    if row.get("kind") == "return" and not engine.return_available(instance, row):
         raise ValidationError({"transition": "بازگشت فقط به مرحله‌ای که قبلاً پیموده شده مجاز است."})
     needs_reason = row.get("kind") in engine.REASON_KINDS or (
         row.get("kind") != "refer" and bool(row.get("reason_required"))

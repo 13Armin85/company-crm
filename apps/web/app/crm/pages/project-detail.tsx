@@ -31,7 +31,6 @@ import {
   useCreateCycle,
   useCurrentUser,
   useDeleteProject,
-  useIssues,
   useMembers,
   useProject,
   useRemoveProjectMember,
@@ -55,6 +54,11 @@ import { persianDate, plainText, toFa } from "../utils";
 import { ProjectResponsibles } from "./project-responsibles";
 import { useNavigationDocument } from "../navigation";
 import { categoryUrl } from "../navigation-paths";
+import { useTasksTable } from "../table-hooks";
+import { useTablePaging } from "../table-query";
+import { TablePagination } from "../table-pagination";
+import { emptyIssueFilters } from "../filter-rules";
+import type { Issue } from "../types";
 
 const tabs = [
   { id: "overview", label: "نمای کلی" },
@@ -78,27 +82,64 @@ export default function ProjectDetailPage() {
   const slug = useUIStore((state) => state.workspaceSlug) ?? "";
   const setCreate = useUIStore((state) => state.setCreateOpen);
   const projectQuery = useProject(id);
-  const issuesQuery = useIssues(undefined, id);
-  const statesQuery = useStates(id);
-  const membersQuery = useMembers(undefined, id);
-  const workspaceMembersQuery = useMembers();
+  const paging = useTablePaging("project-work", [id, tab]);
+  const workFilters = { ...emptyIssueFilters(), projectIds: [id] };
+  const issuesQuery = useTasksTable({
+    view: "all",
+    tab: "all",
+    q: "",
+    today: "",
+    unifiedTabs: true,
+    filters: workFilters,
+    page: ["overview", "activity"].includes(tab) ? 1 : paging.page,
+    pageSize: ["overview", "activity"].includes(tab) ? 10 : paging.pageSize,
+    includeCounts: false,
+    enabled: Boolean(id) && ["overview", "issues", "board", "activity"].includes(tab),
+  });
+  const countsQuery = useTasksTable({
+    view: "all",
+    tab: "all",
+    q: "",
+    today: "",
+    unifiedTabs: true,
+    filters: workFilters,
+    page: 1,
+    pageSize: 10,
+    countsOnly: true,
+    enabled: Boolean(id) && tab === "overview",
+  });
+  const statesQuery = useStates(id, undefined, ["issues", "board"].includes(tab));
+  const membersQuery = useMembers(undefined, id, ["overview", "members", "settings", "board"].includes(tab));
+  const workspaceMembersQuery = useMembers(undefined, undefined, tab === "settings");
   const { data: access } = useWorkspaceAccess();
   const navigation = useNavigationDocument();
   const { data: currentUser } = useCurrentUser();
   const canManage = access?.can("Project.Edit") === true;
-  const cyclesQuery = useCycles(id);
+  const cyclesQuery = useCycles(id, undefined, tab === "cycles");
   const projectErrorStatus = (projectQuery.error as { response?: { status?: number } } | null)?.response?.status;
   const accessRevoked = projectQuery.isError && (projectErrorStatus === 403 || projectErrorStatus === 404);
   const project = accessRevoked ? undefined : projectQuery.data;
-  const issues = issuesQuery.data ?? [];
+  const issues = issuesQuery.data?.rows ?? [];
   const members = membersQuery.data ?? [];
   const activityQuery = useActivities(id, issues, undefined, tab === "activity");
   const updateStatus = useUpdateIssueStatus(slug);
   const reassign = useReassignIssue(slug);
   const archive = useArchiveProject(slug, id);
   const deleteProject = useDeleteProject(slug, id);
-  const complete = issues.filter((item) => item.status === "Done").length;
-  const progress = issues.length ? Math.round((complete / issues.length) * 100) : 0;
+  const counts = countsQuery.data?.tab_counts;
+  const progress = counts?.all ? Math.round(((counts.closed || 0) / counts.all) * 100) : 0;
+  const pager = (
+    <TablePagination
+      page={issuesQuery.data?.page ?? paging.page}
+      pages={issuesQuery.data?.pages ?? 1}
+      count={issuesQuery.data?.count ?? 0}
+      pageSize={paging.pageSize}
+      onPage={paging.setPage}
+      onPageSize={paging.setPageSize}
+      loading={issuesQuery.isFetching}
+      label="کار"
+    />
+  );
 
   useEffect(() => {
     if (access && !canManage && tab === "settings") setTab("overview");
@@ -135,7 +176,10 @@ export default function ProjectDetailPage() {
         </div>
         <div className="page-actions">
           {navigation?.categories.some((category) => category.id === "assistant") && (
-            <Link className="button button-secondary" to={categoryUrl(navigation, `/assistant?project=${encodeURIComponent(id)}`)}>
+            <Link
+              className="button button-secondary"
+              to={categoryUrl(navigation, `/assistant?project=${encodeURIComponent(id)}`)}
+            >
               <Sparkles aria-hidden="true" size={16} /> تحلیل پروژه
             </Link>
           )}
@@ -143,7 +187,7 @@ export default function ProjectDetailPage() {
             فرم کامل پروژه
           </Link>
           <Button variant="secondary" icon={Users} onClick={() => setTab("members")}>
-            اعضای پروژه ({toFa(members.length)})
+            اعضای پروژه{membersQuery.data ? ` (${toFa(members.length)})` : ""}
           </Button>
           {access?.can("Issue.Create") && (
             <Button icon={Plus} onClick={() => setCreate(true, "issue")}>
@@ -197,28 +241,44 @@ export default function ProjectDetailPage() {
           .map((item) => ({
             id: item.id,
             label: item.label,
-            count: item.id === "issues" ? issues.length : undefined,
+            count: item.id === "issues" ? issuesQuery.data?.count : undefined,
           }))}
         active={tab}
         onChange={setTab}
       />
       {(tab === "overview" || tab === "members") && <ProjectResponsibles key={id} projectId={id} />}
+      {["overview", "issues", "board", "activity"].includes(tab) && issuesQuery.isError && (
+        <ErrorState
+          message={errorMessage(issuesQuery.error, "دریافت کارهای پروژه انجام نشد.")}
+          onRetry={() => void issuesQuery.refetch()}
+        />
+      )}
+      {tab === "overview" && countsQuery.isError && (
+        <ErrorState
+          message={errorMessage(countsQuery.error, "دریافت آمار پروژه انجام نشد.")}
+          onRetry={() => void countsQuery.refetch()}
+        />
+      )}
       {tab === "overview" && (
         <Overview
           project={project}
           issues={issues}
           members={members}
           progress={progress}
-          loading={issuesQuery.isLoading}
+          counts={counts}
+          loading={issuesQuery.isLoading || countsQuery.isLoading}
           onIssues={() => setTab("issues")}
         />
       )}
-      {tab === "issues" && (
+      {tab === "issues" && !issuesQuery.isError && (
         <div className="panel tab-content">
           {issuesQuery.isLoading ? (
             <Skeleton rows={6} />
           ) : issues.length ? (
-            <WorkTable issues={issues} project={project} />
+            <>
+              <WorkTable issues={issues} project={project} />
+              {pager}
+            </>
           ) : (
             <EmptyState
               title="هنوز کاری ثبت نشده"
@@ -247,6 +307,7 @@ export default function ProjectDetailPage() {
             transferDisabled={reassign.isPending}
             onAssigneeChange={(issue, assigneeId) => reassign.mutate({ issue, assigneeId })}
           />
+          {pager}
         </section>
       )}
       {tab === "cycles" && (
@@ -329,13 +390,15 @@ function Overview({
   issues,
   members,
   progress,
+  counts,
   loading,
   onIssues,
 }: {
   project: NonNullable<ReturnType<typeof useProject>["data"]>;
-  issues: NonNullable<ReturnType<typeof useIssues>["data"]>;
+  issues: Issue[];
   members: NonNullable<ReturnType<typeof useMembers>["data"]>;
   progress: number;
+  counts?: Record<string, number>;
   loading: boolean;
   onIssues: () => void;
 }) {
@@ -350,7 +413,7 @@ function Overview({
             </span>
             <div>
               <p>کل کارها</p>
-              <strong>{toFa(issues.length)}</strong>
+              <strong>{toFa(counts?.all ?? 0)}</strong>
             </div>
           </article>
           <article>
@@ -359,7 +422,7 @@ function Overview({
             </span>
             <div>
               <p>تکمیل‌شده</p>
-              <strong>{toFa(issues.filter((i) => i.status === "Done").length)}</strong>
+              <strong>{toFa(counts?.closed ?? 0)}</strong>
             </div>
           </article>
           <article>
@@ -368,7 +431,7 @@ function Overview({
             </span>
             <div>
               <p>در جریان</p>
-              <strong>{toFa(issues.filter((i) => i.status === "In Progress").length)}</strong>
+              <strong>{toFa(counts?.in_progress ?? 0)}</strong>
             </div>
           </article>
         </div>
@@ -407,7 +470,7 @@ function Overview({
               <i style={{ width: `${progress}%`, background: project.color }} />
             </span>
             <small>
-              {toFa(issues.filter((i) => i.status === "Done").length)} از {toFa(issues.length)} کار تکمیل شده
+              {toFa(counts?.closed ?? 0)} از {toFa(counts?.all ?? 0)} کار تکمیل شده
             </small>
           </div>
           <div className="about-meta">

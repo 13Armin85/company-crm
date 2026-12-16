@@ -118,9 +118,12 @@ INSTALLED_APPS = [
 ]
 
 # Middlewares
+CRM_PERFORMANCE_SAMPLE_RATE = min(1.0, max(0.0, float(os.environ.get("CRM_PERFORMANCE_SAMPLE_RATE", "0"))))
+CRM_PERFORMANCE_HEADERS = os.environ.get("CRM_PERFORMANCE_HEADERS", "0") == "1"
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "plane.middleware.performance.PerformanceMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "plane.authentication.middleware.session.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
