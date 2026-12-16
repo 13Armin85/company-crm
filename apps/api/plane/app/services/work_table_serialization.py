@@ -58,6 +58,35 @@ def serialize_work_rows(chunk, user, slug, project_states):
         str(item["id"]): {**item, "archived": bool(task.archived_at)}
         for item, task in zip(WorkspaceTaskSerializer(tasks, many=True).data, tasks)
     }
+    # Older administrative forms stored the selected project as a custom value.
+    # Present that context without changing native scope, workflow or access.
+    if task_data:
+        from uuid import UUID
+        from plane.db.models import EntityRecord, Project
+        from .project_visibility import visible_projects
+
+        selected = {}
+        for source_id, values in EntityRecord.objects.filter(
+            workspace__slug=slug,
+            entity__code="ticket",
+            entity__parent__isnull=True,
+            subtype__code="ticket-administrative",
+            source_id__in=[task.id for task in tasks],
+        ).values_list("source_id", "data"):
+            try:
+                selected[str(source_id)] = UUID(str(values.get("project")))
+            except (ValueError, TypeError, AttributeError):
+                continue
+        if selected:
+            projects = {
+                row["id"]: {**row, "id": str(row["id"])}
+                for row in visible_projects(Project.objects.filter(workspace__slug=slug), user, slug)
+                .filter(id__in=set(selected.values()))
+                .values("id", "name", "identifier")
+            }
+            for identifier, project_id in selected.items():
+                if project_id in projects:
+                    task_data[identifier]["project_context"] = projects[project_id]
     results = []
     ticket_types = {
         str(row.id): {"id": str(row.type_id), "title": row.type.name} if row.type_id else None

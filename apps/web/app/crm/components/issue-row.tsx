@@ -78,10 +78,10 @@ export function IssueRow({
       {table && (
         <span
           className={`issue-context ${issue.scope === "workspace" ? "is-workspace" : "is-project"}`}
-          title={issue.scope === "workspace" ? "این کار خارج از پروژه ثبت شده است" : issue.projectName}
+          title={issue.projectName || (issue.scope === "workspace" ? "این کار خارج از پروژه ثبت شده است" : undefined)}
         >
           {issue.scope === "workspace" ? <Inbox size={14} /> : <FolderKanban size={14} />}
-          <span>{issue.scope === "workspace" ? "خارج از پروژه" : issue.projectName || issue.projectIdentifier}</span>
+          <span>{issue.projectName || (issue.scope === "workspace" ? "خارج از پروژه" : issue.projectIdentifier)}</span>
         </span>
       )}
       {canChangeStatus ? (

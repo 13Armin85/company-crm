@@ -534,7 +534,7 @@ def mask_native_response(request, response, objects=None):
         "assignee_ids": {"assignee_ids", "assignees", "assignee_detail"},
         "assignee_id": {"assignee_id", "assignee", "assignee_detail"},
         "user_id": {"user", "user_id", "user_name"},
-        "project_id": {"project_id", "project", "project_detail"},
+        "project_id": {"project_id", "project", "project_detail", "project_context"},
         "type_id": {"type_id", "type", "ticket_type"},
         "project_lead_id": {"project_lead_id", "project_lead"},
     }

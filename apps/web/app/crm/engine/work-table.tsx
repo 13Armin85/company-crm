@@ -213,7 +213,7 @@ export const WorkTable = memo(function WorkTable({
                 <span className="personal-work-project">
                   <Folder size={14} aria-hidden="true" />
                   <span className="crm-truncate">
-                    {issue.scope === "workspace" ? "خارج از پروژه" : issue.projectName || issue.projectIdentifier}
+                    {issue.projectName || (issue.scope === "workspace" ? "خارج از پروژه" : issue.projectIdentifier)}
                   </span>
                 </span>
               </td>

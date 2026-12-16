@@ -101,7 +101,7 @@ def native_values(row, now, statuses, priorities):
     return {
         "title": item.get("name", ""),
         "reference": item.get("work_number") or f"{project.get('identifier', 'TEAM')}-{item.get('sequence_id', '')}",
-        "project": project.get("name", "خارج از پروژه"),
+        "project": (project or item.get("project_context") or {}).get("name", "خارج از پروژه"),
         "ticket_type": (item.get("ticket_type") or {}).get("title", "بدون دسته‌بندی"),
         "status": state.get("name") or statuses.get({"Todo": "todo", "In Progress": "in_progress", "Review": "review", "Done": "done", "Blocked": "blocked"}.get(code, code), code),
         "priority": priorities.get(item.get("priority"), item.get("priority") or "بدون اولویت"),

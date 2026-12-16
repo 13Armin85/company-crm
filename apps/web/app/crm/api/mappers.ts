@@ -205,6 +205,7 @@ export const mapWorkspaceTask = (item: Record<string, unknown>, members: Member[
     workNumber: item.work_number ? String(item.work_number) : undefined,
     name: String(item.name ?? "کار بدون عنوان"),
     scope: "workspace",
+    projectName: String((item.project_context as { name?: string } | undefined)?.name ?? ""),
     projectIdentifier: "TEAM",
     status: workspaceTaskStatus[String(item.status)] ?? "Todo",
     statusCode: String(item.status ?? "todo"),

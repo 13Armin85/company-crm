@@ -3,6 +3,12 @@ import { mapIssue, mapWorkspaceTask, mapMember } from "./mappers";
 import { issueRecipients } from "./work-recipients";
 
 describe("project ticket mapping", () => {
+  it("keeps administrative project context without changing workspace action scope", () => {
+    const item = mapWorkspaceTask({ id: "admin", project_context: { id: "chosen", name: "پروژه انتخابی" } }, []);
+    expect(item.projectName).toBe("پروژه انتخابی");
+    expect(item.scope).toBe("workspace");
+    expect(item.projectId).toBeUndefined();
+  });
   it.each(["project", "workspace"])(
     "keeps all %s recipients while preserving the original primary receiver",
     (scope) => {
