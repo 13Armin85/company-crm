@@ -754,6 +754,9 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
                 starts = datetime.fromisoformat(interval["starts_at"])
                 ends = datetime.fromisoformat(interval["ends_at"])
                 if ends > now:
+                    if item["kind"] == DailyReportItem.Kind.NEXT_STEP:
+                        item.update(start_time=None, end_time=None, worked_seconds=0, time_source="")
+                        continue
                     raise ValidationError({'items':'تماس تلفنی هنوز پایان نیافته است؛ زمان آینده در گزارش روزانه ثبت نمی‌شود.'})
                 if shared or not item["start_time"]:
                     item.update(start_time=starts.time(), end_time=ends.time(),

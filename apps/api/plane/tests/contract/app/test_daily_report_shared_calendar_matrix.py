@@ -176,6 +176,14 @@ def test_future_call_is_neither_suggested_nor_recorded_as_performed_work(shared)
         )
 
 
+def test_future_call_can_be_a_next_step_without_recording_future_work_seconds(shared):
+    issue, _ = phone_record(shared, ticket_phone_from='15:00',ticket_phone_to='16:00')
+    rows=daily_reports._clean_items(ws(shared),shared['employee'],D,[{
+        'kind':'next_step','text':'تماس بعدازظهر','issue_id':str(issue.id)}],now=NOW)
+    assert rows[0]['worked_seconds']==0
+    assert rows[0]['start_time'] is None and rows[0]['end_time'] is None
+
+
 def test_submitted_duration_is_a_snapshot_and_is_not_rewritten_by_later_timer_work(shared):
     user, workspace = shared["employee"], ws(shared)
     with frozen(at(D, 8)):
