@@ -1747,7 +1747,8 @@ def deadline_states(issues, workspace, now=None, clocks=None):
         elif issue.target_anchor_at is None or issue.target_at is None:
             result[issue.id] = 'not_started'
         else:
-            remaining = clocks.get(issue.id, {}).get('seconds', (issue.target_at-now).total_seconds())
+            clock = clocks.get(issue.id, {})
+            remaining = clock['seconds'] if clock.get('direction') == -1 else (issue.target_at-now).total_seconds()
             total = (issue.target_calendar or {}).get('total') or 0
             result[issue.id] = ('overdue' if remaining < 0 or now > issue.target_at else
                                 'near_due' if remaining <= total*60*NEAR_DUE_PERCENT/100 else 'running')

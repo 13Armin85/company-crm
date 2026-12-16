@@ -177,6 +177,21 @@ describe("daily report — form", () => {
     expect(done).not.toMatch(/ساعت کاری\s*:|اضافه‌کاری|ورود|خروج/);
   });
 
+  it("shows timer totals, recalls phone intervals and preserves older saved durations", () => {
+    const renderItem = (patch: Partial<ReportItem>) =>
+      render(
+        <ItemSection kind="done" items={[{ ...emptyItem("done", "کار"), ...patch }]} onChange={noop} onSearch={noop} />
+      );
+    const timed = renderItem({ worked_seconds: 30600, time_source: "timer" });
+    expect(timed).toContain("۸ ساعت و ۳۰ دقیقه");
+    expect(timed).not.toContain('type="time"');
+    const phone = renderItem({ time_source: "phone", start_time: "09:15", end_time: "10:05", worked_seconds: 3000 });
+    expect(phone).toContain("تماس تلفنی از ساعت");
+    expect(phone).toContain("۰۹:۱۵");
+    expect(phone).not.toContain('type="time"');
+    expect(renderItem({ duration_minutes: 105 })).toContain("۱ ساعت و ۴۵ دقیقه");
+  });
+
   it("renders a suggestion card with its source and keep / edit / drop", () => {
     const html = render(<SuggestionCard suggestion={suggestion} onKeep={noop} onDrop={noop} />);
     expect(html).toContain("منبع: تیکت T-12");

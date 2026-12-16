@@ -34,6 +34,27 @@ import { FULL_LEAVE_TEXT, KINDS, PRESENCE_LABEL, emptyItem, reportInterval, sour
 
 export type Tone = "success" | "warning" | "danger" | "neutral" | "info";
 
+function WorkTime({ item }: { item: ReportItem }) {
+  if (item.time_source === "phone" && item.start_time && item.end_time)
+    return (
+      <span>
+        تماس تلفنی از ساعت <b dir="ltr">{toFa(item.start_time)}</b> تا <b dir="ltr">{toFa(item.end_time)}</b>
+      </span>
+    );
+  const seconds =
+    item.worked_seconds ?? (item.duration_minutes != null ? Math.round(item.duration_minutes * 60) : null);
+  if (seconds === null) return <small>با انتخاب تیکت، زمان تایمر همان روز فراخوانی می‌شود.</small>;
+  return (
+    <span>
+      زمان {item.time_source === "timer" ? "تایمر در حال انجام" : "ثبت‌شده"} در این روز:{" "}
+      <b>
+        {toFa(Math.floor(seconds / 3600))} ساعت و {toFa(Math.floor(seconds / 60) % 60)} دقیقه و {toFa(seconds % 60)}{" "}
+        ثانیه
+      </b>
+    </span>
+  );
+}
+
 export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={`dr-pill dr-pill-${tone}`}>{children}</span>;
 }
@@ -331,22 +352,7 @@ export function ItemSection({
                 )}
                 <div className="dr-time-range" aria-label={`زمان کار مورد ${toFa(index + 1)}`}>
                   {dateText && <small>تاریخ: {dateText}</small>}
-                  {item.time_source === "phone" && item.start_time && item.end_time ? (
-                    <span>
-                      تماس تلفنی از ساعت <b dir="ltr">{toFa(item.start_time)}</b> تا{" "}
-                      <b dir="ltr">{toFa(item.end_time)}</b>
-                    </span>
-                  ) : item.worked_seconds != null ? (
-                    <span>
-                      زمان {item.time_source === "timer" ? "تایمر در حال انجام" : "ثبت‌شده"} در این روز:{" "}
-                      <b>
-                        {toFa(Math.floor(item.worked_seconds / 3600))} ساعت و{" "}
-                        {toFa(Math.floor(item.worked_seconds / 60) % 60)} دقیقه و {toFa(item.worked_seconds % 60)} ثانیه
-                      </b>
-                    </span>
-                  ) : (
-                    <small>با انتخاب تیکت، زمان تایمر همان روز فراخوانی می‌شود.</small>
-                  )}
+                  <WorkTime item={item} />
                 </div>
                 {item.source_kind && <small className="dr-source">{sourceKindLabel(item.source_kind)}</small>}
                 {item.recorded_at && (
