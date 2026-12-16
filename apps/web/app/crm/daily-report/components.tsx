@@ -168,7 +168,10 @@ function LinkPicker({
   item: ReportItem;
   options?: WorkOptions;
   onSearch: (query: string) => void;
-  onPick: (link: Pick<ReportItem, "issue" | "project"> & Partial<Pick<ReportItem, "start_time" | "end_time">>) => void;
+  onPick: (
+    link: Pick<ReportItem, "issue" | "project"> &
+      Partial<Pick<ReportItem, "start_time" | "end_time" | "worked_seconds" | "time_source">>
+  ) => void;
   disabled?: boolean;
   reportDate?: string;
 }) {
@@ -181,7 +184,20 @@ function LinkPicker({
           <Link2 size={13} aria-hidden="true" />
           {item.issue?.id && !item.issue.hidden ? <Link to={`/edit/ticket/${item.issue.id}`}>{label}</Link> : label}
           {!disabled && (
-            <button type="button" aria-label="حذف پیوند" onClick={() => onPick({ issue: null, project: null })}>
+            <button
+              type="button"
+              aria-label="حذف پیوند"
+              onClick={() =>
+                onPick({
+                  issue: null,
+                  project: null,
+                  start_time: null,
+                  end_time: null,
+                  worked_seconds: null,
+                  time_source: "",
+                })
+              }
+            >
               <X size={12} />
             </button>
           )}
@@ -206,6 +222,8 @@ function LinkPicker({
                 onPick({
                   issue: { id: ticket.id, title: ticket.title, number: ticket.number },
                   project: null,
+                  worked_seconds: ticket.worked_seconds,
+                  time_source: ticket.time_source,
                   ...(!item.start_time && !item.end_time && reportDate ? reportInterval(ticket, reportDate) : {}),
                 });
                 setOpen(false);
@@ -311,32 +329,24 @@ export function ItemSection({
                     نیاز به کمک دارم
                   </label>
                 )}
-                <div className="dr-time-range" role="group" aria-label={`بازهٔ زمانی مورد ${toFa(index + 1)}`}>
+                <div className="dr-time-range" aria-label={`زمان کار مورد ${toFa(index + 1)}`}>
                   {dateText && <small>تاریخ: {dateText}</small>}
-                  <label data-surface-field="start_time">
-                    <span>از ساعت</span>
-                    <input
-                      type="time"
-                      dir="ltr"
-                      step={60}
-                      aria-label={`ساعت شروع مورد ${toFa(index + 1)}`}
-                      disabled={disabled}
-                      value={item.start_time || ""}
-                      onChange={(event) => update(index, { start_time: event.target.value || null })}
-                    />
-                  </label>
-                  <label data-surface-field="end_time">
-                    <span>تا ساعت</span>
-                    <input
-                      type="time"
-                      dir="ltr"
-                      step={60}
-                      aria-label={`ساعت پایان مورد ${toFa(index + 1)}`}
-                      disabled={disabled}
-                      value={item.end_time || ""}
-                      onChange={(event) => update(index, { end_time: event.target.value || null })}
-                    />
-                  </label>
+                  {item.time_source === "phone" && item.start_time && item.end_time ? (
+                    <span>
+                      تماس تلفنی از ساعت <b dir="ltr">{toFa(item.start_time)}</b> تا{" "}
+                      <b dir="ltr">{toFa(item.end_time)}</b>
+                    </span>
+                  ) : item.worked_seconds != null ? (
+                    <span>
+                      زمان {item.time_source === "timer" ? "تایمر در حال انجام" : "ثبت‌شده"} در این روز:{" "}
+                      <b>
+                        {toFa(Math.floor(item.worked_seconds / 3600))} ساعت و{" "}
+                        {toFa(Math.floor(item.worked_seconds / 60) % 60)} دقیقه و {toFa(item.worked_seconds % 60)} ثانیه
+                      </b>
+                    </span>
+                  ) : (
+                    <small>با انتخاب تیکت، زمان تایمر همان روز فراخوانی می‌شود.</small>
+                  )}
                 </div>
                 {item.source_kind && <small className="dr-source">{sourceKindLabel(item.source_kind)}</small>}
                 {item.recorded_at && (

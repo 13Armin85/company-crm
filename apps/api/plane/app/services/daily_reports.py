@@ -40,6 +40,7 @@ from plane.db.models import (
     Project,
     SurfaceConfiguration,
     SurfaceValues,
+    SupportActivity,
     User,
     WorkEvent,
     WorkspaceMember,
@@ -410,12 +411,14 @@ def item_payload(item, labels):
         "needs_help": item.needs_help,
         "issue": issue,
         "project": {"id": str(item.project_id), "name": item.project.name} if item.project_id else None,
+        "worked_seconds": item.worked_seconds,
+        "time_source": item.time_source,
         "effort_minutes": item.effort_minutes,
         "start_time": item.start_time.strftime("%H:%M") if item.start_time else None,
         "end_time": item.end_time.strftime("%H:%M") if item.end_time else None,
         "duration_minutes": (
             (item.end_time.hour * 60 + item.end_time.minute) - (item.start_time.hour * 60 + item.start_time.minute)
-            if item.start_time and item.end_time else None
+            if item.start_time and item.end_time else item.worked_seconds / 60 if item.worked_seconds is not None else None
         ),
         "source_kind": item.source_kind,
         "source_id": item.source_id,
@@ -435,6 +438,8 @@ def snapshot(report):
                 "needs_help": item.needs_help,
                 "issue_id": str(item.issue_id) if item.issue_id else None,
                 "project_id": str(item.project_id) if item.project_id else None,
+                "worked_seconds": item.worked_seconds,
+                "time_source": item.time_source,
                 "effort_minutes": item.effort_minutes,
                 "start_time": item.start_time.strftime("%H:%M") if item.start_time else None,
                 "end_time": item.end_time.strftime("%H:%M") if item.end_time else None,
@@ -641,6 +646,8 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
     if len(raw_items) > MAX_ITEMS:
         raise ValidationError({"items": f"حداکثر {fa(MAX_ITEMS)} مورد در یک گزارش مجاز است."})
     issue_ids, project_ids, event_ids, activity_ids = set(), set(), set(), set()
+    from .shared_calendar import shared_from
+    shared = day >= shared_from(workspace)
     cleaned = []
     positions = {}
     for index, raw in enumerate(raw_items):
@@ -691,8 +698,10 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
             "issue_id": None,
             "project_id": None,
             "effort_minutes": effort,
-            "start_time": start_time,
-            "end_time": end_time,
+            "start_time": None if shared else start_time,
+            "end_time": None if shared else end_time,
+            "worked_seconds": None,
+            "time_source": "",
             "source_kind": source_kind,
             "source_id": source_id,
             "position": positions.setdefault(kind, 0),
@@ -735,11 +744,20 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
                 workspace=workspace, entity__code="ticket", source_id__in=issue_ids,
             ).only("source_id", "data")
         }
+        from .ticket_work_sessions import day_seconds
+        worked = day_seconds(workspace, actor, day, issue_ids=issue_ids, now=now)
         for item in cleaned:
+            if not item["issue_id"]:
+                continue
             interval = intervals.get(item["issue_id"])
-            if interval and item["start_time"] is None and item["end_time"] is None:
-                item["start_time"] = datetime.fromisoformat(interval["starts_at"]).time()
-                item["end_time"] = datetime.fromisoformat(interval["ends_at"]).time()
+            if interval:
+                starts = datetime.fromisoformat(interval["starts_at"])
+                ends = datetime.fromisoformat(interval["ends_at"])
+                if shared or not item["start_time"]:
+                    item.update(start_time=starts.time(), end_time=ends.time(),
+                                worked_seconds=int((ends-starts).total_seconds()), time_source="phone")
+            else:
+                item.update(worked_seconds=worked.get(item["issue_id"], 0), time_source="timer")
     if project_ids:
         allowed = set(
             visible_projects(Project.objects.filter(workspace=workspace), actor, workspace.slug)
@@ -799,6 +817,14 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
         )
         if activity_ids - available:
             raise ValidationError({"items": "فعالیت پشتیبانی تأییدشدهٔ این روز پیدا نشد."})
+    for item in cleaned:
+        if item["source_kind"] == "event":
+            event = events[UUID(item["source_id"])]
+            start, end = _day_bounds(day, calendar_zone(workspace))
+            item.update(worked_seconds=max(0, int((min(event.ends_at,end,now)-max(event.starts_at,start)).total_seconds())), time_source="event")
+        elif item["source_kind"] == "activity":
+            activity = SupportActivity.objects.get(workspace=workspace, id=UUID(item["source_id"]))
+            item.update(worked_seconds=int((activity.ends_at-activity.starts_at).total_seconds()), time_source="activity")
     return cleaned
 
 
@@ -919,7 +945,7 @@ def history(workspace, viewer, target, day, request=None):
 # ---------------------------------------------------------------- helpers for the form
 
 
-def work_options(workspace, actor, query="", request=None, now=None):
+def work_options(workspace, actor, query="", request=None, now=None, day=None):
     """ "My work" picker: open or recently updated tickets the actor owns or takes part in, and projects."""
     from django.db.models import Q
 
@@ -929,6 +955,9 @@ def work_options(workspace, actor, query="", request=None, now=None):
     from plane.db.models import EntityRecord
 
     now = now or timezone.now()
+    day = day or local_today(workspace, now)
+    from .ticket_work_sessions import day_seconds
+    worked = day_seconds(workspace, actor, day, now=now)
     rows = (
         Issue.objects.filter(workspace=workspace, is_draft=False, id__in=visible_ticket_ids(actor, workspace, request))
         .filter(owner_q([actor.id]) | participant_q(actor, workspace))
@@ -963,8 +992,10 @@ def work_options(workspace, actor, query="", request=None, now=None):
                 "number": numbers.get(row.id) or f"#{row.sequence_id}",
                 "title": row.name,
                 "status": CATEGORY_TITLES[category_of(row)],
+                "worked_seconds": worked.get(row.id, 0),
+                "time_source": "phone" if row.id in records and report_phone_interval(records[row.id].data, workspace, day) else "timer",
                 "project": {"id": str(row.project_id), "name": row.project.name} if row.project_id else None,
-                **(report_phone_interval(records[row.id].data, workspace) if row.id in records else {}),
+                **(report_phone_interval(records[row.id].data, workspace, day) if row.id in records else {}),
             }
             for row in rows
         ],

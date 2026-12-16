@@ -2,6 +2,7 @@
  * The server re-checks every permission; the UI only mirrors the `can` / `why` flags it returns. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Condition } from "@plane/ui";
+import type { WorkingClock } from "../types";
 import { api, toastError, toastSuccess, unwrap, useSlug } from "./client";
 
 export type DeadlineState = "none" | "not_started" | "running" | "near_due" | "overdue" | "closed" | "paused";
@@ -38,6 +39,8 @@ export interface TicketDelayReport {
 }
 
 export interface TicketDeadline {
+  duration_spec?: { days: number; hours: number } | null;
+  clock?: WorkingClock | null;
   clock_mode?: string;
   stopped_at?: string | null;
   clock_started_at?: string | null;
@@ -190,6 +193,8 @@ export function useTicketCard(id: string, enabled = true) {
   const slug = useSlug() ?? "";
   return useQuery({
     queryKey: ticketKey(slug, id),
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
     enabled: Boolean(slug && id) && enabled,
     queryFn: async ({ signal }) => (await api.get<TicketCard>(`${base(slug, id)}core/`, { signal })).data,
   });
@@ -282,14 +287,15 @@ export function useChangeTicketStatus(id: string) {
 }
 
 export const useRequestExtension = (id: string) =>
-  useTicketMutation<{ minutes: number; reason: string; recipient_ids?: string[] }>(
-    id,
-    (slug) => `${base(slug, id)}extension/`,
-    {
-      success: "درخواست تمدید برای مدیر فرستاده شد",
-      error: "ثبت درخواست تمدید انجام نشد",
-    }
-  );
+  useTicketMutation<{
+    minutes?: number;
+    duration?: { days: number; hours: number };
+    reason: string;
+    recipient_ids?: string[];
+  }>(id, (slug) => `${base(slug, id)}extension/`, {
+    success: "درخواست تمدید برای مدیر فرستاده شد",
+    error: "ثبت درخواست تمدید انجام نشد",
+  });
 
 export const useDelayReport = (id: string) =>
   useTicketMutation<{ reason: string; progress: string; expected_at: string }>(
@@ -323,6 +329,7 @@ export const useReferTicket = (id: string) =>
     start_date?: string | null;
     days?: number;
     target_minutes?: number;
+    target_duration?: { days: number; hours: number };
     set_deadline?: boolean;
   }>(id, (slug) => `${base(slug, id)}refer/`, {
     success: "تیکت ارجاع شد",
@@ -349,12 +356,19 @@ export const useDecideTicketExtension = (id: string) => {
   const slug = useSlug() ?? "";
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { extensionId: string; approve: boolean; reason?: string; minutes?: number }) =>
+    mutationFn: async (body: {
+      extensionId: string;
+      approve: boolean;
+      reason?: string;
+      minutes?: number;
+      duration?: { days: number; hours: number };
+    }) =>
       (
         await api.post(`/api/workspaces/${slug}/ticket-extensions/${body.extensionId}/decide/`, {
           approve: body.approve,
           reason: body.reason ?? "",
           ...(body.minutes !== undefined ? { minutes: body.minutes } : {}),
+          ...(body.duration ? { duration: body.duration } : {}),
         })
       ).data,
     onSuccess: (_data, body) => {
@@ -372,20 +386,26 @@ export const useDecideTicketExtension = (id: string) => {
   });
 };
 
-export function useExtensionPreview(id: string, minutes: number | null, enabled: boolean, recipients?: string[]) {
+export function useExtensionPreview(
+  id: string,
+  minutes: number | null,
+  enabled: boolean,
+  recipients?: string[],
+  duration?: { days: number; hours: number }
+) {
   const slug = useSlug() ?? "";
   return useQuery({
     queryKey:
       recipients === undefined
         ? ["ticket-extension-preview", slug, id, minutes]
-        : ["ticket-extension-preview", slug, id, minutes, recipients],
+        : ["ticket-extension-preview", slug, id, minutes, recipients, duration],
     enabled: Boolean(slug && id && minutes && minutes > 0) && enabled,
     retry: false,
     queryFn: async ({ signal }) =>
       (
         await api.post<ExtensionPreview>(
           `${base(slug, id)}extension/preview/`,
-          { minutes, ...(recipients ? { recipient_ids: recipients } : {}) },
+          { ...(duration ? { duration } : { minutes }), ...(recipients ? { recipient_ids: recipients } : {}) },
           { signal }
         )
       ).data,

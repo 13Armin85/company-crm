@@ -996,9 +996,11 @@ def ensure_absence(row, actor):
     version = current_version(row)
     if row.absence_id:
         absence = UserAbsence.objects.select_for_update().get(id=row.absence_id)
-        if absence.status == UserAbsence.Status.SCHEDULED:
+        if absence.status == UserAbsence.Status.SCHEDULED and absence.starts_at == version.starts_at and absence.ends_at == version.ends_at and absence.substitute_id == version.substitute_id:
             return absence, False
         absence.status = UserAbsence.Status.SCHEDULED
+        absence.starts_at, absence.ends_at = version.starts_at, version.ends_at
+        absence.substitute = version.substitute
     else:
         absence = UserAbsence(
             workspace=row.workspace,

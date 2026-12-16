@@ -1,6 +1,15 @@
 export type Status = "Todo" | "In Progress" | "Review" | "Done" | "Blocked";
 export type Priority = "Urgent" | "High" | "Medium" | "Low" | "None";
 
+export interface WorkingClock {
+  sampled_at: string;
+  seconds: number;
+  direction: number;
+  windows: [string, string][];
+  valid_until: string;
+  running: boolean;
+}
+
 export interface Workspace {
   id: string;
   name: string;
@@ -44,6 +53,7 @@ export interface Issue {
   id: string;
   /** Ticket 5: server-side deadline state of this row (absent when the ticket has no target). */
   deadline?: {
+    clock?: WorkingClock | null;
     state: string;
     target_at: string | null;
     target_text: string;

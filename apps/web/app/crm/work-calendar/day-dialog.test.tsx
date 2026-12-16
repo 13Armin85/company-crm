@@ -55,6 +55,7 @@ vi.mock("../api/work-calendar", () => {
     useDeclarePresence: mutation,
     useCancelPresence: mutation,
     useConfirmActivity: mutation,
+    useSaveWorkHoliday: mutation,
   };
 });
 

@@ -76,6 +76,8 @@ from plane.db.models import (
     WorkScheduleDay,
     WorkScheduleException,
     WorkspaceMember,
+    SurfaceConfiguration,
+    TicketWorkSession,
 )
 
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
@@ -146,6 +148,8 @@ def private_storage(monkeypatch, tmp_path):
 def org(workspace, create_user):
     """employee, colleague, onleave, hourly, holiday ∈ team (manager) ⊂ department (upper);
     outsider ∈ other team (other_manager)."""
+    # Keep the explicitly custom historical calendar used by this regression suite.
+    SurfaceConfiguration.objects.create(workspace=workspace, code="work-calendar", definition={"shared_from":"2028-01-01"})
     initialize_engine(workspace)
     sync_permission_catalog(workspace)
     leave.ensure_leave_entity(workspace)
@@ -570,6 +574,7 @@ def test_presence_declaration_is_labelled_self_reported(org):
 
 def test_draft_uses_only_own_activity_of_that_day_with_sources_and_merges_per_ticket(org):
     mine = ticket(org, org["employee"], name="تیکت من")
+    TicketWorkSession.objects.create(workspace=ws(org),issue=mine,user=org['employee'],starts_at=at(D,9),ends_at=at(D,10))
     Issue.objects.filter(id=mine.id).update(description_stripped="توضیح درخواست مشتری")
     other = ticket(org, org["colleague"], name="تیکت همکار")
     with frozen(at(D, 9)):
@@ -604,6 +609,7 @@ def test_draft_uses_only_own_activity_of_that_day_with_sources_and_merges_per_ti
 
 def test_draft_is_not_saved_until_the_person_saves_the_report(org):
     issue = ticket(org, org["employee"])
+    TicketWorkSession.objects.create(workspace=ws(org),issue=issue,user=org['employee'],starts_at=at(D,9),ends_at=at(D,10))
     with frozen(at(D, 9)):
         core.record(issue, org["employee"], "ticket.category_changed", after="در حال انجام")
     with frozen(NOW):
@@ -615,6 +621,8 @@ def test_draft_is_not_saved_until_the_person_saves_the_report(org):
 def test_draft_excludes_inaccessible_ticket_and_never_copies_comment_text(org):
     lost = ticket(org, org["employee"], creator=org["colleague"], name="تیکت از دست‌رفته")
     kept = ticket(org, org["employee"], name="تیکت در دسترس")
+    for row in (lost,kept):
+        TicketWorkSession.objects.create(workspace=ws(org),issue=row,user=org['employee'],starts_at=at(D,9),ends_at=at(D,10))
     with frozen(at(D, 9)):
         core.record(lost, org["employee"], "ticket.category_changed", after="در حال انجام")
         IssueComment(
@@ -633,12 +641,14 @@ def test_draft_excludes_inaccessible_ticket_and_never_copies_comment_text(org):
             comment_stripped="متن محرمانه",
             access="EXTERNAL",
         ).save(created_by_id=org["employee"].id)
-    IssueAssignee.objects.filter(issue=lost).delete()  # the person lost access
+    # Historical assignees retain read access; remove that fixture relation entirely
+    # to exercise actual access loss rather than an ordinary reassignment.
+    IssueAssignee.objects.filter(issue=lost).delete(soft=False)
     with frozen(NOW):
         raw = client_for(org["employee"]).get(url(org, f"daily-reports/day/{D.isoformat()}/draft/")).content.decode()
     assert "تیکت از دست‌رفته" not in raw and str(lost.id) not in raw
     assert "رمز سرور مشتری" not in raw and "متن محرمانه" not in raw
-    assert "تیکت در دسترس" in raw and "ثبت یادداشت داخلی" in raw
+    assert "تیکت در دسترس" in raw and "ثبت یادداشت داخلی" not in raw
 
 
 def test_day_without_activity_gives_an_empty_draft_not_invented_text(org):

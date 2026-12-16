@@ -68,6 +68,8 @@ export function itemFromSuggestion(suggestion: Suggestion, text = suggestion.tex
       : null,
     source_kind: suggestion.source_kind,
     source_id: suggestion.source_id,
+    worked_seconds: suggestion.worked_seconds,
+    time_source: suggestion.time_source,
     ...reportInterval(suggestion),
   };
 }
@@ -85,6 +87,8 @@ export function itemsFromPrevious(items: ReportItem[]): ReportItem[] {
         effort_minutes: null,
         start_time: null,
         end_time: null,
+        worked_seconds: null,
+        time_source: "",
         source_kind: "previous",
       })
     );

@@ -990,9 +990,10 @@ def save_native(
         if field["binding"].get("source")
     }
     if target_duration is not None:
-        from .ticket_duration import duration_minutes
-        data["target_minutes"] = duration_minutes(target_duration)
-        data["target_calendar"] = {"mode": "elapsed"}
+        from .ticket_duration import target_duration_minutes
+        from .shared_calendar import active
+        data["target_minutes"] = target_duration_minutes(target_duration, entity.workspace, user)
+        data["target_calendar"] = {"mode": "working" if active(entity.workspace, timezone.now()) else "elapsed", "duration_spec": target_duration}
     if adapter in {"user", "unit"}:
         from .entity_directory import save_directory
 
@@ -1211,7 +1212,7 @@ def save_native(
                 required=False, max_length=30
             )
         serializer.is_valid(raise_exception=True)
-        native = serializer.save(**({"target_calendar": {"mode": "elapsed"}, "target_minutes": data["target_minutes"]} if target_duration is not None else {}))
+        native = serializer.save(**({"target_calendar": data["target_calendar"], "target_minutes": data["target_minutes"]} if target_duration is not None else {}))
         if attaching_project:
             from plane.utils.work_statuses import WORK_STATUSES
 

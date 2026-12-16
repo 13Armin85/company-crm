@@ -86,15 +86,21 @@ def require_schedule_access(actor, target, workspace, mode, request=None):
 def can_schedule_for(actor, target, workspace, request=None):
     if not has_permission(actor, workspace, "WorkEvent.Create", request=request):
         return False
-    return actor.id == target.id or management_relation(actor, target, workspace, request=request) is not None
+    # Participants are validated as active members of this workspace by _participants.
+    from .shared_calendar import active
+    return active(workspace, timezone.now()) or actor.id == target.id or management_relation(actor, target, workspace, request=request) is not None
 
 
 def can_view_event_details(viewer, event, workspace, request=None, participant_ids=None):
     participant_ids = participant_ids if participant_ids is not None else event_participant_ids(event)
     if viewer.id in participant_ids or event.created_by_id == viewer.id:
         return True
+    from .shared_calendar import active
+    if not active(workspace, timezone.now()):
+        return any(schedule_access(viewer, User(id=uid), workspace, "view", request) for uid in participant_ids if uid != viewer.id)
     return any(
-        schedule_access(viewer, User(id=uid), workspace, "view", request) for uid in participant_ids if uid != viewer.id
+        management_relation(viewer, User(id=uid), workspace, request=request) is not None
+        for uid in {*participant_ids, event.created_by_id} if uid and uid != viewer.id
     )
 
 
@@ -112,6 +118,8 @@ def can_manage_event(actor, event, workspace, request=None):
 def visible_people(actor, workspace, request=None):
     """Everyone in the workspace; ``can_view`` says whether details or only busy blocks are shown."""
     people = []
+    from .shared_calendar import active
+    shared = active(workspace, timezone.now())
     for user in (
         User.objects.filter(
             is_active=True,
@@ -130,7 +138,7 @@ def visible_people(actor, workspace, request=None):
                 "name": user.display_name or user.email,
                 "relation": relation,
                 "can_view": can_view,
-                "can_edit": can_view and schedule_access(actor, user, workspace, "edit", request),
+                "can_edit": not shared and can_view and schedule_access(actor, user, workspace, "edit", request),
                 "can_schedule": can_schedule_for(actor, user, workspace, request),
             }
         )
@@ -375,6 +383,9 @@ def create_version(workspace, actor, data, *, scope="person", target=None, unit=
         raise ValidationError({"effective_from": "تاریخ شروع اعتبار برنامه الزامی است."})
     effective_from = _date(data.get("effective_from"), "effective_from")
     effective_to = _date(data["effective_to"], "effective_to") if data.get("effective_to") else None
+    from .shared_calendar import shared_from
+    if scope != "company" and effective_from >= shared_from(workspace):
+        raise ValidationError({"scope": "از تاریخ اجرای تقویم مشترک، ساعت کاری فقط برای کل شرکت تعیین می‌شود."})
     if effective_to and effective_to < effective_from:
         raise ValidationError({"effective_to": "تاریخ پایان اعتبار باید بعد از تاریخ شروع باشد."})
     if effective_from < local_today(workspace) and not has_permission(
@@ -421,6 +432,8 @@ def create_version(workspace, actor, data, *, scope="person", target=None, unit=
             WorkScheduleDay(schedule=row, weekday=weekday, **values).save(created_by_id=actor.id)
         row = WorkSchedule.objects.prefetch_related("days").get(pk=row.pk)
         _audit(workspace, actor, "work_schedule.created", row, before, serialize_version(row), reason)
+        from .ticket_clock import refresh_deadlines
+        transaction.on_commit(lambda: refresh_deadlines(workspace))
     return row
 
 
@@ -436,6 +449,9 @@ def create_exception(workspace, actor, target, data, request=None):
     require_schedule_access(actor, target, workspace, "edit", request)
     date_from = _date(data.get("date_from"), "date_from")
     date_to = _date(data.get("date_to") or data.get("date_from"), "date_to")
+    from .shared_calendar import shared_from
+    if date_to >= shared_from(workspace):
+        raise ValidationError({"date_to": "برای تعطیلی تقویم مشترک از مدیریت تعطیلات استفاده کنید."})
     if date_to < date_from:
         raise ValidationError({"date_to": "تاریخ پایان استثنا باید بعد از تاریخ شروع باشد."})
     if (date_to - date_from).days > 366:
@@ -527,10 +543,13 @@ def _event_warnings(workspace, event, participants):
     )
     if overlaps.exists():
         warnings.append({"code": "overlap", "message": "این رویداد با رویداد دیگری از شرکت‌کنندگان هم‌زمان است."})
+    from .work_calendar import bulk_resolvers
+    zone = calendar_zone(workspace)
+    resolvers = bulk_resolvers(workspace, participants, event.starts_at.astimezone(zone).date(), event.ends_at.astimezone(zone).date())
     outside = [
         user.display_name or user.email
         for user in participants
-        if is_outside_working_hours(user, event.starts_at, event.ends_at, workspace)
+        if sum((b-a).total_seconds() for a,b in resolvers[user.id].working_intervals(event.starts_at,event.ends_at)) < (event.ends_at-event.starts_at).total_seconds()
     ]
     if outside:
         warnings.append(

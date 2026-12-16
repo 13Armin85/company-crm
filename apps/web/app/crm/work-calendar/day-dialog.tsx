@@ -28,6 +28,7 @@ import {
   useScheduleVersions,
   useWorkCalendar,
   useWorkCalendarPeople,
+  useSaveWorkHoliday,
 } from "../api/work-calendar";
 import type { WorkEventView } from "../api/work-calendar";
 import { useAddEventWidget } from "../api/event-widget";
@@ -76,6 +77,8 @@ export function WorkCalendarDayDialog({
   const declare = useDeclarePresence();
   const cancelPresence = useCancelPresence();
   const confirm = useConfirmActivity();
+  const holiday = useSaveWorkHoliday();
+  const [holidayTitle, setHolidayTitle] = useState("");
   const [section, setSection] = useState<Section>("day");
   const [editingEvent, setEditingEvent] = useState<WorkEventView | null>(null);
   const [deletingEvent, setDeletingEvent] = useState<WorkEventView | null>(null);
@@ -192,6 +195,49 @@ export function WorkCalendarDayDialog({
               </div>
               {section === "day" && (
                 <div className="work-day-overview">
+                  <p>ساعت کاری مشترک: شنبه تا چهارشنبه ۷:۳۰ تا ۱۶؛ پنجشنبه ۸ تا ۱۲؛ جمعه تعطیل.</p>
+                  {calendar.holidays
+                    ?.filter((row) => row.date === date)
+                    .map((row) => (
+                      <p role="status" key={row.date}>
+                        <strong>تعطیل: {row.title}</strong>
+                      </p>
+                    ))}
+                  {calendar.can_manage_holidays && date >= calendar.today && (
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        holiday.mutate({ date, title: holidayTitle, is_active: true });
+                      }}
+                    >
+                      <label>
+                        عنوان تعطیلی مشترک{" "}
+                        <input
+                          value={holidayTitle}
+                          maxLength={200}
+                          onChange={(event) => setHolidayTitle(event.target.value)}
+                        />
+                      </label>
+                      <button type="submit" disabled={!holidayTitle.trim() || holiday.isPending}>
+                        ثبت تعطیلی این روز
+                      </button>
+                      {calendar.holidays?.some((row) => row.date === date) && (
+                        <button
+                          type="button"
+                          disabled={holiday.isPending}
+                          onClick={() =>
+                            holiday.mutate({
+                              date,
+                              title: holidayTitle.trim() || "لغو تعطیلی افزوده‌شده",
+                              is_active: false,
+                            })
+                          }
+                        >
+                          لغو تعطیلی افزوده‌شده
+                        </button>
+                      )}
+                    </form>
+                  )}
                   <div className="work-day-summary">
                     <strong>{events.length.toLocaleString("fa-IR")} رویداد در این روز</strong>
                     {calendar.can_schedule && (

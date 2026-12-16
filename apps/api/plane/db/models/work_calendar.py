@@ -19,6 +19,41 @@ class WorkMode(models.TextChoices):
     HYBRID = "hybrid", "ترکیبی"
 
 
+class WorkHoliday(BaseModel):
+    """Audited company-wide closure, in addition to the published national calendar."""
+
+    workspace = models.ForeignKey("db.Workspace", on_delete=models.CASCADE, related_name="work_holidays")
+    date = models.DateField()
+    title = models.CharField(max_length=200)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "crm_work_holidays"
+        ordering = ("date", "id")
+        constraints = [models.UniqueConstraint(fields=["workspace", "date"], condition=Q(deleted_at__isnull=True), name="crm_work_holiday_date_unique")]
+
+
+class TicketWorkSession(BaseModel):
+    """Actual assignment/status intervals; working time is their calendar intersection."""
+
+    workspace = models.ForeignKey("db.Workspace", on_delete=models.CASCADE, related_name="ticket_work_sessions")
+    issue = models.ForeignKey("db.Issue", on_delete=models.CASCADE, related_name="work_sessions")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="ticket_work_sessions")
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+    # A legacy anchor proves this interval only, never any unknown earlier pauses.
+    source = models.CharField(max_length=20, default="status")
+
+    class Meta:
+        db_table = "crm_ticket_work_sessions"
+        ordering = ("starts_at", "id")
+        indexes = [models.Index(fields=["workspace", "user", "starts_at"], name="crm_work_session_user_idx")]
+        constraints = [
+            models.UniqueConstraint(fields=["issue", "user"], condition=Q(ends_at__isnull=True, deleted_at__isnull=True), name="crm_work_session_open_unique"),
+            models.CheckConstraint(condition=Q(ends_at__isnull=True) | Q(ends_at__gte=models.F("starts_at")), name="crm_work_session_valid_period"),
+        ]
+
+
 class WorkSchedule(BaseModel):
     """One immutable, dated version of a weekly schedule.
 

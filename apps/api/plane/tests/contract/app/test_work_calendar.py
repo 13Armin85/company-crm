@@ -36,6 +36,7 @@ from plane.db.models import (
     WorkSchedule,
     Workspace,
     WorkspaceMember,
+    SurfaceConfiguration,
 )
 
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
@@ -84,6 +85,8 @@ def client_for(user):
 @pytest.fixture
 def org(workspace, create_user):
     """employee ∈ team (manager) ⊂ department (upper); colleague is a peer of employee."""
+    # These regression scenarios exercise schedules before the shared-policy rollout.
+    SurfaceConfiguration.objects.create(workspace=workspace, code="work-calendar", definition={"shared_from":"2028-01-01"})
     sync_permission_catalog(workspace)
     upper = person(workspace, "upper", MEMBER + ["WorkSchedule.ViewHierarchy"])
     blind_upper = person(workspace, "blind-upper", MEMBER)

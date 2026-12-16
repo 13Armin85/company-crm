@@ -198,6 +198,7 @@ def test_migration_is_additive_and_creates_no_ticket_table():
         "ticket_routing_rules",
         "ticket_routing_decisions",
         "ticket_role_queue_entries",
+        "crm_ticket_work_sessions",  # Interval ledger; Issue remains the one ticket table.
     }
 
 

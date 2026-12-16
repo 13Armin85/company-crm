@@ -104,6 +104,10 @@ export interface AvailabilitySegment {
 }
 
 export interface WorkCalendarData {
+  shared_from?: string;
+  holidays?: { date: string; title: string }[];
+  holiday_years?: number[];
+  can_manage_holidays?: boolean;
   user: { id: string; name: string };
   time_zone: string;
   today: string;
@@ -193,9 +197,16 @@ const useCalendarMutation = <T>(
     mutationFn: async (payload: T) => (await request(slug ?? "", payload)).data as Record<string, unknown>,
     onSuccess: async (data) => {
       await Promise.all(
-        ["work-calendar", "work-schedule-versions", "work-calendar-pending", "work-event-widget", "dashboard"].map(
-          (key) => client.invalidateQueries({ queryKey: [key, slug] })
-        )
+        [
+          "work-calendar",
+          "work-schedule-versions",
+          "work-calendar-pending",
+          "work-event-widget",
+          "dashboard",
+          "ticket-core",
+          "issues",
+          "dashboard-team",
+        ].map((key) => client.invalidateQueries({ queryKey: [key, slug] }))
       );
       const warnings = (data?.warnings as { message: string }[] | undefined) ?? [];
       toastSuccess(warnings.length ? `${success} — ${warnings.map((item) => item.message).join(" ")}` : success);
@@ -203,6 +214,13 @@ const useCalendarMutation = <T>(
     onError: (error) => toastError(error, failure),
   });
 };
+
+export const useSaveWorkHoliday = () =>
+  useCalendarMutation(
+    (slug, payload: { date: string; title: string; is_active: boolean }) => api.post(`${base(slug)}holidays/`, payload),
+    "تعطیلی تقویم مشترک ذخیره شد",
+    "ذخیرهٔ تعطیلی انجام نشد"
+  );
 
 export const useSaveScheduleVersion = () =>
   useCalendarMutation(

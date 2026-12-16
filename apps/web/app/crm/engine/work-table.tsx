@@ -233,6 +233,7 @@ export const WorkTable = memo(function WorkTable({
                   <CalendarDays size={14} aria-hidden="true" />
                   {issue.deadline?.clock_target || issue.deadline?.started_at ? (
                     <TicketCountdown
+                      clock={issue.deadline.clock}
                       target={issue.deadline.clock_target}
                       started={issue.deadline.clock_started_at ?? issue.deadline.started_at}
                       stopped={issue.deadline.stopped_at}

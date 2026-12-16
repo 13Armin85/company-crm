@@ -582,7 +582,7 @@ def build_daily_report_items(ctx):
                     "end_time": item.end_time.strftime("%H:%M") if item.end_time else "",
                     "duration_minutes": (
                         item.end_time.hour * 60 + item.end_time.minute - item.start_time.hour * 60 - item.start_time.minute
-                        if item.start_time and item.end_time else None
+                        if item.start_time and item.end_time else item.worked_seconds / 60 if item.worked_seconds is not None else None
                     ),
                     "estimated_minutes": item.effort_minutes,
                     "position": item.position + 1,
@@ -611,7 +611,7 @@ DAILY_REPORT_ITEMS = Source(
         Field("project", "پروژه", "text", group=True),
         Field("start_time", "از ساعت", "text"),
         Field("end_time", "تا ساعت", "text"),
-        Field("duration_minutes", "مدت بازه (دقیقه)", "number", method="از ساعت شروع و پایان محاسبه می‌شود؛ حضور و غیاب نیست"),
+        Field("duration_minutes", "زمان فعالیت (دقیقه)", "number", method="زمان تایمر همان روز؛ برای تماس تلفنی بازهٔ ثبت‌شده در فرم تماس"),
         Field(
             "estimated_minutes",
             "تخمین تلاش (دقیقه؛ نه ساعت کاری)",

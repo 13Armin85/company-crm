@@ -27,6 +27,8 @@ export interface ReportItem {
   start_time?: string | null;
   end_time?: string | null;
   duration_minutes?: number | null;
+  worked_seconds?: number | null;
+  time_source?: string;
   source_kind: string;
   source_id: string;
   position?: number;
@@ -106,6 +108,8 @@ export interface DayPayload {
 }
 
 export interface Suggestion {
+  worked_seconds?: number | null;
+  time_source?: string;
   key: string;
   kind: ItemKind;
   text: string;
@@ -152,6 +156,8 @@ export interface WorkOptions {
     project: { id: string; name: string } | null;
     starts_at?: string;
     ends_at?: string;
+    worked_seconds?: number | null;
+    time_source?: string;
   }[];
   projects: { id: string; name: string }[];
 }
@@ -393,17 +399,17 @@ export const usePrevious = (before: string) => {
   });
 };
 
-export const useWorkOptions = (query: string, enabled: boolean) => {
+export const useWorkOptions = (query: string, enabled: boolean, date?: string) => {
   const search = useDebouncedValue(query);
   const slug = useSlug();
   return useQuery<WorkOptions>({
-    queryKey: ["daily-options", slug, search],
+    queryKey: ["daily-options", slug, date, search],
     placeholderData: (previous, previousQuery) =>
       canKeepSearchResults(previousQuery?.queryKey, "daily-options", slug) ? previous : undefined,
     enabled: Boolean(slug) && enabled,
     staleTime: 30_000,
     queryFn: async ({ signal }): Promise<WorkOptions> =>
-      (await api.get(`${daily(slug)}options/`, { params: { q: search || undefined }, signal })).data,
+      (await api.get(`${daily(slug)}options/`, { params: { q: search || undefined, date }, signal })).data,
   });
 };
 

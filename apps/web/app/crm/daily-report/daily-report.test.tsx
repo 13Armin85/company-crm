@@ -171,9 +171,8 @@ describe("daily report — form", () => {
     );
     expect(blocker).toContain("نیاز به کمک دارم");
     expect(done).not.toContain("نیاز به کمک دارم");
-    expect(done).toContain("از ساعت");
-    expect(done).toContain("تا ساعت");
-    expect(done).toContain('type="time"');
+    expect(done).toContain("زمان تایمر همان روز");
+    expect(done).not.toContain('type="time"');
     expect(done).not.toContain("تخمین تلاش");
     expect(done).not.toMatch(/ساعت کاری\s*:|اضافه‌کاری|ورود|خروج/);
   });

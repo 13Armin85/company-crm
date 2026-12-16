@@ -137,7 +137,7 @@ export default function DailyReportPage() {
   const [query, setQuery] = useState("");
   const [errors, setErrors] = useState<string[]>([]);
   const history = useDayHistory(date, user, showHistory);
-  const options = useWorkOptions(query, Boolean(day.data?.can.edit));
+  const options = useWorkOptions(query, Boolean(day.data?.can.edit), date);
   const revision = day.data?.report?.revision ?? 0;
 
   useEffect(() => {

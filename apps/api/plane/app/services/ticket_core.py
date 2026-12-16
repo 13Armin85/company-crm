@@ -402,6 +402,9 @@ def on_saved(issue, old_category, created, now=None):
 
 
 def _start(issue, actor, now):
+    from .shared_calendar import active
+    if active(issue.workspace, now) and (issue.target_calendar or {}).get("mode") != "working":
+        _store(issue, target_calendar={**(issue.target_calendar or {}), "mode": "working"})
     if (issue.target_calendar or {}).get("stopped_at"):
         calendar = dict(issue.target_calendar)
         stopped = datetime.fromisoformat(calendar.pop("stopped_at"))
@@ -420,6 +423,7 @@ def _start(issue, actor, now):
             user = user or company_calendar_user()
             target = _deadline(issue, user, now, minutes)
             calendar = {**(issue.target_calendar or {}), **_calendar_info(user, now, issue.workspace), "total": minutes, "origin": origin}
+            calendar['anchor_seconds'] = minutes * 60
             values.update(
                 target_anchor_at=now,
                 target_anchor_minutes=minutes,
@@ -444,9 +448,9 @@ def _start(issue, actor, now):
     user = calendar_user(issue)
     previous = issue.target_at
     remaining_seconds = (issue.target_calendar or {}).get("remaining_seconds")
-    target = (now + timedelta(seconds=remaining_seconds)
-              if (issue.target_calendar or {}).get("mode") == "elapsed" and remaining_seconds is not None
-              else _deadline(issue, user, now, issue.target_anchor_minutes))
+    target = _deadline(issue, user, now, remaining_seconds / 60 if remaining_seconds is not None else issue.target_anchor_minutes)
+    calendar = {**(issue.target_calendar or {}), 'anchor_seconds': remaining_seconds if remaining_seconds is not None else issue.target_anchor_minutes*60}
+    _store(issue,target_calendar=calendar)
     _store(issue, target_anchor_at=now, target_at=target, overdue_flagged_at=None, overdue_reminded_at=None)
     record(
         issue,
@@ -507,6 +511,9 @@ def _pause(issue, now):
         values.update(target_anchor_at=None, target_anchor_minutes=_remaining(issue, now))
         if calendar.get("mode") == "elapsed" and issue.target_at:
             calendar["remaining_seconds"] = (issue.target_at - now).total_seconds()
+        elif issue.target_at:
+            from .ticket_clock import clock_snapshots
+            calendar['remaining_seconds'] = clock_snapshots([issue],issue.workspace,now)[issue.id]['seconds']
     _store(issue, **values)
 
 
@@ -516,6 +523,11 @@ def _remaining(issue, now):
         return None
     if (issue.target_calendar or {}).get("mode") == "elapsed":
         return (issue.target_at - now) // timedelta(minutes=1)
+    if (issue.target_calendar or {}).get('mode') == 'working' and issue.target_anchor_at is not None and issue.target_anchor_minutes is not None:
+        from .work_time import available_windows, seconds_in
+        user = calendar_user(issue)
+        seconds = seconds_in(available_windows(issue.workspace,[user],issue.target_anchor_at,now).get(user.id,[]),issue.target_anchor_at,now)
+        return ((issue.target_calendar or {}).get('anchor_seconds',issue.target_anchor_minutes*60)-seconds)//60
     user = calendar_user(issue)
     if now <= issue.target_at:
         return available_minutes_between(user, now, issue.target_at, issue.workspace)
@@ -605,8 +617,8 @@ def set_target(workspace, actor, issue_id, data, request=None, now=None):
         raise PermissionDenied("مجوز تعیین مدت هدف تیکت را ندارید.")
     reason = _reason(data)
     if "duration" in data:
-        from .ticket_duration import duration_minutes
-        data = {**data, "minutes": duration_minutes(data["duration"])}
+        from .ticket_duration import target_duration_minutes
+        data = {**data, "minutes": target_duration_minutes(data["duration"], workspace, actor, now)}
     minutes = ensure_minutes(data.get("minutes"), allow_empty=True) if "minutes" in data else None
     with transaction.atomic():
         visible_ticket(workspace, actor, issue_id, request)
@@ -619,7 +631,8 @@ def set_target(workspace, actor, issue_id, data, request=None, now=None):
         before_minutes, before_origin = effective_minutes(issue)
         was_elapsed = (issue.target_calendar or {}).get("mode") == "elapsed"
         if "duration" in data:
-            issue.target_calendar = {**(issue.target_calendar or {}), "mode": "elapsed"}
+            from .shared_calendar import active
+            issue.target_calendar = {**(issue.target_calendar or {}), "mode": "working" if active(workspace, now) else "elapsed", 'duration_spec':data['duration']}
             Issue.objects.filter(pk=issue.pk).update(target_calendar=issue.target_calendar)
         before_target = issue.target_at
         issue.target_minutes = minutes
@@ -674,19 +687,20 @@ def _retarget(issue, before_minutes, after_minutes, origin, now):
         _store(issue, **values)
         return
     calendar["total"] = (calendar.get("total") or 0) + delta
+    if 'anchor_seconds' in calendar:
+        calendar['anchor_seconds'] += delta * 60
     calendar["origin"] = origin
     anchor_minutes = issue.target_anchor_minutes + delta
     values = {"target_anchor_minutes": anchor_minutes, "target_calendar": calendar}
     if issue.target_anchor_at is not None:
         values["target_at"] = (issue.target_at + timedelta(minutes=delta)
                                if calendar.get("mode") == "elapsed" and issue.target_at
-                               else _deadline(issue, calendar_user(issue), issue.target_anchor_at, anchor_minutes))
+                               else _deadline(issue, calendar_user(issue), issue.target_anchor_at, calendar.get('anchor_seconds',anchor_minutes*60)/60))
         values["overdue_flagged_at"] = None
         values["overdue_reminded_at"] = None
     elif issue.target_at and calendar.get("stopped_at"):
         # A changed budget updates the frozen display without restarting a paused ticket.
-        if calendar.get("mode") == "elapsed":
-            calendar["remaining_seconds"] = calendar.get("remaining_seconds", (issue.target_at - datetime.fromisoformat(calendar["stopped_at"])).total_seconds()) + delta * 60
+        calendar["remaining_seconds"] = calendar.get("remaining_seconds", issue.target_anchor_minutes*60) + delta * 60
         values["target_at"] = issue.target_at + timedelta(minutes=delta)
     _store(issue, **values)
 
@@ -774,7 +788,7 @@ def preview_extension(workspace, actor, issue_id, data, request=None, now=None):
     now = now or timezone.now()
     issue = visible_ticket(workspace, actor, issue_id, request)
     owner = _extension_base(issue, actor, now)
-    minutes = ensure_minutes(data.get("minutes"))
+    minutes = _extension_minutes(issue, data)
     recipients = extension_recipients(workspace, actor, owner, data, now)
     approver, why = recipients[0], "مدیر انتخاب‌شده" if "recipient_ids" in data else "مدیر مستقیم"
     requested = extension_target(issue, minutes, workspace)
@@ -802,13 +816,20 @@ def extension_target(issue, minutes, workspace):
     return add_available_time(calendar_user(issue), issue.target_at, minutes, workspace)
 
 
+def _extension_minutes(issue, data):
+    if 'duration' in data:
+        from .ticket_duration import target_duration_minutes
+        return ensure_minutes(target_duration_minutes(data['duration'],issue.workspace,calendar_user(issue),issue.target_at or timezone.now()))
+    return ensure_minutes(data.get('minutes'))
+
+
 def request_extension(workspace, actor, issue_id, data, request=None, now=None):
     now = now or timezone.now()
     with transaction.atomic():
         visible_ticket(workspace, actor, issue_id, request)
         issue = Issue.objects.select_for_update(of=("self",)).select_related("state", "workspace").get(id=issue_id)
         owner = _extension_base(issue, actor, now)
-        minutes = ensure_minutes(data.get("minutes"))
+        minutes = _extension_minutes(issue, data)
         reason = _reason(data)
         if WorkflowExtension.objects.filter(issue=issue, status=WorkflowExtension.Status.PENDING).exists():
             raise ValidationError("یک درخواست تمدید باز برای این تیکت وجود دارد.")
@@ -910,8 +931,8 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
         if approve:
             if clock_finished(issue) or not issue.target_at:
                 raise ValidationError("تیکت بسته است یا موعد ندارد؛ تمدید قابل اعمال نیست.")
-            if "minutes" in data:
-                extension.minutes = ensure_minutes(data["minutes"])
+            if "minutes" in data or "duration" in data:
+                extension.minutes = _extension_minutes(issue, data)
                 extension.requested_target_at = extension_target(issue, extension.minutes, workspace)
                 extension.save(update_fields=["minutes", "requested_target_at", "updated_at"])
             # The new deadline is computed on the deadline in force at decision time.
@@ -920,6 +941,9 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
                 target = extension.requested_target_at
             calendar = dict(issue.target_calendar or {})
             calendar["total"] = (calendar.get("total") or 0) + (extension.minutes or 0)
+            if 'anchor_seconds' in calendar:
+                calendar['anchor_seconds'] += (extension.minutes or 0)*60
+            calendar.pop('duration_spec',None)
             if calendar.get("remaining_seconds") is not None:
                 calendar["remaining_seconds"] += (extension.minutes or 0) * 60
             _store(
@@ -1101,12 +1125,16 @@ def deadline_payload(issue, viewer, request=None, now=None):
     role, _ = requester_role(issue, viewer, now)
     owner = is_owner(issue, viewer, request)
     source = calendar.get("source")
+    from .ticket_clock import clock_snapshots
+    clock = clock_snapshots([issue], workspace, now).get(issue.id)
     spent = None
     if state == "closed" and total is not None and issue.target_anchor_minutes is not None:
         spent = total - issue.target_anchor_minutes
     return {
         "state": state,
         "clock_mode": calendar.get("mode"),
+        "clock": clock,
+        "duration_spec": calendar.get('duration_spec'),
         "server_now": now.isoformat(),
         "stopped_at": calendar.get("stopped_at") if state in {"closed", "paused"} else None,
         "clock_started_at": iso(issue.target_started_at + timedelta(seconds=calendar.get("paused_seconds", 0)), workspace) if issue.target_started_at else None,
@@ -1258,8 +1286,11 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
     set_deadline = data.get('set_deadline', False)
     if not isinstance(set_deadline, bool):
         raise ValidationError({'set_deadline':'نوع عملیات مهلت و ارجاع معتبر نیست.'})
-    if any(key in data for key in ("start_date", "due_date", "days")) or ('target_minutes' in data and not set_deadline):
+    if any(key in data for key in ("start_date", "due_date", "days")) or (any(key in data for key in ('target_minutes','target_duration')) and not set_deadline):
         raise ValidationError("مهلت انجام را فقط از باکس مهلت انجام تغییر دهید.")
+    progress = data.get('progress_percent')
+    if 'progress_percent' in data and (isinstance(progress,bool) or not isinstance(progress,int) or not 0 <= progress <= 100):
+        raise ValidationError({'progress_percent':'درصد پیشرفت باید عدد صحیح بین صفر و صد باشد.'})
     from .task_policy import is_workspace_administrator, validate_other_assignees
 
     reason = _reason(data, required=False)
@@ -1316,14 +1347,19 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
         if set_deadline:
             if not (is_workspace_administrator(actor, workspace) or organization_manager) or not has_permission(actor, workspace, 'Ticket.TargetSet', request=request):
                 raise PermissionDenied('تعیین مهلت همراه ارجاع فقط برای مدیران مجاز است.')
-            minutes = ensure_minutes(data.get("target_minutes"))
+            if 'target_duration' in data:
+                from .ticket_duration import target_duration_minutes
+                minutes = ensure_minutes(target_duration_minutes(data['target_duration'],workspace,target))
+            else:
+                minutes = ensure_minutes(data.get("target_minutes"))
             before_minutes, before_origin = effective_minutes(issue)
             issue.target_minutes = minutes
             Issue.objects.filter(pk=issue.pk).update(target_minutes=minutes)
             after_minutes, after_origin = effective_minutes(issue)
             if before_minutes != after_minutes:
                 calendar = dict(issue.target_calendar or {})
-                calendar['mode'] = 'elapsed'
+                from .shared_calendar import active
+                calendar['mode'] = 'working' if active(workspace, timezone.now()) else 'elapsed'
                 _store(issue, target_calendar=calendar)
                 _retarget(issue, before_minutes, after_minutes, after_origin, timezone.now())
                 record(issue, actor, "ticket.target_changed", field="target_minutes",
@@ -1358,6 +1394,9 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
                 )
                 issue.refresh_from_db()
         before = list(receivers) if workflow_handled else _replace_assignee(issue, target)
+        if progress is not None:
+            Issue.objects.filter(pk=issue.pk).update(progress_percent=progress)
+            issue.progress_percent = progress
         decision = TicketRoutingDecision.objects.create(
             issue=issue,
             outcome=TicketRoutingDecision.Outcome.REFERRED,
@@ -1369,6 +1408,7 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
             response=TicketRoutingDecision.Response.ACCEPTED,
             responded_at=timezone.now(),
             details={"previous_assignees": [str(x) for x in before], "reclaimed": reclaim,
+                     "progress_percent":issue.progress_percent,
                      "status": status_payload(issue, actor, request),
                      "due_date": str(issue.target_date) if issue.target_date else None},
         )
@@ -1688,73 +1728,29 @@ def history(issue, kind=None):
     return result
 
 
-def deadline_states(issues, workspace, now=None):
-    """{issue_id: state} for issues with a target — the one mapping of ن۳ for many rows.
-
-    States: ``closed`` / ``not_started`` / ``overdue`` / ``near_due`` / ``running``.
-    Near-due: remaining time ≤ ``NEAR_DUE_PERCENT`` of the total; for deadlines within a
-    week the remaining *working* minutes of the calendar user are used (decision 9).
-    Loads type defaults and calendar users in bulk; each near-due row uses the
-    same availability calculation as the ticket detail so meetings count.
-    """
-    from .workflow_engine import company_calendar_user
-
+def deadline_states(issues, workspace, now=None, clocks=None):
+    """Classify a page from the same batched working-time projection as its timers."""
+    from .ticket_clock import clock_snapshots
     now = now or timezone.now()
     issues = list(issues)
-    type_minutes_map = dict(
-        IssueType.objects.filter(id__in={i.type_id for i in issues if i.type_id}).values_list("id", "target_minutes")
-    )
-    result, near_candidates = {}, []
+    clocks = clock_snapshots(issues, workspace, now) if clocks is None else clocks
+    defaults = dict(IssueType.objects.filter(id__in={row.type_id for row in issues if row.type_id}).values_list('id','target_minutes'))
+    result = {}
     for issue in issues:
+        minutes = issue.target_minutes or defaults.get(issue.type_id)
         if issue.target_started_at and not clock_running(issue):
-            result[issue.id] = "closed" if clock_finished(issue) else "paused"
-            continue
-        if issue.target_date and not (issue.target_minutes or type_minutes_map.get(issue.type_id)):
+            result[issue.id] = 'closed' if clock_finished(issue) else 'paused'
+        elif issue.target_date and not minutes:
             result[issue.id] = planned_state(issue, now)
+        elif not issue.target_at and not minutes:
             continue
-        if not issue.target_at and not (issue.target_minutes or type_minutes_map.get(issue.type_id)):
-            continue
-        if issue.target_anchor_at is None or issue.target_at is None:
-            result[issue.id] = "not_started"
-        elif now > issue.target_at:
-            result[issue.id] = "overdue"
+        elif issue.target_anchor_at is None or issue.target_at is None:
+            result[issue.id] = 'not_started'
         else:
-            total = (issue.target_calendar or {}).get("total") or 0
-            threshold = total * NEAR_DUE_PERCENT / 100
-            wall = (issue.target_at - now).total_seconds() / 60
-            if (issue.target_calendar or {}).get("mode") == "elapsed":
-                result[issue.id] = "near_due" if wall <= threshold else "running"
-                continue
-            if wall <= threshold:
-                result[issue.id] = "near_due"
-            elif wall <= 7 * 24 * 60:
-                near_candidates.append((issue, threshold))
-            else:
-                result[issue.id] = "running"
-    if near_candidates:
-        stored = {
-            issue.id: (issue.target_calendar or {}).get("user_id") for issue, _ in near_candidates
-        }
-        primary = {}
-        for row in (
-            IssueAssignee.objects.filter(
-                issue_id__in=[i.id for i, _ in near_candidates], deleted_at__isnull=True, assignee__is_active=True
-            )
-            .order_by("created_at", "id")
-            .values("issue_id", "assignee_id")
-        ):
-            primary.setdefault(row["issue_id"], row["assignee_id"])
-        stored_users = {u.id: u for u in User.objects.filter(id__in=[v for v in stored.values() if v])}
-        company = company_calendar_user()
-        users = {}
-        for issue, _ in near_candidates:
-            user = stored_users.get(_uuid_or_none(stored[issue.id]))
-            if user is None and primary.get(issue.id):
-                user = User(id=primary[issue.id])
-            users[issue.id] = user or company
-        for issue, threshold in near_candidates:
-            minutes = available_minutes_between(users[issue.id], now, issue.target_at, workspace)
-            result[issue.id] = "near_due" if minutes <= threshold else "running"
+            remaining = clocks.get(issue.id, {}).get('seconds', (issue.target_at-now).total_seconds())
+            total = (issue.target_calendar or {}).get('total') or 0
+            result[issue.id] = ('overdue' if remaining < 0 or now > issue.target_at else
+                                'near_due' if remaining <= total*60*NEAR_DUE_PERCENT/100 else 'running')
     return result
 
 
@@ -1775,10 +1771,13 @@ def deadline_badges(issue_ids, workspace, now=None):
             "state", "workspace", "type"
         ).defer("description_html", "description_binary", "description_stripped")
     )
-    states = deadline_states(rows, workspace, now)
+    from .ticket_clock import clock_snapshots
+    clocks = clock_snapshots(rows, workspace, now)
+    states = deadline_states(rows, workspace, now, clocks=clocks)
     return {
         str(issue.id): {
             "state": states.get(issue.id, "closed" if clock_finished(issue) else "running" if clock_running(issue) else "paused"),
+            "clock": clocks.get(issue.id),
             "target_at": iso(planned_end(issue), workspace),
             "target_text": fa_moment(planned_end(issue), workspace),
             "target_minutes": issue.target_minutes or (issue.type.target_minutes if issue.type_id else None),

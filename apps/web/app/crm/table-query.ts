@@ -103,6 +103,7 @@ export function usePagedTable<Row, Mapped = Row, Extra extends object = object>(
   page: number;
   pageSize: number;
   enabled?: boolean;
+  refetchInterval?: number;
   map?: (rows: Row[], envelope: PageEnvelope<Row> & Extra) => Mapped[] | Promise<Mapped[]>;
 }) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
@@ -111,6 +112,8 @@ export function usePagedTable<Row, Mapped = Row, Extra extends object = object>(
     queryKey: [options.key, slug, "page", query, options.page, options.pageSize],
     enabled: Boolean(slug) && options.enabled !== false,
     staleTime: 5_000,
+    refetchInterval: options.refetchInterval ?? false,
+    refetchIntervalInBackground: false,
     placeholderData: (previous, previousQuery) =>
       canKeepTablePage(previousQuery?.queryKey, options.key, slug, query.view, query.work_group, query.project_ids)
         ? previous

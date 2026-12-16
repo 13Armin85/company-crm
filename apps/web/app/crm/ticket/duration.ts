@@ -5,8 +5,9 @@ export function durationParts(minutes: number | null | undefined) {
   return { days: Math.floor(totalHours / 24), hours: totalHours % 24 };
 }
 
-export function durationLabel(minutes: number | null | undefined) {
+export function durationLabel(minutes: number | null | undefined, working = false) {
   if (!minutes) return "تعیین نشده";
+  if (working) return `${durationNumber(minutes / 60)} ساعت کاری`;
   const days = Math.floor(minutes / 1440);
   const hours = (minutes % 1440) / 60;
   return [days ? `${durationNumber(days)} روز` : "", hours ? `${durationNumber(hours)} ساعت` : ""]

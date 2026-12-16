@@ -6,6 +6,7 @@ from plane.app.views.workspace.work_calendar import (
     PresenceDeclarationEndpoint,
     WorkCalendarEndpoint,
     WorkCalendarPeopleEndpoint,
+    WorkHolidayEndpoint,
     WorkEventCancelEndpoint,
     WorkEventDetailEndpoint,
     WorkEventEndpoint,
@@ -23,6 +24,7 @@ prefix = "workspaces/<str:slug>/work-calendar/"
 urlpatterns = [
     path(prefix, WorkCalendarEndpoint.as_view()),
     path(f"{prefix}people/", WorkCalendarPeopleEndpoint.as_view()),
+    path(f"{prefix}holidays/", WorkHolidayEndpoint.as_view()),
     path(f"{prefix}schedules/", WorkScheduleEndpoint.as_view()),
     path(f"{prefix}defaults/", WorkScheduleDefaultEndpoint.as_view()),
     path(f"{prefix}exceptions/", WorkScheduleExceptionEndpoint.as_view()),

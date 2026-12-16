@@ -125,7 +125,9 @@ export function ExtensionNotification({
               extensionId,
               approve: true,
               reason,
-              minutes: Number(parts.days) * 1440 + Number(parts.hours) * 60,
+              ...(duration
+                ? { duration: { days: Number(parts.days), hours: Number(parts.hours) } }
+                : { minutes: row.minutes ?? undefined }),
             });
           }}
         >

@@ -77,7 +77,7 @@ export function dayChips(data: WorkCalendarData | undefined, date: string, layer
         chips.push({
           key: `off-${date}`,
           layer: day.source === "exception" ? "exception" : "off",
-          label: "روز غیرکاری",
+          label: data.holidays?.find((holiday) => holiday.date === date)?.title || "روز غیرکاری",
           detail: day.reason,
         });
     } else {

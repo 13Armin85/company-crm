@@ -7,12 +7,12 @@ from datetime import date, datetime, time, timedelta
 
 from django.shortcuts import get_object_or_404
 from django.db.models import Q
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from plane.app.services import work_calendar_actions as actions
 from plane.app.services import work_event_widget as event_widget
-from plane.app.services.access_control import has_permission
+from plane.app.services.access_control import has_permission, management_relation
 from plane.app.services.work_calendar import availability, calendar_zone, local_today, schedule_range
 from plane.db.models import (
     OrganizationUnit,
@@ -55,27 +55,41 @@ class WorkCalendarEndpoint(WorkCalendarBase):
         zone = calendar_zone(workspace)
         moment_start = datetime.combine(start, time.min, tzinfo=zone)
         moment_end = datetime.combine(end + timedelta(days=1), time.min, tzinfo=zone)
-        details = actions.schedule_access(request.user, target, workspace, "view", request)
+        details = target.id == request.user.id or management_relation(request.user, target, workspace, request=request) is not None
+        from plane.app.services.leave_requests import managed_user_ids
+        from plane.app.services.shared_calendar import holiday_map, official_holidays, shared_from
+        shared = local_today(workspace) >= shared_from(workspace)
+        if not shared:
+            details = actions.schedule_access(request.user, target, workspace, "view", request)
+        visible_ids = managed_user_ids(request.user, workspace, request) | {request.user.id}
         included = (
             Q(participant_rows__user=target, participant_rows__deleted_at__isnull=True)
             | Q(bookmarks__user=target, bookmarks__workspace=workspace, bookmarks__deleted_at__isnull=True)
         )
-        if target.id == request.user.id:
+        if shared and target.id == request.user.id:
+            included = Q(participant_rows__user_id__in=visible_ids, participant_rows__deleted_at__isnull=True) | Q(created_by_id__in=visible_ids)
+        elif target.id == request.user.id:
             included |= Q(created_by=target, participant_rows__isnull=True)
+        allowed = Q(participant_rows__user_id__in=visible_ids, participant_rows__deleted_at__isnull=True) | Q(created_by_id__in=visible_ids) if shared else Q()
         events = (
             WorkEvent.objects.filter(
                 workspace=workspace,
                 starts_at__lt=moment_end,
                 ends_at__gt=moment_start,
             )
-            .filter(included).distinct()
+            .filter(included)
+            .filter(allowed).distinct()
             .order_by("starts_at")
         )
         if not details:
             events = events.filter(status=WorkEvent.Status.PLANNED)
         if target.id != request.user.id:
             events = events.filter(participant_rows__isnull=False)
-        events = list(events)
+        events = list(events.prefetch_related('participant_rows__user'))
+        for event in events:
+            participants = list(event.participant_rows.all())
+            event._participant_ids = {row.user_id for row in participants}
+            event._participant_names = {row.user_id: row.user.display_name for row in participants}
         bookmarked = set(WorkEventBookmark.objects.filter(
             workspace=workspace, user=request.user, event_id__in=[event.id for event in events]
         ).values_list("event_id", flat=True))
@@ -87,6 +101,11 @@ class WorkCalendarEndpoint(WorkCalendarBase):
             "time_zone": str(zone),
             "today": local_today(workspace).isoformat(),
             "can_view_details": details,
+            "shared_from": shared_from(workspace).isoformat(),
+            "holidays": [{"date": day.isoformat(), "title": title} for day, title in sorted(holiday_map(workspace, start, end).items())],
+            "holiday_years": official_holidays()["years"],
+            "can_manage_holidays": has_permission(request.user, workspace, "WorkCalendar.Holiday.Manage", request=request),
+            "can_schedule": actions.can_schedule_for(request.user, target, workspace, request),
             "events": [
                 {
                     **actions.serialize_event(event, request.user, workspace, request, for_user=target if details else None),
@@ -108,12 +127,15 @@ class WorkCalendarEndpoint(WorkCalendarBase):
             ],
         }
         if not details:
+            if shared:
+                # Common schedule is public; personal pre-rollout schedule details are private.
+                payload['days'] = [day.as_dict(zone, private=False) for day in schedule_range(target, max(start,shared_from(workspace)), end, workspace)] if end >= shared_from(workspace) else []
             return Response({**payload, "restricted": True})
         payload.update(
             {
                 "restricted": False,
                 "is_self": target.id == request.user.id,
-                "can_edit": actions.schedule_access(request.user, target, workspace, "edit", request),
+                "can_edit": not shared and actions.schedule_access(request.user, target, workspace, "edit", request),
                 "can_edit_past": has_permission(request.user, workspace, "WorkSchedule.EditPast", request=request),
                 "can_schedule": actions.can_schedule_for(request.user, target, workspace, request),
                 "days": [day.as_dict(zone) for day in schedule_range(target, start, end, workspace)],
@@ -129,15 +151,16 @@ class WorkCalendarEndpoint(WorkCalendarBase):
                         "starts_at": row.starts_at.isoformat(),
                         "ends_at": row.ends_at.isoformat(),
                         "reason": row.reason,
-                        "label": "مرخصی",
+                        "user_id": str(row.user_id),
+                        "label": f"مرخصی {row.user.display_name}" if row.user_id != request.user.id else "مرخصی من",
                     }
                     for row in UserAbsence.objects.filter(
                         workspace=workspace,
-                        user=target,
+                        user_id__in=visible_ids if shared and target.id == request.user.id else [target.id],
                         status=UserAbsence.Status.SCHEDULED,
                         starts_at__lt=moment_end,
                         ends_at__gt=moment_start,
-                    )
+                    ).select_related('user')
                 ],
                 "presence": [
                     actions.serialize_presence(row)
@@ -176,6 +199,13 @@ class WorkCalendarPeopleEndpoint(WorkCalendarBase):
                 ),
             }
         )
+
+
+class WorkHolidayEndpoint(WorkCalendarBase):
+    def post(self, request, slug):
+        from plane.app.services.work_holidays import save
+        row = save(self.workspace(slug), request.user, request.data, request)
+        return Response({'id': str(row.id), 'date': row.date.isoformat(), 'title': row.title, 'is_active': row.is_active})
 
 
 class WorkScheduleEndpoint(WorkCalendarBase):
@@ -243,6 +273,8 @@ class WorkEventDetailEndpoint(WorkCalendarBase):
         workspace = self.workspace(slug)
         actions.member_user(workspace, request.user.id)
         event = get_object_or_404(WorkEvent, workspace=workspace, id=event_id)
+        if not actions.can_view_event_details(request.user, event, workspace, request):
+            raise PermissionDenied("اجازهٔ مشاهدهٔ این رویداد را ندارید.")
         return Response(actions.serialize_event(event, request.user, workspace, request))
 
     def patch(self, request, slug, event_id):

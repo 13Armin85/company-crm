@@ -2,6 +2,7 @@
 import { AlertTriangle, CheckCircle2, Clock, PauseCircle } from "lucide-react";
 import { BADGE_LABELS } from "./model";
 import { TicketCountdown } from "./countdown";
+import type { WorkingClock } from "../types";
 
 const ICONS = {
   running: Clock,
@@ -22,7 +23,13 @@ const TONES: Record<string, string> = {
 export function TicketDeadlineBadge({
   badge,
 }: {
-  badge?: { state: string; target_text: string; clock_target?: string | null; stopped_at?: string | null };
+  badge?: {
+    state: string;
+    target_text: string;
+    clock_target?: string | null;
+    stopped_at?: string | null;
+    clock?: WorkingClock | null;
+  };
 }) {
   if (!badge) return null;
   const meta = BADGE_LABELS[badge.state];
@@ -36,6 +43,7 @@ export function TicketDeadlineBadge({
       <Icon size={12} aria-hidden />
       {meta.label}
       <TicketCountdown
+        clock={badge.clock}
         target={badge.clock_target}
         stopped={badge.stopped_at}
         active={["running", "near_due", "overdue"].includes(badge.state)}

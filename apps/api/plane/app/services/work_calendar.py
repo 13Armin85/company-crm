@@ -30,7 +30,7 @@ FRIDAY = 4
 # Built-in company default when a workspace has not defined one: Saturday to
 # Thursday 08:00–16:00 (the owner-approved team workday), Friday off.
 BUILTIN_DAY = {"start": time(8), "end": time(16)}
-MAX_SEARCH_DAYS = 400
+MAX_SEARCH_DAYS = 800  # Up to 365 working days, including weekly/official closures.
 
 
 def calendar_zone(workspace):
@@ -137,6 +137,9 @@ class ScheduleResolver:
     def __init__(self, workspace, user, date_from, date_to):
         self.workspace, self.user = workspace, user
         self.zone = calendar_zone(workspace)
+        from .shared_calendar import shared_from, holiday_map
+        self.shared_from = shared_from(workspace)
+        self.holidays = holiday_map(workspace, date_from, date_to)
         self.exceptions = list(
             WorkScheduleException.objects.filter(
                 workspace=workspace,
@@ -183,6 +186,17 @@ class ScheduleResolver:
         return None
 
     def day(self, day):
+        if day >= self.shared_from:
+            if day in self.holidays:
+                return DaySchedule(date=day,working=False,source="company",reason=self.holidays[day])
+            found = self._version_day([row for row in self.company if row.effective_from >= self.shared_from], day, "company")
+            if found:
+                return found
+            working = day.weekday() != FRIDAY
+            return DaySchedule(date=day,working=working,
+                start=(time(8) if day.weekday()==3 else time(7,30)) if working else None,
+                end=(time(12) if day.weekday()==3 else time(16)) if working else None,
+                source="company",builtin=True)
         for row in self.exceptions:
             if row.date_from <= day <= row.date_to:
                 return _from_row(day, row, "exception", row.id, row.reason)
@@ -227,6 +241,9 @@ def bulk_resolvers(workspace, users, date_from, date_to):
     from collections import defaultdict
 
     users = list(users)
+    from .shared_calendar import shared_from, holiday_map
+    shared_date = shared_from(workspace)
+    holidays = holiday_map(workspace, date_from, date_to)
     ids = [user.id for user in users]
     exceptions = defaultdict(list)
     for row in WorkScheduleException.objects.filter(
@@ -266,6 +283,7 @@ def bulk_resolvers(workspace, users, date_from, date_to):
     for user in users:
         resolver = ScheduleResolver.__new__(ScheduleResolver)
         resolver.workspace, resolver.user, resolver.zone = workspace, user, calendar_zone(workspace)
+        resolver.shared_from, resolver.holidays = shared_date, holidays
         resolver.exceptions = exceptions[user.id]
         resolver.unit_chain = chains[user.id]
         resolver.person = [row for row in versions if row.scope == "person" and row.user_id == user.id]
@@ -351,16 +369,18 @@ def busy_blocks(workspace, user, start, end):
             ends_at__gt=start,
         ).distinct()
     ]
+    from .report_absences import effective_period
     absences = [
-        (max(row.starts_at, start), min(row.ends_at, end), "absence")
+        (max(period[0], start), min(period[1], end), "absence")
         for row in UserAbsence.objects.filter(
             workspace=workspace,
             user=user,
-            status=UserAbsence.Status.SCHEDULED,
+            status__in=(UserAbsence.Status.SCHEDULED, UserAbsence.Status.ENDED),
             deleted_at__isnull=True,
             starts_at__lt=end,
             ends_at__gt=start,
         )
+        if (period := effective_period(row)) is not None
     ]
     return events + absences
 

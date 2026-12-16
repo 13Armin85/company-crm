@@ -44,6 +44,7 @@ from plane.db.models import (
     WorkScheduleDay,
     WorkScheduleException,
     WorkspaceMember,
+    SurfaceConfiguration,
 )
 from plane.db.models.asset import PRIVATE_CRM_ASSET_TYPES
 
@@ -103,6 +104,8 @@ def private_storage(monkeypatch, tmp_path):
 @pytest.fixture
 def org(workspace, create_user):
     """employee, colleague ∈ team (manager) ⊂ department (upper); hr holds the HR role."""
+    # Regression coverage for personal shifts and exceptions before shared rollout.
+    SurfaceConfiguration.objects.create(workspace=workspace, code='work-calendar', definition={'shared_from':'2028-01-01'})
     sync_permission_catalog(workspace)
     leave.ensure_leave_entity(workspace)
     people = {name: person(workspace, name) for name in ("upper", "manager", "employee", "colleague", "hr", "other")}

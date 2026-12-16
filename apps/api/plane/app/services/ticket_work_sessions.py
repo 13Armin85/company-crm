@@ -1,0 +1,106 @@
+"""Persist actual in-progress/assignment boundaries; never infer work from audit actions."""
+
+from collections import defaultdict
+from datetime import datetime, time, timedelta
+from django.db import transaction
+from django.db.models import Q, Exists, OuterRef, Subquery
+from django.utils import timezone
+from plane.db.models import Issue, IssueAssignee, TicketWorkSession
+from .work_calendar import calendar_zone
+from .work_time import available_windows, seconds_in
+
+
+@transaction.atomic
+def reconcile(issue, now=None, legacy=False):
+    from .ticket_core import clock_running
+
+    now = now or timezone.now()
+    # Serialize concurrent status/referral writes for one ticket.
+    issue = Issue.objects.select_for_update(of=("self",)).select_related("state", "workspace").get(pk=issue.pk)
+    users = set(
+        IssueAssignee.objects.filter(issue=issue, assignee__is_active=True).values_list("assignee_id", flat=True)
+    )
+    if not users and issue.assignee_id:
+        users = {issue.assignee_id}
+    if issue.is_draft or issue.archived_at or not clock_running(issue):
+        users = set()
+    opened = list(TicketWorkSession.objects.select_for_update().filter(issue=issue, ends_at__isnull=True))
+    keep = {row.user_id for row in opened if row.user_id in users}
+    for row in opened:
+        if row.user_id not in users:
+            row.ends_at = max(row.starts_at, now)
+            row.save(update_fields=["ends_at", "updated_at"])
+    for uid in users - keep:
+        start = now
+        if legacy:
+            calendar = issue.target_calendar or {}
+            anchor = issue.target_anchor_at or (issue.target_started_at if not calendar.get("paused_seconds") else None)
+            assigned = (
+                IssueAssignee.objects.filter(issue=issue, assignee_id=uid)
+                .order_by("created_at")
+                .values_list("created_at", flat=True)
+                .first()
+            )
+            if anchor and assigned:
+                start = min(now, max(anchor, assigned))
+        TicketWorkSession.objects.create(
+            workspace=issue.workspace,
+            issue=issue,
+            user_id=uid,
+            starts_at=start,
+            source="legacy_anchor" if legacy else "status",
+        )
+    from .ticket_clock import reassigned
+
+    reassigned(issue, now)
+
+
+def day_seconds(workspace, user, day, issue_ids=None, now=None):
+    now = now or timezone.now()
+    zone = calendar_zone(workspace)
+    start = datetime.combine(day, time.min, tzinfo=zone)
+    end = min(start + timedelta(days=1), now)
+    if end <= start:
+        return {}
+    periods = defaultdict(list)
+    rows = TicketWorkSession.objects.filter(workspace=workspace, user=user, starts_at__lt=end).filter(
+        Q(ends_at__isnull=True) | Q(ends_at__gt=start)
+    )
+    if issue_ids is not None:
+        rows = rows.filter(issue_id__in=issue_ids)
+    for row in rows:
+        periods[row.issue_id].append((max(row.starts_at, start), min(row.ends_at or now, end)))
+    # A legacy running ticket can prove its latest uninterrupted assignment.
+    # Unknown earlier pauses are never spread across days or guessed.
+    from .ticket_core import clock_open_q
+
+    assignment = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=user).order_by("created_at")
+    measured = TicketWorkSession.objects.filter(issue_id=OuterRef("pk"), user=user)
+    legacy = (
+        Issue.objects.filter(clock_open_q(), workspace=workspace, is_draft=False, target_started_at__lt=end)
+        .annotate(
+            _assigned_at=Subquery(assignment.values("created_at")[:1]),
+            _measured=Exists(measured),
+        )
+        .filter(_measured=False, _assigned_at__isnull=False)
+        .only("id", "target_anchor_at", "target_started_at", "target_calendar")
+    )
+    if issue_ids is not None:
+        legacy = legacy.filter(id__in=issue_ids)
+    for issue in legacy:
+        if not issue.target_anchor_at and (issue.target_calendar or {}).get("paused_seconds"):
+            continue  # An old aggregate pause total cannot prove the last uninterrupted interval.
+        anchor = max(issue.target_anchor_at or issue.target_started_at, issue._assigned_at, start)
+        if anchor < end:
+            periods[issue.id].append((anchor, end))
+    windows = available_windows(workspace, [user], start, end).get(user.id, [])
+    result = {}
+    for issue_id, segments in periods.items():
+        merged = []
+        for a, b in sorted(segments):
+            if merged and a <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(b, merged[-1][1]))
+            else:
+                merged.append((a, b))
+        result[issue_id] = sum(seconds_in(windows, a, b) for a, b in merged)
+    return result

@@ -426,7 +426,11 @@ def team_cards(workspace, manager, request=None, options=None):
         "roles": [{"id": str(row["role_id"]), "name": row["role__name"]} for row in role_choices],
     }
     manager_settings = settings_for(workspace, manager)
+    from .leave_requests import managed_user_ids
+    private_ids = {str(uid) for uid in managed_user_ids(manager, workspace, request)} | {str(manager.id)}
     for card in cards:
+        if card["id"] not in private_ids:
+            card.update(reason="", return_at=None)
         card.update(color_for(card, manager_settings.rules))
     term = str(options.get("search", "")).strip().casefold()[:100]
     if term:

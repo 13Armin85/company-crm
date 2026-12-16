@@ -172,6 +172,7 @@ export function useTasksTable({
     }
   >({
     key: "issues",
+    refetchInterval: countsOnly ? undefined : 60_000,
     path: (slug) => `/api/workspaces/${slug}/tasks/table/`,
     params: taskTableParams({
       workGroup,

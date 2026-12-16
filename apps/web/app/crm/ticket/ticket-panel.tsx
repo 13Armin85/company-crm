@@ -213,7 +213,7 @@ export function TargetCard({
         {(!inline || budget !== null || !showClock) && (
           <div className="ticket-target-budget">
             {(!inline || budget !== null) && <span>مهلت کل</span>}
-            <strong>{durationLabel(budget)}</strong>
+            <strong>{durationLabel(budget, deadline.clock_mode === "working")}</strong>
           </div>
         )}
         {(!inline || showClock || (budget !== null && deadline.state !== "closed")) && (
@@ -231,6 +231,7 @@ export function TargetCard({
             )}
             {running ? (
               <TicketCountdown
+                clock={deadline.clock}
                 target={deadline.target_at}
                 started={deadline.clock_started_at ?? deadline.started_at}
                 stopped={deadline.stopped_at}
@@ -380,7 +381,9 @@ export function TargetDialog({
   onClose: () => void;
   bare?: boolean;
 }) {
-  const initial = durationParts(deadline.target_minutes);
+  const initial =
+    deadline.duration_spec ??
+    (deadline.clock_mode === "working" ? { days: 0, hours: 0 } : durationParts(deadline.target_minutes));
   const [days, setDays] = useState(String(initial.days));
   const [hours, setHours] = useState(String(initial.hours));
   const [reason, setReason] = useState("");
@@ -442,7 +445,10 @@ export function ExtensionDialog({ id, onClose, bare }: { id: string; onClose: ()
     const timer = window.setTimeout(() => setDebounced(total), 350);
     return () => window.clearTimeout(timer);
   }, [total]);
-  const preview = useExtensionPreview(id, debounced, recipients.length > 0, recipients);
+  const preview = useExtensionPreview(id, debounced, recipients.length > 0, recipients, {
+    days: Number(days),
+    hours: Number(hours),
+  });
   const mutation = useRequestExtension(id);
   const errors = [
     ...extensionErrors(total, reason),
@@ -461,7 +467,10 @@ export function ExtensionDialog({ id, onClose, bare }: { id: string; onClose: ()
         event.preventDefault();
         setSubmitted(true);
         if (errors.length || !total) return;
-        mutation.mutate({ minutes: total, reason, recipient_ids: recipients }, { onSuccess: onClose });
+        mutation.mutate(
+          { duration: { days: Number(days), hours: Number(hours) }, reason, recipient_ids: recipients },
+          { onSuccess: onClose }
+        );
       }}
     >
       <DurationInput legend="مدت تمدید" days={days} hours={hours} onDays={setDays} onHours={setHours} />
@@ -854,7 +863,9 @@ export function ReferDialog({
   onClose: () => void;
 }) {
   const [userId, setUserId] = useState("");
-  const initialDuration = durationParts(card.deadline.target_minutes || 0);
+  const initialDuration =
+    card.deadline.duration_spec ??
+    (card.deadline.clock_mode === "working" ? { days: 0, hours: 0 } : durationParts(card.deadline.target_minutes || 0));
   const [days, setDays] = useState(String(initialDuration.days));
   const [hours, setHours] = useState(String(initialDuration.hours));
   const [reason, setReason] = useState("");
@@ -905,7 +916,9 @@ export function ReferDialog({
               reason,
               ...(workflowTransition ? { workflow_transition: workflowTransition } : {}),
               status,
-              ...(withDeadline ? { set_deadline: true, target_minutes: Number(days) * 1440 + Number(hours) * 60 } : {}),
+              ...(withDeadline
+                ? { set_deadline: true, target_duration: { days: Number(days), hours: Number(hours) } }
+                : {}),
             },
             { onSuccess: onClose }
           );

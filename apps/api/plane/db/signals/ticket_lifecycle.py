@@ -16,7 +16,9 @@ def _old_category(instance):
     original = getattr(instance, "_original_values", {})
     if instance.project_id:
         state_id = original.get("state_id")
-        group = State.all_state_objects.filter(id=state_id).values_list("group", flat=True).first() if state_id else None
+        group = (
+            State.all_state_objects.filter(id=state_id).values_list("group", flat=True).first() if state_id else None
+        )
         return work_category(group=group)
     return work_category(status=original.get("status"), project=False)
 
@@ -60,6 +62,24 @@ def apply_ticket_lifecycle(sender, instance, created, raw=False, **kwargs):
     old = getattr(instance, "_t5_old", "unchanged")
     if old != "unchanged":
         on_saved(instance, old, created)
+    from plane.app.services.ticket_work_sessions import reconcile
+
+    reconcile(instance)
     for field in ("state_id", "status", *HISTORY_FIELDS):
         instance._original_values[field] = getattr(instance, field)
     instance._t5_changes = {}
+
+
+from django.db.models.signals import post_delete
+from plane.db.models import IssueAssignee
+
+
+@receiver(post_save, sender=IssueAssignee)
+@receiver(post_delete, sender=IssueAssignee)
+def reconcile_assignment_sessions(sender, instance, raw=False, **kwargs):
+    if raw:
+        return
+    from plane.app.services.ticket_work_sessions import reconcile
+
+    if Issue.objects.filter(pk=instance.issue_id).exists():
+        reconcile(instance.issue)

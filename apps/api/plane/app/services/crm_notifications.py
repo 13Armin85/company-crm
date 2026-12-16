@@ -7,6 +7,8 @@ from plane.db.models import IssueSubscriber, Notification, User, UserNotificatio
 
 def preference_field(sender, data=None):
     """Map a CRM event to the one optional inbox switch that controls it."""
+    if sender == "crm:ticket:comment":
+        return "comment"
     if sender == "crm:login":
         return "crm_security"
     if sender in {"crm:daily-idle-summary", "crm:dashboard-team", "crm:assistant"}:

@@ -1,10 +1,29 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { TicketCountdown, countdownParts } from "./countdown";
+import { TicketCountdown, countdownParts, workingClockSeconds } from "./countdown";
 import { DurationInput } from "./duration-input";
 import { ticketEndAt } from "./model";
 
 describe("ticket day/hour budgets and frozen clock", () => {
+  it("advances only within supplied working windows across leave, night and holidays", () => {
+    const clock = {
+      sampled_at: "2027-01-09T08:00:00Z",
+      seconds: 30600,
+      direction: -1,
+      running: true,
+      windows: [
+        ["2027-01-09T08:00:00Z", "2027-01-09T09:00:00Z"],
+        ["2027-01-09T11:00:00Z", "2027-01-09T12:30:00Z"],
+        ["2027-01-11T04:00:00Z", "2027-01-11T12:30:00Z"],
+      ] as [string, string][],
+      valid_until: "2027-01-16T08:00:00Z",
+    };
+    expect(workingClockSeconds(clock, Date.parse("2027-01-09T10:00:00Z"))).toBe(27000);
+    expect(workingClockSeconds(clock, Date.parse("2027-01-10T12:00:00Z"))).toBe(21600);
+    expect(workingClockSeconds({ ...clock, running: false }, Date.parse("2027-01-11T08:00:00Z"))).toBe(30600);
+    const html = renderToStaticMarkup(<TicketCountdown clock={clock} active />);
+    expect(html).toContain("8:30:00");
+  });
   it("calculates the end from the first start plus whole days across month boundaries", () => {
     expect(ticketEndAt({ started_at: "2028-02-28T08:30:00Z", target_minutes: 4320 })).toBe("2028-03-02T08:30:00.000Z");
     expect(ticketEndAt({ started_at: "2026-12-30T08:30:00Z", target_minutes: 4320 })).toBe("2027-01-02T08:30:00.000Z");

@@ -83,7 +83,7 @@ class DailyReportDraftEndpoint(DailyReportBase):
 class DailyReportOptionsEndpoint(DailyReportBase):
     def get(self, request, slug):
         workspace = self.workspace(slug)
-        return Response(reports.work_options(workspace, request.user, request.query_params.get("q", ""), request))
+        return Response(reports.work_options(workspace, request.user, request.query_params.get("q", ""), request, day=self.day(workspace, request.query_params.get("date") or "today")))
 
 
 class DailyReportPreviousEndpoint(DailyReportBase):

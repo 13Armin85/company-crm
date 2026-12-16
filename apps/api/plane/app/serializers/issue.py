@@ -296,6 +296,8 @@ class IssueCreateSerializer(BaseSerializer):
             except IntegrityError:
                 pass
 
+        from plane.app.services.ticket_work_sessions import reconcile
+        reconcile(issue)
         return issue
 
     def update(self, instance, validated_data):
