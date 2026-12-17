@@ -16,13 +16,16 @@ def reconcile(issue, now=None, legacy=False):
 
     now = now or timezone.now()
     # Serialize concurrent status/referral writes for one ticket.
-    issue = Issue.objects.select_for_update(of=("self",)).select_related("state", "workspace").get(pk=issue.pk)
+    # post_save also runs after soft deletion; the normal manager hides that row.
+    issue = Issue.all_objects.select_for_update(of=("self",)).select_related("state", "workspace").get(pk=issue.pk)
+    if issue.deleted_at:
+        now = min(now, issue.deleted_at)
     users = set(
         IssueAssignee.objects.filter(issue=issue, assignee__is_active=True).values_list("assignee_id", flat=True)
     )
     if not users and issue.assignee_id:
         users = {issue.assignee_id}
-    if issue.is_draft or issue.archived_at or not clock_running(issue):
+    if issue.deleted_at or issue.is_draft or issue.archived_at or not clock_running(issue):
         users = set()
     opened = list(TicketWorkSession.objects.select_for_update().filter(issue=issue, ends_at__isnull=True))
     keep = {row.user_id for row in opened if row.user_id in users}
@@ -52,7 +55,8 @@ def reconcile(issue, now=None, legacy=False):
         )
     from .ticket_clock import reassigned
 
-    reassigned(issue, now)
+    if not issue.deleted_at:
+        reassigned(issue, now)
 
 
 def day_seconds(workspace, user, day, issue_ids=None, now=None):

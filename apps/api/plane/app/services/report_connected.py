@@ -26,6 +26,9 @@ def visible_titles(entity, viewer, identifiers, request=None):
     if not identifiers or not permission(entity, viewer, "view", request):
         return {}
     query = EntityQuery(entity, viewer, request)
+    title = query.fields.get(entity.title_field)
+    if not title or title["config"].get("hidden"):
+        return {}
     query.rows = query.rows.filter(**{"source_id__in" if entity.adapter else "id__in": list(identifiers)})
     query.prepare({"version": 1, "columns": [{"field": entity.title_field, "width": 180}]})
     result = query.execute(1, max(1, len(identifiers)))

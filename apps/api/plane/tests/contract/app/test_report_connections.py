@@ -203,6 +203,9 @@ def test_generic_business_records_are_reported_without_needing_a_ticket(org):
     own.save(created_by_id=org["employee"].id)
     other = EntityRecord(workspace=ws(org), entity=entity, number="CUSTOM-2", data={entity.title_field: "خارج از تیم"})
     other.save(created_by_id=org["outsider"].id)
+    # Report team scope never grants access to other users' custom-page records.
+    assert run(org, org["manager"], "records", {})["total"] == 0
+    grant(org["manager"], "Page.Record.ViewAll")
     result = run(org, org["manager"], "records", {})
     assert cells(result, "title") == ["مشتری بدون تیکت"]
     assert result["rows"][0]["link"] == f"/entities/{entity.code}/{own.id}"
@@ -213,6 +216,16 @@ def test_generic_business_records_are_reported_without_needing_a_ticket(org):
         field.save(update_fields=["config"])
         result = run(org, org["manager"], "records", {})
         assert cells(result, "title") == ["رکورد", "رکورد"]
+        with frozen(NOW):
+            exported = export(org, org["manager"], {
+                "source": "records", "definition": {"columns": ["title"]}, "format": "csv",
+            })
+            assert exported.status_code == 202, exported.data
+            download = client_for(org["manager"]).get(url(org, f"reports/exports/{exported.data['id']}/download/"))
+        assert download.status_code == 200
+        content = b"".join(download.streaming_content).decode("utf-8-sig")
+        assert "مشتری بدون تیکت" not in content and "خارج از تیم" not in content
+        assert list(csv.reader(io.StringIO(content)))[1:] == [["رکورد"], ["رکورد"]]
 
 
 def test_project_report_includes_empty_projects_and_only_visible_task_counts(org):
