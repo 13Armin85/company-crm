@@ -178,7 +178,8 @@ def copy_event(workspace, actor, event_id, data, request=None):
             raise ValidationError("رویداد لغوشده قابل انتقال نیست.")
         event, _ = actions.create_event(workspace, actor, {
             "kind": source.kind, "title": source.title, "description": source.description,
-            "private_note": source.private_note, "all_day": source.all_day,
+            "private_note": actions.serialize_event(source, actor, workspace, request).get("private_note", ""), "all_day": source.all_day,
+            "visibility": source.visibility if manages else "personal",
             "starts_at": start.date().isoformat() if source.all_day else start.isoformat(),
             "ends_at": (end - timedelta(microseconds=1)).date().isoformat() if source.all_day else end.isoformat(),
             "participant_ids": [str(uid) for uid in actions.event_participant_ids(source)] if manages else [str(actor.id)],

@@ -19,6 +19,7 @@ from plane.db.models import (
     PresenceDeclaration,
     UserAbsence,
     WorkEvent,
+    WorkHoliday,
     WorkEventBookmark,
     WorkSchedule,
     WorkScheduleException,
@@ -49,7 +50,8 @@ class WorkCalendarEndpoint(WorkCalendarBase):
 
     def get(self, request, slug):
         workspace = self.workspace(slug)
-        target = self.target(request, workspace)
+        company_view = request.query_params.get("scope") == "company"
+        target = request.user if company_view else self.target(request, workspace)
         actions.member_user(workspace, request.user.id)
         start, end = _range(request, workspace)
         zone = calendar_zone(workspace)
@@ -71,6 +73,9 @@ class WorkCalendarEndpoint(WorkCalendarBase):
         elif target.id == request.user.id:
             included |= Q(created_by=target, participant_rows__isnull=True)
         allowed = Q(participant_rows__user_id__in=visible_ids, participant_rows__deleted_at__isnull=True) | Q(created_by_id__in=visible_ids) if shared else Q()
+        if company_view:
+            included |= Q(visibility="company")
+            allowed |= Q(visibility="company")
         events = (
             WorkEvent.objects.filter(
                 workspace=workspace,
@@ -95,14 +100,20 @@ class WorkCalendarEndpoint(WorkCalendarBase):
         ).values_list("event_id", flat=True))
         can_widget = has_permission(request.user, workspace, "Dashboard.Personal.Manage", request=request)
         can_copy = has_permission(request.user, workspace, "WorkEvent.Create", request=request)
-        segments = availability(target, moment_start, moment_end, workspace)
+        from plane.app.services.workflow_engine import company_calendar_user
+        from plane.app.services.task_policy import is_workspace_administrator
+        calendar_user = company_calendar_user() if company_view else target
+        segments = availability(calendar_user, moment_start, moment_end, workspace)
+        custom_holidays = set(WorkHoliday.objects.filter(workspace=workspace, is_active=True, date__range=(start, end)).values_list("date", flat=True))
         payload = {
+            "scope": "company" if company_view else "person",
+            "can_manage_schedule": company_view and is_workspace_administrator(request.user, workspace),
             "user": {"id": str(target.id), "name": target.display_name or target.email},
             "time_zone": str(zone),
             "today": local_today(workspace).isoformat(),
             "can_view_details": details,
             "shared_from": shared_from(workspace).isoformat(),
-            "holidays": [{"date": day.isoformat(), "title": title} for day, title in sorted(holiday_map(workspace, start, end).items())],
+            "holidays": [{"date": day.isoformat(), "title": title, "custom": day in custom_holidays} for day, title in sorted(holiday_map(workspace, start, end).items())],
             "holiday_years": official_holidays()["years"],
             "can_manage_holidays": has_permission(request.user, workspace, "WorkCalendar.Holiday.Manage", request=request),
             "can_schedule": actions.can_schedule_for(request.user, target, workspace, request),
@@ -138,7 +149,7 @@ class WorkCalendarEndpoint(WorkCalendarBase):
                 "can_edit": not shared and actions.schedule_access(request.user, target, workspace, "edit", request),
                 "can_edit_past": has_permission(request.user, workspace, "WorkSchedule.EditPast", request=request),
                 "can_schedule": actions.can_schedule_for(request.user, target, workspace, request),
-                "days": [day.as_dict(zone) for day in schedule_range(target, start, end, workspace)],
+                "days": [day.as_dict(zone) for day in schedule_range(calendar_user, start, end, workspace)],
                 "exceptions": [
                     actions.serialize_exception(row)
                     for row in WorkScheduleException.objects.filter(

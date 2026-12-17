@@ -148,35 +148,7 @@ function CompanySettings({ policy }: { policy: Policy }) {
             onChange={(event) => setValue({ ...value, deadline_time: event.target.value })}
           />
         </label>
-        <label>
-          دورهٔ اصلاح پس از ثبت
-          <select
-            value={value.edit_window.mode}
-            onChange={(event) =>
-              setValue({
-                ...value,
-                edit_window: { ...value.edit_window, mode: event.target.value as Policy["edit_window"]["mode"] },
-              })
-            }
-          >
-            <option value="working_days">تا پایان N روز کاری بعد</option>
-            <option value="week_end">تا پایان هفته (جمعه)</option>
-          </select>
-        </label>
-        {value.edit_window.mode === "working_days" && (
-          <label>
-            تعداد روز کاری
-            <input
-              type="number"
-              min={0}
-              max={30}
-              value={value.edit_window.days}
-              onChange={(event) =>
-                setValue({ ...value, edit_window: { ...value.edit_window, days: Number(event.target.value) } })
-              }
-            />
-          </label>
-        )}
+        <p>گزارش‌های روزهای گذشته همیشه قابل ویرایش و ذخیره‌اند؛ قفل زمانی برای اصلاح گزارش وجود ندارد.</p>
         <label>
           سقف بازهٔ گزارش (روز)
           <input
@@ -215,7 +187,6 @@ function CompanySettings({ policy }: { policy: Policy }) {
               reminder: value.reminder,
               allow_personal: value.allow_personal,
               deadline_time: value.deadline_time,
-              edit_window: value.edit_window,
               report_range_days: value.report_range_days,
               personal_report_limit: value.personal_report_limit,
             },

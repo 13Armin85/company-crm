@@ -41,7 +41,7 @@ def _add(actions, issue_id, phrase, at):
     entry["at"] = max(entry["at"], at)
 
 
-def suggestions(workspace, user, day, request=None, now=None):
+def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasured=False):
     now = now or timezone.now()
     start, end = _bounds(day, workspace)
     end = min(end, now)
@@ -50,6 +50,15 @@ def suggestions(workspace, user, day, request=None, now=None):
 
     worked = day_seconds(workspace, user, day, now=now)
     actions = {key: {"phrases": [], "at": end} for key, seconds in worked.items() if seconds > 0}
+    if include_unmeasured:
+        # Older tickets remain selectable even when no historical timer can prove
+        # a duration. Never invent work seconds or infer them from internal clicks.
+        candidates = Issue.objects.filter(
+            workspace=workspace, is_draft=False, created_at__lt=end,
+            id__in=visible_ticket_ids(user, workspace, request),
+        ).filter(Q(issue_assignee__assignee=user) | Q(assignee=user)).distinct().order_by("-updated_at", "id")[:50]
+        for candidate in candidates:
+            actions.setdefault(candidate.id, {"phrases": [], "at": min(candidate.updated_at, end)})
     issues = {
         row.id: row
         for row in Issue.objects.filter(workspace=workspace, id__in=actions)
@@ -126,6 +135,7 @@ def suggestions(workspace, user, day, request=None, now=None):
                 "source_kind": "issue",
                 "source_id": str(issue.id),
                 "source_label": f"تیکت {number} — وضعیت فعلی: {CATEGORY_TITLES[category]}",
+                "unmeasured": not interval and not worked.get(issue.id, 0),
                 "issue": {"id": str(issue.id), "number": number, "title": issue.name},
                 "link": f"/edit/ticket/{issue.id}",
                 "at": interval.get("ends_at") or entry["at"].astimezone(zone).isoformat(),

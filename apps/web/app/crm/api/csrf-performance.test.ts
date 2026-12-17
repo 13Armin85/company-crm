@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { AxiosError } from "axios";
 import type { AxiosAdapter, AxiosResponse } from "axios";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, clearClientSession } from "./client";
@@ -9,6 +10,54 @@ afterEach(async () => {
 });
 
 describe("concurrent authenticated saves", () => {
+  it("refreshes a stale CSRF token once for concurrent rejected writes", async () => {
+    await clearClientSession(new QueryClient());
+    const get = vi
+      .spyOn(api, "get")
+      .mockResolvedValueOnce({ data: { csrf_token: "stale-token" } })
+      .mockResolvedValueOnce({ data: { csrf_token: "fresh-token" } });
+    let completed = 0;
+    const adapter: AxiosAdapter = async (config) => {
+      if (config.headers["X-CSRFTOKEN"] === "stale-token") {
+        throw new AxiosError("CSRF", "ERR_BAD_REQUEST", config, undefined, {
+          data: { detail: "نشست امنیتی صفحه منقضی شده است؛ صفحه را تازه کنید و دوباره تلاش کنید." },
+          status: 403,
+          statusText: "Forbidden",
+          headers: {},
+          config,
+        });
+      }
+      completed++;
+      return { data: {}, status: 200, statusText: "OK", headers: {}, config };
+    };
+    await Promise.all(Array.from({ length: 20 }, () => api.post("/api/test-save/", {}, { adapter })));
+    expect(completed).toBe(20);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a permission denial or loop on a persistent CSRF failure", async () => {
+    await clearClientSession(new QueryClient());
+    const get = vi.spyOn(api, "get").mockResolvedValue({ data: { csrf_token: "token" } });
+    let calls = 0;
+    let message = "مجوز این عملیات را ندارید.";
+    const adapter: AxiosAdapter = async (config) => {
+      calls++;
+      throw new AxiosError("Forbidden", "ERR_BAD_REQUEST", config, undefined, {
+        data: { detail: message },
+        status: 403,
+        statusText: "Forbidden",
+        headers: {},
+        config,
+      });
+    };
+    await expect(api.post("/api/test-save/", {}, { adapter })).rejects.toMatchObject({ response: { status: 403 } });
+    expect(calls).toBe(1);
+    message = "CSRF Failed";
+    calls = 0;
+    await expect(api.post("/api/test-save/", {}, { adapter })).rejects.toMatchObject({ response: { status: 403 } });
+    expect(calls).toBe(2);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
   it("rejects an old session handshake without overwriting the new token", async () => {
     await clearClientSession(new QueryClient());
     let resolveOld: ((response: AxiosResponse) => void) | undefined;

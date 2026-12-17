@@ -67,8 +67,26 @@ api.interceptors.response.use(
     if (requestGenerations.get(response.config) !== sessionGeneration) throw new CanceledError("Session changed");
     return response;
   },
-  (error: unknown) => {
-    disposeRequestSignal((error as AxiosError)?.config);
+  async (error: unknown) => {
+    const failure = error as AxiosError<{ detail?: string; error?: string }>;
+    if (!failure) return Promise.reject(error);
+    const config = failure.config as (InternalAxiosRequestConfig & { crmCsrfRetried?: boolean }) | undefined;
+    disposeRequestSignal(config);
+    const message = failure.response?.data?.detail || failure.response?.data?.error || "";
+    const csrfFailure = typeof message === "string" && /^(CSRF|نشست امنیتی صفحه منقضی)/i.test(message);
+    if (
+      failure.response?.status === 403 &&
+      csrfFailure &&
+      config &&
+      !config.crmCsrfRetried &&
+      !["get", "head", "options"].includes(config.method || "get")
+    ) {
+      if (requestGenerations.get(config) !== sessionGeneration) throw new CanceledError("Session changed");
+      config.crmCsrfRetried = true;
+      if (csrfToken === config.headers["X-CSRFTOKEN"]) csrfToken = undefined;
+      await getCsrfToken();
+      return api.request(config);
+    }
     return Promise.reject(error);
   }
 );

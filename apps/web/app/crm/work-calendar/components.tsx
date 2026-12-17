@@ -498,6 +498,7 @@ const kindOptions: { id: WorkEventKind; title: string }[] = [
 ];
 
 export function WorkEventForm({
+  defaultVisibility = "personal",
   initial,
   people,
   defaultParticipant,
@@ -507,6 +508,7 @@ export function WorkEventForm({
   onSubmit,
   onCancel,
 }: {
+  defaultVisibility?: "personal" | "company";
   initial?: WorkEventView;
   people: CalendarPerson[];
   defaultParticipant: string;
@@ -514,6 +516,7 @@ export function WorkEventForm({
   timeZone?: string;
   saving?: boolean;
   onSubmit: (payload: {
+    visibility?: "personal" | "company";
     kind: WorkEventKind;
     title: string;
     description: string;
@@ -526,6 +529,7 @@ export function WorkEventForm({
   onCancel?: () => void;
 }) {
   const [kind, setKind] = useState<WorkEventKind>(initial?.kind || "meeting");
+  const [visibility, setVisibility] = useState<"personal" | "company">(initial?.visibility || defaultVisibility);
   const [title, setTitle] = useState(initial?.title || "");
   const [description, setDescription] = useState(initial?.description || "");
   const [privateNote, setPrivateNote] = useState(initial?.private_note || "");
@@ -583,6 +587,7 @@ export function WorkEventForm({
           if (errors.length) return;
           onSubmit({
             kind,
+            visibility,
             title: title.trim(),
             description,
             private_note: privateNote,
@@ -594,6 +599,14 @@ export function WorkEventForm({
         }}
       >
         {fixedDate && <p className="work-fixed-date">رویداد برای {persianDate(fixedDate)}</p>}
+        <label className="work-check">
+          <input
+            type="checkbox"
+            checked={visibility === "company"}
+            onChange={(event) => setVisibility(event.target.checked ? "company" : "personal")}
+          />
+          <span>رویداد شرکت؛ نمایش برای همهٔ کارکنان</span>
+        </label>
         <div className="work-form-row work-event-pair">
           <SearchableSelect
             label="نوع"

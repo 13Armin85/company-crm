@@ -19,6 +19,7 @@ from plane.db.models import (
     IssueAssignee,
     Notification,
     OrganizationUnit,
+    OrganizationRole,
     OrganizationUnitDelegate,
     OrganizationUnitMember,
     UserAbsence,
@@ -28,6 +29,20 @@ from plane.db.models import (
 from .access_control import has_permission
 from .entity_query import EntityQuery
 from .entity_records import emit_definition
+
+
+def programming_role_tabs(roles):
+    def normalized(value):
+        return "".join(value.replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ").split()).replace("مالیواداری", "مالیاداری")
+    groups = [
+        ("urban", "برنامه نویسان شهرسازی", {"برنامه نویسان شهرسازی", "برنامه نویس شهرسازی"}),
+        ("finance", "برنامه نویسان مالی اداری", {"برنامه نویسان مالی اداری", "برنامه نویسان مالی و اداری", "برنامه نویس مالی اداری"}),
+    ]
+    rows = list(roles)
+    return [{"id": "", "name": "همه", "role_ids": []}] + [
+        {"id": key, "name": name, "role_ids": [str(row["role_id"]) for row in rows if normalized(row["role__name"]) in {normalized(alias) for alias in aliases}]}
+        for key, name, aliases in groups
+    ]
 
 
 class AbsencePresenceProvider:
@@ -264,14 +279,14 @@ def organization_memberships(workspace):
     return units, memberships, paths
 
 
-def organization_people(workspace, memberships, *, project_ids=None, user_ids=None):
+def organization_people(workspace, memberships, *, project_ids=None, user_ids=None, role_roster_ids=()):
     """Intersect chart membership with the existing company/project read scope."""
     people = WorkspaceMember.objects.filter(
         workspace=workspace,
         is_active=True,
         member__is_active=True,
         member__is_bot=False,
-        member_id__in=[uid for uid, units in memberships.items() if units],
+        member_id__in={uid for uid, units in memberships.items() if units} | set(role_roster_ids),
     )
     if user_ids is not None:
         people = people.filter(member_id__in=user_ids)
@@ -288,20 +303,20 @@ def organization_people(workspace, memberships, *, project_ids=None, user_ids=No
     return people
 
 
-def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None, organization=None):
+def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None, organization=None, role_roster_ids=()):
     """Availability for active chart members within the existing read scope."""
 
     now = now or timezone.now()
     units, memberships, paths = organization if organization is not None else organization_memberships(workspace)
-    if not any(memberships.values()):
+    if not any(memberships.values()) and not role_roster_ids:
         return []
     admins = admin_ids if admin_ids is not None else {user.id for user in company_administrators(workspace)}
-    member_rows = organization_people(workspace, memberships, project_ids=project_ids, user_ids=user_ids).exclude(
-        member_id__in=admins
+    member_rows = organization_people(workspace, memberships, project_ids=project_ids, user_ids=user_ids, role_roster_ids=role_roster_ids).exclude(
+        member_id__in=set(admins) - set(role_roster_ids)
     )
     workloads = company_workload(workspace, now=now, project_ids=project_ids, user_ids=member_rows.values("member_id"))
     busy = {uid for uid, counts in workloads.items() if counts["in_progress_count"]}
-    member_rows = member_rows.exclude(member_id__in=busy)
+    member_rows = member_rows.exclude(member_id__in=busy - set(role_roster_ids))
     members = list(
         member_rows.select_related("member", "member__avatar_asset").order_by("member__display_name", "member_id")
     )
@@ -309,7 +324,8 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None,
     absences = presence_provider().status(workspace, ids, now)
     roles = defaultdict(list)
     for row in UserOrganizationRole.objects.filter(
-        workspace=workspace, user_id__in=ids, is_active=True, role__is_active=True
+        workspace=workspace, user_id__in=ids, is_active=True, role__is_active=True,
+        role__deleted_at__isnull=True, role__workspace=workspace,
     ).select_related("role"):
         roles[row.user_id].append({"id": str(row.role_id), "name": row.role.name})
     events = EntityEvent.objects.filter(workspace=workspace, created_by_id__in=ids)
@@ -393,10 +409,13 @@ def team_cards(workspace, manager, request=None, options=None):
         raise PermissionDenied("به کارت‌های این پروژه دسترسی ندارید.")
     project_ids = [selected] if selected else project_ids
     units, memberships, paths = organization_memberships(workspace)
+    organization_roles = [{"role_id": row.id, "role__name": row.name} for row in OrganizationRole.objects.filter(workspace=workspace, is_active=True)]
+    programming_role_ids = {rid for tab in programming_role_tabs(organization_roles) for rid in tab["role_ids"]}
+    role_roster_ids = set(UserOrganizationRole.objects.filter(workspace=workspace, is_active=True, role_id__in=programming_role_ids).values_list("user_id", flat=True))
     cards = idle_company_cards(
-        workspace, project_ids=project_ids, user_ids=user_ids, organization=(units, memberships, paths)
+        workspace, project_ids=project_ids, user_ids=user_ids, organization=(units, memberships, paths), role_roster_ids=role_roster_ids,
     )
-    people = organization_people(workspace, memberships, project_ids=project_ids, user_ids=user_ids)
+    people = organization_people(workspace, memberships, project_ids=project_ids, user_ids=user_ids, role_roster_ids=role_roster_ids)
     people_ids = set(people.values_list("member_id", flat=True))
     visible_units = (
         set(units)
@@ -405,13 +424,15 @@ def team_cards(workspace, manager, request=None, options=None):
     )
     role_choices = (
         UserOrganizationRole.objects.filter(
-            workspace=workspace, user_id__in=people_ids, is_active=True, role__is_active=True
+            workspace=workspace, user_id__in=people_ids, is_active=True, role__is_active=True,
+            role__deleted_at__isnull=True, role__workspace=workspace,
         )
         .values("role_id", "role__name")
         .distinct()
         .order_by("role__name", "role_id")
     )
     filters = {
+        "tabs": programming_role_tabs(role_choices),
         "projects": [{"id": str(row["id"]), "name": row["name"]} for row in project_choices],
         "units": [
             {
@@ -433,6 +454,12 @@ def team_cards(workspace, manager, request=None, options=None):
             card.update(reason="", return_at=None)
         card.update(color_for(card, manager_settings.rules))
     term = str(options.get("search", "")).strip().casefold()[:100]
+    group = options.get("group", "")
+    if group:
+        tab = next((tab for tab in filters["tabs"] if tab["id"] == group), None)
+        if tab is None:
+            raise ValidationError("گروه کارت‌های تیم معتبر نیست.")
+        cards = [card for card in cards if any(role["id"] in tab["role_ids"] for role in card["roles"])]
     if term:
         cards = [card for card in cards if term in card["name"].casefold()]
     for key in ("unit", "role", "status"):

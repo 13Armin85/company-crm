@@ -275,7 +275,7 @@ export default function DailyReportPage() {
                       })
                     }
                   >
-                    ساخت پیش‌نویس از فعالیت‌های امروز
+                    ساخت پیش‌نویس برای روز انتخاب‌شده
                   </Button>
                   <Button
                     variant="secondary"
@@ -340,13 +340,11 @@ export default function DailyReportPage() {
                   <Button onClick={() => submit(true)} disabled={save.isPending}>
                     {data.report?.status === "submitted" ? "ثبت اصلاح" : "ثبت گزارش"}
                   </Button>
-                  {data.report?.status !== "submitted" && (
-                    <Button variant="secondary" onClick={() => submit(false)} disabled={save.isPending}>
-                      ذخیرهٔ پیش‌نویس
-                    </Button>
-                  )}
+                  <Button variant="secondary" onClick={() => submit(false)} disabled={save.isPending}>
+                    {data.report?.status === "submitted" ? "ذخیرهٔ تغییرات" : "ذخیرهٔ پیش‌نویس"}
+                  </Button>
                   <small className="dr-muted">
-                    مهلت ثبت بدون «دیرهنگام»: {data.deadline_text} · امکان اصلاح تا پایان {data.editable_until_text}
+                    مهلت ثبت بدون «دیرهنگام»: {data.deadline_text} · ویرایش و ذخیره بدون محدودیت زمانی
                   </small>
                 </div>
               )}

@@ -29,6 +29,8 @@ import {
   useWorkCalendar,
   useWorkCalendarPeople,
   useSaveWorkHoliday,
+  useCompanyScheduleVersions,
+  useSaveCompanySchedule,
 } from "../api/work-calendar";
 import type { WorkEventView } from "../api/work-calendar";
 import { useAddEventWidget } from "../api/event-widget";
@@ -49,6 +51,8 @@ import type { LayerId } from "./model";
 type Section = "day" | "event" | "exception" | "schedule" | "settings";
 
 export function WorkCalendarDayDialog({
+  company = false,
+  initialSection = "day",
   date,
   personId,
   onPersonChange,
@@ -56,6 +60,8 @@ export function WorkCalendarDayDialog({
   onLayersChange,
   onClose,
 }: {
+  company?: boolean;
+  initialSection?: Section;
   date: string;
   personId: string;
   onPersonChange: (id: string) => void;
@@ -63,10 +69,17 @@ export function WorkCalendarDayDialog({
   onLayersChange: (layers: Set<LayerId>) => void;
   onClose: () => void;
 }) {
-  const { data: calendar, isLoading } = useWorkCalendar(personId || undefined, date, date);
+  const { data: calendar, isLoading } = useWorkCalendar(
+    company ? undefined : personId || undefined,
+    date,
+    date,
+    company ? "company" : "person"
+  );
   const { data: peopleData } = useWorkCalendarPeople();
   const { data: pending = [] } = usePendingActivities();
   const { data: versions = [] } = useScheduleVersions(personId || undefined, Boolean(calendar?.can_edit));
+  const { data: companyVersions = [] } = useCompanyScheduleVersions(Boolean(company && calendar?.can_manage_schedule));
+  const saveCompany = useSaveCompanySchedule();
   const createEvent = useCreateWorkEvent();
   const updateEvent = useUpdateWorkEvent();
   const cancelEvent = useCancelWorkEvent();
@@ -79,7 +92,7 @@ export function WorkCalendarDayDialog({
   const confirm = useConfirmActivity();
   const holiday = useSaveWorkHoliday();
   const [holidayTitle, setHolidayTitle] = useState("");
-  const [section, setSection] = useState<Section>("day");
+  const [section, setSection] = useState<Section>(initialSection);
   const [editingEvent, setEditingEvent] = useState<WorkEventView | null>(null);
   const [deletingEvent, setDeletingEvent] = useState<WorkEventView | null>(null);
   const [copyingEvent, setCopyingEvent] = useState<WorkEventView | null>(null);
@@ -91,7 +104,8 @@ export function WorkCalendarDayDialog({
         event.status !== "cancelled" && touchesCalendarDay(event.starts_at, event.ends_at, date, zone || "Asia/Tehran")
     ) ?? [];
   const dayPending = pending.filter((item) => zonedDateTime(item.starts_at, zone)?.date === date);
-  const latest = versions.find((version) => !version.effective_to) ?? versions[0];
+  const scheduleVersions = company ? companyVersions : versions;
+  const latest = scheduleVersions.find((version) => !version.effective_to) ?? scheduleVersions[0];
   const people = peopleData?.people ?? [];
   const participants = people.length
     ? people
@@ -125,10 +139,10 @@ export function WorkCalendarDayDialog({
     },
     {
       id: "schedule",
-      label: "برنامهٔ هفتگی",
+      label: company ? "ساعت کاری شرکت" : "برنامهٔ هفتگی",
       hint: "ساعت کار روزهای هفته",
       icon: CalendarRange,
-      visible: Boolean(calendar?.can_edit),
+      visible: Boolean(calendar?.can_edit || calendar?.can_manage_schedule),
     },
     { id: "settings", label: "نمایش تقویم", hint: "فرد و لایه‌های نمایشی", icon: ListFilter, visible: true },
   ] as const;
@@ -144,7 +158,13 @@ export function WorkCalendarDayDialog({
               <CalendarDays size={15} aria-hidden="true" /> تقویم کاری
             </span>
             <DialogTitle>{persianDate(date, { weekday: "long", year: "numeric" })}</DialogTitle>
-            <p>{calendar?.user.name ? `برنامهٔ ${calendar.user.name}` : "جزئیات و برنامهٔ روز انتخاب‌شده"}</p>
+            <p>
+              {company
+                ? "تقویم مشترک شرکت"
+                : calendar?.user.name
+                  ? `برنامهٔ ${calendar.user.name}`
+                  : "جزئیات و برنامهٔ روز انتخاب‌شده"}
+            </p>
           </div>
           <button type="button" className="work-day-close" aria-label="بستن" onClick={onClose}>
             <X size={19} />
@@ -195,7 +215,7 @@ export function WorkCalendarDayDialog({
               </div>
               {section === "day" && (
                 <div className="work-day-overview">
-                  <p>ساعت کاری مشترک: شنبه تا چهارشنبه ۷:۳۰ تا ۱۶؛ پنجشنبه ۸ تا ۱۲؛ جمعه تعطیل.</p>
+                  <p>تقویم مشترک شرکت؛ ساعت کاری و تعطیلات برای همه یکسان است.</p>
                   {calendar.holidays
                     ?.filter((row) => row.date === date)
                     .map((row) => (
@@ -221,7 +241,7 @@ export function WorkCalendarDayDialog({
                       <button type="submit" disabled={!holidayTitle.trim() || holiday.isPending}>
                         ثبت تعطیلی این روز
                       </button>
-                      {calendar.holidays?.some((row) => row.date === date) && (
+                      {calendar.holidays?.some((row) => row.date === date && row.custom) && (
                         <button
                           type="button"
                           disabled={holiday.isPending}
@@ -393,6 +413,7 @@ export function WorkCalendarDayDialog({
                 <WorkEventForm
                   key={editingEvent?.id || `${date}-${calendar.user.id}`}
                   initial={editingEvent || undefined}
+                  defaultVisibility={company ? "company" : "personal"}
                   fixedDate={editingEvent ? undefined : date}
                   people={participants}
                   defaultParticipant={calendar.user.id}
@@ -428,7 +449,7 @@ export function WorkCalendarDayDialog({
                   }
                 />
               )}
-              {section === "schedule" && calendar.can_edit && (
+              {section === "schedule" && (calendar.can_edit || calendar.can_manage_schedule) && (
                 <WeeklyScheduleEditor
                   key={`${date}-${calendar.user.id}-${latest?.id ?? "default"}`}
                   initialDate={date}
@@ -437,10 +458,15 @@ export function WorkCalendarDayDialog({
                   )}
                   minDate={calendar.can_edit_past ? undefined : calendar.today}
                   timeZone={zone}
-                  saving={saveVersion.isPending}
+                  saving={saveVersion.isPending || saveCompany.isPending}
                   onCancel={() => setSection("day")}
                   onSubmit={(payload) =>
-                    saveVersion.mutate({ user: calendar.user.id, ...payload }, { onSuccess: () => setSection("day") })
+                    company
+                      ? saveCompany.mutate(payload, { onSuccess: () => setSection("day") })
+                      : saveVersion.mutate(
+                          { user: calendar.user.id, ...payload },
+                          { onSuccess: () => setSection("day") }
+                        )
                   }
                 />
               )}
@@ -450,14 +476,16 @@ export function WorkCalendarDayDialog({
                     <SlidersHorizontal size={18} />
                     <strong>نمایش تقویم</strong>
                   </div>
-                  <PersonPicker
-                    people={people}
-                    value={calendar.user.id}
-                    onChange={(id) => {
-                      onPersonChange(id);
-                      setSection("day");
-                    }}
-                  />
+                  {!company && (
+                    <PersonPicker
+                      people={people}
+                      value={calendar.user.id}
+                      onChange={(id) => {
+                        onPersonChange(id);
+                        setSection("day");
+                      }}
+                    />
+                  )}
                   <LayerFilter enabled={layers} onChange={onLayersChange} />
                 </div>
               )}

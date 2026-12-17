@@ -18,7 +18,7 @@ import type { DashboardWidget } from "./types";
 
 const weekdays = ["شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه"];
 const oneDay = 86_400_000;
-const calendarLayers = new Set<LayerId>(["meeting", "mission", "event", "absence", "presence", "busy"]);
+const calendarLayers = new Set<LayerId>(["meeting", "mission", "event", "absence", "presence", "busy", "off"]);
 
 function shiftDate(value: string, days: number) {
   const date = new Date(`${value}T12:00:00Z`);
@@ -56,7 +56,7 @@ export function DashboardCalendar({ widget }: { widget: DashboardWidget }) {
   const [layers, setLayers] = useState<Set<LayerId>>(calendarLayers);
   const view = widget.config.calendar_view === "week" ? "week" : "month";
   const range = dashboardCalendarRange(selectedDate, view)!;
-  const workCalendar = useWorkCalendar(personId || undefined, range.start, shiftDate(range.end, -1));
+  const workCalendar = useWorkCalendar(undefined, range.start, shiftDate(range.end, -1), "company");
   const selected = parseDateOnly(selectedDate)!;
   const monthName = persianMonths[selected.jm - 1];
   const title =
@@ -178,6 +178,7 @@ export function DashboardCalendar({ widget }: { widget: DashboardWidget }) {
       </>
       {openDate && (
         <WorkCalendarDayDialog
+          company
           date={openDate}
           personId={personId}
           onPersonChange={setPersonId}

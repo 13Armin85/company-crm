@@ -82,7 +82,11 @@ describe("dashboard team overview", () => {
       </MemoryRouter>
     );
     expect(html).not.toContain('class="team-overview"');
-    expect(html).toContain("همه اعضا");
+    const tabs = html.match(/<div class="team-filter-pills"[^>]*>[\s\S]*?<\/div>/)?.[0] || "";
+    expect(tabs.match(/<button/g)).toHaveLength(3);
+    expect(tabs).toContain("همه");
+    expect(tabs).toContain("برنامه نویسان شهرسازی");
+    expect(tabs).toContain("برنامه نویسان مالی اداری");
     expect(html).toContain("در حال کار");
     expect(html).toContain("غایب");
     expect(html).toContain('aria-label="فیلتر وضعیت"');

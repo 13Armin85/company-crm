@@ -56,6 +56,7 @@ export interface ScheduleException {
 }
 
 export interface WorkEventView {
+  visibility?: "personal" | "company";
   id: string;
   starts_at: string;
   ends_at: string;
@@ -104,8 +105,10 @@ export interface AvailabilitySegment {
 }
 
 export interface WorkCalendarData {
+  scope?: "person" | "company";
+  can_manage_schedule?: boolean;
   shared_from?: string;
-  holidays?: { date: string; title: string }[];
+  holidays?: { date: string; title: string; custom?: boolean }[];
   holiday_years?: number[];
   can_manage_holidays?: boolean;
   user: { id: string; name: string };
@@ -146,13 +149,18 @@ export interface PendingItem {
 
 const base = (slug?: string) => `/api/workspaces/${slug ?? ""}/work-calendar/`;
 
-export const useWorkCalendar = (userId: string | undefined, start: string, end: string) => {
+export const useWorkCalendar = (
+  userId: string | undefined,
+  start: string,
+  end: string,
+  scope: "person" | "company" = "person"
+) => {
   const slug = useSlug();
   return useQuery({
-    queryKey: ["work-calendar", slug, userId ?? "me", start, end],
+    queryKey: ["work-calendar", slug, userId ?? "me", start, end, scope],
     enabled: Boolean(slug && start && end),
     queryFn: async ({ signal }): Promise<WorkCalendarData> =>
-      (await api.get(base(slug), { params: { user: userId || undefined, start, end }, signal })).data,
+      (await api.get(base(slug), { params: { user: userId || undefined, start, end, scope }, signal })).data,
   });
 };
 
@@ -222,6 +230,26 @@ export const useSaveWorkHoliday = () =>
     "ذخیرهٔ تعطیلی انجام نشد"
   );
 
+export const useCompanyScheduleVersions = (enabled: boolean) => {
+  const slug = useSlug();
+  return useQuery({
+    queryKey: ["work-schedule-versions", slug, "company"],
+    enabled: Boolean(slug) && enabled,
+    queryFn: async ({ signal }): Promise<ScheduleVersion[]> =>
+      (await api.get(`${base(slug)}defaults/`, { signal })).data.versions.filter(
+        (row: ScheduleVersion) => row.scope === "company"
+      ),
+  });
+};
+
+export const useSaveCompanySchedule = () =>
+  useCalendarMutation(
+    (slug, payload: { effective_from: string; effective_to?: string; reason: string; days: WeekDayInput[] }) =>
+      api.post(`${base(slug)}defaults/`, { ...payload, scope: "company" }),
+    "ساعت کاری مشترک شرکت ذخیره شد",
+    "ذخیرهٔ ساعت کاری انجام نشد"
+  );
+
 export const useSaveScheduleVersion = () =>
   useCalendarMutation(
     (
@@ -263,6 +291,7 @@ export const useCreateWorkEvent = () =>
     (
       slug,
       payload: {
+        visibility?: "personal" | "company";
         kind: WorkEventKind;
         title: string;
         description: string;
@@ -282,6 +311,7 @@ export const useUpdateWorkEvent = () =>
     (
       slug,
       payload: {
+        visibility?: "personal" | "company";
         id: string;
         kind: WorkEventKind;
         title: string;

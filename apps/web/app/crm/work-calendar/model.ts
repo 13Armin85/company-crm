@@ -133,8 +133,8 @@ export const defaultWeek = (): WeekDayInput[] =>
   WEEK_ORDER.map(({ weekday }) => ({
     weekday,
     is_working: weekday !== 4,
-    start: "08:00",
-    end: "16:00",
+    start: weekday === 3 ? "08:00" : "07:30",
+    end: weekday === 3 ? "12:00" : "16:00",
     breaks: [],
     work_mode: "",
   }));

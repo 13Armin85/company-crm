@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { jalaaliMonthLength } from "jalaali-js";
 import { useCurrentUser } from "../api";
 import { useWorkCalendar } from "../api/work-calendar";
-import { PageHeader } from "../components";
+import { PageHeader, Button } from "../components";
 import { IssueCalendar } from "../issue-calendar";
 import { LayerChips } from "../work-calendar/components";
 import { WorkCalendarDayDialog } from "../work-calendar/day-dialog";
@@ -23,17 +23,44 @@ export default function CalendarPage() {
   const { data: currentUser } = useCurrentUser();
   const [date, setDate] = useState(() => zonedDateTime(new Date())!.date);
   const [openDate, setOpenDate] = useState<string | null>(null);
+  const [section, setSection] = useState<"day" | "schedule">("day");
   const [personId, setPersonId] = useState("");
   const [layers, setLayers] = useState<Set<LayerId>>(ALL_LAYERS);
   const range = useMemo(() => monthRange(date), [date]);
-  const { data: calendar, isLoading } = useWorkCalendar(personId || undefined, range.start, range.end);
+  const { data: calendar, isLoading } = useWorkCalendar(undefined, range.start, range.end, "company");
 
   return (
     <div className="work-calendar-page">
       <PageHeader
         eyebrow="برنامه تیم"
-        title="تقویم"
-        description="یک بار برای انتخاب روز و دو بار برای دیدن جزئیات و ثبت رویداد روی همان روز کلیک کنید."
+        title="تقویم مشترک شرکت"
+        description="رویدادهای شرکت، تعطیلات و ساعت کاری برای همه مشترک‌اند؛ موارد شخصی و مرخصی با دسترسی مجاز نمایش داده می‌شوند."
+        actions={
+          <>
+            {calendar?.can_manage_holidays && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSection("day");
+                  setOpenDate(date);
+                }}
+              >
+                تعریف روز تعطیل
+              </Button>
+            )}
+            {calendar?.can_manage_schedule && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSection("schedule");
+                  setOpenDate(date);
+                }}
+              >
+                ساعت کاری شرکت
+              </Button>
+            )}
+          </>
+        }
       />
       <IssueCalendar
         issues={[]}
@@ -43,6 +70,7 @@ export default function CalendarPage() {
         value={date}
         onValueChange={setDate}
         onDayDoubleClick={(selectedDate) => {
+          setSection("day");
           setDate(selectedDate);
           setOpenDate(selectedDate);
         }}
@@ -53,6 +81,8 @@ export default function CalendarPage() {
       {openDate && (
         <WorkCalendarDayDialog
           date={openDate}
+          company
+          initialSection={section}
           personId={personId}
           onPersonChange={setPersonId}
           layers={layers}

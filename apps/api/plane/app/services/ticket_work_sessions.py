@@ -81,7 +81,8 @@ def day_seconds(workspace, user, day, issue_ids=None, now=None):
     assignment = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=user).order_by("created_at")
     measured = TicketWorkSession.objects.filter(issue_id=OuterRef("pk"), user=user)
     legacy = (
-        Issue.objects.filter(clock_open_q(), workspace=workspace, is_draft=False, target_started_at__lt=end)
+        Issue.objects.filter(workspace=workspace, is_draft=False, target_started_at__lt=end)
+        .filter(clock_open_q() | Q(target_calendar__stopped_at__gte=(start - timedelta(days=1)).isoformat()))
         .annotate(
             _assigned_at=Subquery(assignment.values("created_at")[:1]),
             _measured=Exists(measured),
@@ -95,8 +96,10 @@ def day_seconds(workspace, user, day, issue_ids=None, now=None):
         if not issue.target_anchor_at and (issue.target_calendar or {}).get("paused_seconds"):
             continue  # An old aggregate pause total cannot prove the last uninterrupted interval.
         anchor = max(issue.target_anchor_at or issue.target_started_at, issue._assigned_at, start)
-        if anchor < end:
-            periods[issue.id].append((anchor, end))
+        stopped = (issue.target_calendar or {}).get("stopped_at")
+        proven_end = min(end, datetime.fromisoformat(stopped)) if stopped else end
+        if anchor < proven_end:
+            periods[issue.id].append((anchor, proven_end))
     windows = available_windows(workspace, [user], start, end).get(user.id, [])
     result = {}
     for issue_id, segments in periods.items():

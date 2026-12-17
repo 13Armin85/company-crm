@@ -92,6 +92,8 @@ def can_schedule_for(actor, target, workspace, request=None):
 
 
 def can_view_event_details(viewer, event, workspace, request=None, participant_ids=None):
+    if event.visibility == "company":
+        return True
     participant_ids = participant_ids if participant_ids is not None else event_participant_ids(event)
     if viewer.id in participant_ids or event.created_by_id == viewer.id:
         return True
@@ -319,7 +321,8 @@ def serialize_event(event, viewer, workspace, request=None, *, for_user=None):
             "kind": event.kind,
             "title": event.title,
             "description": event.description,
-            "private_note": event.private_note,
+            "private_note": event.private_note if event.visibility != "company" or viewer.id == event.created_by_id or viewer.id in participants or can_manage_event(viewer, event, workspace, request) else "",
+            "visibility": event.visibility,
             "cancel_reason": event.cancel_reason,
             "created_by": str(event.created_by_id) if event.created_by_id else None,
             "participants": [{"id": str(uid), "name": names.get(uid, "")} for uid in sorted(participants, key=str)],
@@ -375,6 +378,10 @@ def _lock_owner(workspace, scope, user=None, unit=None):
 
 def create_version(workspace, actor, data, *, scope="person", target=None, unit=None, request=None):
     """Create a new dated version; the open previous version is closed, never edited or deleted."""
+    from .shared_calendar import active
+    from .task_policy import is_workspace_administrator
+    if active(workspace, timezone.now()) and (scope != "company" or not is_workspace_administrator(actor, workspace)):
+        raise PermissionDenied("ساعت کاری مشترک شرکت فقط توسط ادمین تعیین می‌شود.")
     if scope == "person":
         require_schedule_access(actor, target, workspace, "edit", request)
     elif not has_permission(actor, workspace, "WorkSchedule.ManageDefaults", request=request):
@@ -446,6 +453,10 @@ def list_versions(workspace, actor, target, request=None):
 
 
 def create_exception(workspace, actor, target, data, request=None):
+    from .shared_calendar import active
+    from .task_policy import is_workspace_administrator
+    if active(workspace, timezone.now()) and not is_workspace_administrator(actor, workspace):
+        raise PermissionDenied("ساعت کاری مشترک شرکت فقط توسط ادمین تعیین می‌شود.")
     require_schedule_access(actor, target, workspace, "edit", request)
     date_from = _date(data.get("date_from"), "date_from")
     date_to = _date(data.get("date_to") or data.get("date_from"), "date_to")
@@ -573,6 +584,7 @@ def _participants(workspace, actor, ids, request):
 
 def _event_snapshot(event):
     return {
+        "visibility": event.visibility,
         "kind": event.kind,
         "title": event.title,
         "description": event.description,
@@ -587,6 +599,9 @@ def _event_snapshot(event):
 
 def create_event(workspace, actor, data, request=None, *, personal=False):
     zone = calendar_zone(workspace)
+    visibility = "personal" if personal else data.get("visibility", "personal")
+    if visibility not in {"personal", "company"}:
+        raise ValidationError({"visibility": "دامنهٔ نمایش رویداد معتبر نیست."})
     kind = data.get("kind")
     if kind not in WorkEvent.Kind.values:
         raise ValidationError({"kind": "نوع رویداد باید جلسه، مأموریت یا رویداد کاری باشد."})
@@ -604,6 +619,7 @@ def create_event(workspace, actor, data, request=None, *, personal=False):
             User.objects.select_for_update().get(pk=user.id)
         event = WorkEvent(
             workspace=workspace,
+            visibility=visibility,
             kind=kind,
             title=title,
             description=str(data.get("description") or ""),
@@ -645,6 +661,10 @@ def update_event(workspace, actor, event_id, data, request=None):
             raise ValidationError({"status": "رویداد لغوشده قابل ویرایش نیست."})
         reason = _reason(data)
         before = _event_snapshot(event)
+        if "visibility" in data:
+            if data["visibility"] not in {"personal", "company"}:
+                raise ValidationError({"visibility": "دامنهٔ نمایش رویداد معتبر نیست."})
+            event.visibility = data["visibility"]
         if "kind" in data:
             if data["kind"] not in WorkEvent.Kind.values:
                 raise ValidationError({"kind": "نوع رویداد معتبر نیست."})

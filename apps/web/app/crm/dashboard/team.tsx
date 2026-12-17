@@ -88,6 +88,7 @@ export function TeamWidget() {
   const [unit, setUnit] = useState("");
   const [project, setProject] = useState("");
   const [role, setRole] = useState("");
+  const [group, setGroup] = useState("");
   const [status, setStatus] = useState("");
   const [sort, setSort] = useState("name");
   const [view, setView] = useState<"cards" | "tree">("cards");
@@ -96,7 +97,7 @@ export function TeamWidget() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rules, setRules] = useState<TeamRule[]>([]);
   const [rulePreview, setRulePreview] = useState<Record<string, { color: string; label: string }>>({});
-  const data = useTeamData({ descendants, search, unit, role, status, sort, project });
+  const data = useTeamData({ descendants, search, unit, role, group, status, sort, project });
   const settings = useQuery({
     queryKey: ["dashboard-team-settings", slug],
     enabled: Boolean(slug),
@@ -212,38 +213,22 @@ export function TeamWidget() {
     );
   return (
     <div className="dashboard-team team-v2">
-      {statusSummary.length > 0 && (
-        <div className="team-status-chips" role="group" aria-label="فیلتر وضعیت">
-          <button
-            type="button"
-            className="team-chip team-chip-all"
-            aria-pressed={!status}
-            onClick={() => setStatus("")}
-          >
-            <UsersRound size={18} aria-hidden="true" />
-            <span>همه اعضا</span>
-            <b>{toFa(totalMembers)}</b>
-          </button>
-          {statusSummary.map(([color, count]) => (
-            <button
-              type="button"
-              key={color}
-              className={`team-chip team-${color}`}
-              aria-pressed={status === color}
-              onClick={() => setStatus(status === color ? "" : color)}
-            >
-              <i aria-hidden="true" />
-              <span>
-                {cards.find((card) => (rulePreview[card.id]?.color || card.color) === color)?.label ||
-                  rules.find((rule) => rule.color === color)?.label ||
-                  statusNames[color] ||
-                  "سایر وضعیت‌ها"}
-              </span>
-              <b>{toFa(Number(count))}</b>
-            </button>
-          ))}
-        </div>
-      )}
+      <TeamFilterPills
+        label="گروه تیم"
+        all="همه"
+        value={group}
+        onChange={setGroup}
+        options={(
+          data.data?.filters?.tabs ?? [
+            { id: "urban", name: "برنامه نویسان شهرسازی" },
+            { id: "finance", name: "برنامه نویسان مالی اداری" },
+          ]
+        ).filter((tab) => tab.id)}
+      />
+      <p className="team-summary">
+        {toFa(totalMembers)} عضو ·{" "}
+        {statusSummary.map(([color, count]) => `${statusNames[color] || color}: ${toFa(Number(count))}`).join(" · ")}
+      </p>
       <div className="team-toolbar">
         <div className="team-toolbar-filters">
           <label className="team-search">
@@ -251,34 +236,6 @@ export function TeamWidget() {
             <span className="sr-only">جستجوی نام</span>
             <input placeholder="جستجوی عضو…" value={search} onChange={(event) => setSearch(event.target.value)} />
           </label>
-          <TeamFilterPills
-            label="فیلتر پروژه"
-            all="همه پروژه‌ها"
-            value={project}
-            onChange={setProject}
-            options={data.data?.filters?.projects || []}
-          />
-          <TeamFilterPills
-            label="فیلتر واحد"
-            all="همه واحدها"
-            value={unit}
-            onChange={setUnit}
-            options={data.data?.filters?.units || []}
-          />
-          <TeamFilterPills
-            label="فیلتر نقش"
-            all="همه نقش‌ها"
-            value={role}
-            onChange={setRole}
-            options={data.data?.filters?.roles || []}
-          />
-          <TeamFilterPills
-            label="مرتب‌سازی"
-            all="نام"
-            value={sort === "name" ? "" : sort}
-            onChange={(value) => setSort(value || "name")}
-            options={[{ id: "workload", name: "بار کاری" }]}
-          />
         </div>
         <div className="team-toolbar-actions">
           <div className="team-segment" role="group" aria-label="نوع نمایش">
@@ -307,6 +264,58 @@ export function TeamWidget() {
               تنظیمات
             </summary>
             <div className="team-more-panel">
+              <label>
+                پروژه{" "}
+                <select value={project} onChange={(event) => setProject(event.target.value)}>
+                  <option value="">همه پروژه‌ها</option>
+                  {data.data?.filters?.projects.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                واحد{" "}
+                <select value={unit} onChange={(event) => setUnit(event.target.value)}>
+                  <option value="">همه واحدها</option>
+                  {data.data?.filters?.units.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                نقش{" "}
+                <select value={role} onChange={(event) => setRole(event.target.value)}>
+                  <option value="">همه نقش‌ها</option>
+                  {data.data?.filters?.roles.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                وضعیت{" "}
+                <select aria-label="فیلتر وضعیت" value={status} onChange={(event) => setStatus(event.target.value)}>
+                  <option value="">همه وضعیت‌ها</option>
+                  {Object.entries(statusNames).map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                مرتب‌سازی{" "}
+                <select value={sort} onChange={(event) => setSort(event.target.value)}>
+                  <option value="name">نام</option>
+                  <option value="workload">بار کاری</option>
+                </select>
+              </label>
+
               <label className="team-check">
                 <input
                   type="checkbox"
@@ -496,13 +505,14 @@ export function TeamWidget() {
         <div className="team-empty">
           <UsersRound size={24} aria-hidden="true" />
           <strong>{data.data?.empty || "عضوی با این فیلترها پیدا نشد"}</strong>
-          {(search || unit || role || status) && (
+          {(search || unit || role || group || status) && (
             <Button
               variant="secondary"
               onClick={() => {
                 setSearch("");
                 setUnit("");
                 setRole("");
+                setGroup("");
                 setStatus("");
               }}
             >

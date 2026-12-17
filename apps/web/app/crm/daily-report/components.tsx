@@ -431,6 +431,11 @@ export function SuggestionCard({
       ) : (
         <p>{text}</p>
       )}
+      {suggestion.unmeasured && (
+        <p className="dr-muted">
+          این تیکت قابل انتخاب است؛ مدت تایمر برای این روز ثبت نشده و زمانی به گزارش اضافه نمی‌شود.
+        </p>
+      )}
       <footer>
         <Button icon={Check} onClick={() => onKeep(text)} disabled={!text.trim()}>
           نگه‌دار

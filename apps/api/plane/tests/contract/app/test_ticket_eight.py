@@ -414,7 +414,7 @@ def test_draft_submit_revise_history_and_revision(org):
     assert [e["revision"] for e in events] == [1, 2, 3]
 
 
-def test_report_is_locked_after_the_correction_period(org):
+def test_report_stays_editable_after_the_former_correction_period(org):
     put_day(org, org["employee"], submit=True, items=[item()])
     # Default window: until the end of the next working day (every day works in this calendar).
     assert (
@@ -424,9 +424,9 @@ def test_report_is_locked_after_the_correction_period(org):
         == 200
     )
     late = put_day(org, org["employee"], at(D + timedelta(days=2), 0, 1), revision=2, items=[item("done", "دیر")])
-    assert late.status_code == 400 and "قفل" in str(late.data)
+    assert late.status_code == 200, late.data
     view = get_day(org, org["employee"], now=at(D + timedelta(days=2), 9))
-    assert view.data["locked"] is True and view.data["can"]["edit"] is False
+    assert view.data["locked"] is False and view.data["can"]["edit"] is True
 
 
 def test_week_end_correction_window_is_configurable(org):
@@ -437,7 +437,7 @@ def test_week_end_correction_window_is_configurable(org):
         put_day(org, org["employee"], at(friday, 23), revision=1, items=[item("done", "اصلاح جمعه")]).status_code == 200
     )
     assert (
-        put_day(org, org["employee"], at(friday + timedelta(days=1), 1), revision=2, items=[item()]).status_code == 400
+        put_day(org, org["employee"], at(friday + timedelta(days=1), 1), revision=2, items=[item()]).status_code == 200
     )
 
 

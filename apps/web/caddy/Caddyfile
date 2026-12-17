@@ -18,7 +18,7 @@
 				not path /assets/*
 			}
 			key {client_ip}
-			events 300
+			events {$STATIC_PAGE_RATE_LIMIT:6000}
 			window 1m
 		}
 		zone assets {
@@ -26,7 +26,7 @@
 				path /assets/*
 			}
 			key {client_ip}
-			events {$STATIC_ASSET_RATE_LIMIT:3000}
+			events {$STATIC_ASSET_RATE_LIMIT:12000}
 			window 1m
 		}
 	}

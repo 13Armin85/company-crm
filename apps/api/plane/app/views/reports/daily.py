@@ -70,12 +70,12 @@ class DailyReportDraftEndpoint(DailyReportBase):
         work_date = self.day(workspace, day)
         if work_date > local_today(workspace):
             raise ValidationError({"date": "برای روز آینده پیش‌نویس ساخته نمی‌شود."})
-        items = draft.suggestions(workspace, request.user, work_date, request)
+        items = draft.suggestions(workspace, request.user, work_date, request, include_unmeasured=True)
         return Response(
             {
                 "date": work_date.isoformat(),
                 "suggestions": items,
-                "empty": "برای این روز فعالیت ثبت‌شده‌ای پیدا نشد." if not items else None,
+                "empty": "برای روز انتخاب‌شده تیکت یا رویداد قابل مشاهده‌ای پیدا نشد؛ از انتخاب کار یا جستجو استفاده کنید." if not items else None,
             }
         )
 

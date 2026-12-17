@@ -100,7 +100,7 @@ export interface DayPayload {
   } | null;
   locked: boolean;
   lock_text: string;
-  editable_until: string;
+  editable_until: string | null;
   editable_until_text: string;
   deadline_text: string;
   effort_label: string;
@@ -108,6 +108,7 @@ export interface DayPayload {
 }
 
 export interface Suggestion {
+  unmeasured?: boolean;
   worked_seconds?: number | null;
   time_source?: string;
   key: string;

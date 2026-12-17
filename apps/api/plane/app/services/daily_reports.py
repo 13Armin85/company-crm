@@ -555,10 +555,9 @@ def day_payload(workspace, viewer, target, day, request=None, now=None):
     report = get_report(workspace, target, day)
     items = list(report.items.select_related("project").order_by("kind", "position", "created_at")) if report else []
     labels = _ticket_labels(viewer, workspace, [i.issue_id for i in items], request)
-    until = editable_until(workspace, target, day, settings, resolver)
     mine = target.id == viewer.id
     need = requirement(schedule, leaves, day, today, zone, [period for _, period in absences])
-    locked = now >= until
+    locked = False
     can_submit = has_permission(viewer, workspace, "DailyReport.Submit", request=request)
     return {
         "date": day.isoformat(),
@@ -618,9 +617,9 @@ def day_payload(workspace, viewer, target, day, request=None, now=None):
             else None
         ),
         "locked": locked,
-        "lock_text": "دورهٔ اصلاح این گزارش پایان یافته و گزارش قفل است." if locked else "",
-        "editable_until": until.isoformat(),
-        "editable_until_text": fa_date((until - timedelta(seconds=1)).date()),
+        "lock_text": "",
+        "editable_until": None,
+        "editable_until_text": "بدون محدودیت زمانی",
         "deadline_text": f"{fa_date(day)} ساعت {fa(settings['deadline_time'])}",
         "effort_label": EFFORT_LABEL,
         "can": {
@@ -843,8 +842,6 @@ def save_day(workspace, actor, day, data, request=None, now=None):
     if day > today:
         raise ValidationError({"date": "برای روز آینده گزارش ثبت نمی‌شود."})
     settings = policy(workspace)
-    if now >= editable_until(workspace, actor, day, settings):
-        raise ValidationError({"date": "دورهٔ اصلاح این گزارش پایان یافته و گزارش قفل است."})
     submit = data.get("submit") is True
     items = _clean_items(workspace, actor, day, data.get("items", []), request, now)
     if submit and not items:
@@ -966,7 +963,7 @@ def work_options(workspace, actor, query="", request=None, now=None, day=None):
     rows = (
         Issue.objects.filter(workspace=workspace, is_draft=False, id__in=visible_ticket_ids(actor, workspace, request))
         .filter(owner_q([actor.id]) | participant_q(actor, workspace))
-        .filter(open_q() | Q(updated_at__gte=now - timedelta(days=14)))
+        .filter(created_at__lt=_day_bounds(day, calendar_zone(workspace))[1])
         .select_related("state", "project")
         .distinct()
     )

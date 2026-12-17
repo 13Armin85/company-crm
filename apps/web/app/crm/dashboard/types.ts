@@ -79,6 +79,7 @@ export interface TeamCard {
 
 export interface TeamData {
   filters?: {
+    tabs?: { id: string; name: string; role_ids: string[] }[];
     projects: { id: string; name: string }[];
     units: { id: string; name: string }[];
     roles: { id: string; name: string }[];

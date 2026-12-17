@@ -46,6 +46,8 @@ vi.mock("../api/work-calendar", () => {
     useWorkCalendarPeople: () => ({ data: { people: [] } }),
     usePendingActivities: () => ({ data: [] }),
     useScheduleVersions: () => ({ data: [] }),
+    useCompanyScheduleVersions: () => ({ data: [] }),
+    useSaveCompanySchedule: mutation,
     useCreateWorkEvent: mutation,
     useUpdateWorkEvent: mutation,
     useCancelWorkEvent: mutation,
@@ -62,6 +64,21 @@ vi.mock("../api/work-calendar", () => {
 vi.mock("../api/event-widget", () => ({ useAddEventWidget: () => ({ mutate: vi.fn(), isPending: false }) }));
 
 describe("work calendar day dialog", () => {
+  it("shows a company calendar without a person picker", () => {
+    const html = renderToStaticMarkup(
+      <WorkCalendarDayDialog
+        company
+        date="2026-11-24"
+        personId=""
+        onPersonChange={() => undefined}
+        layers={ALL_LAYERS}
+        onLayersChange={() => undefined}
+        onClose={() => undefined}
+      />
+    );
+    expect(html).toContain("تقویم مشترک شرکت");
+    expect(html).not.toContain("برنامهٔ علی");
+  });
   it("shows a clear navigation and the selected day's content", () => {
     const html = renderToStaticMarkup(
       <WorkCalendarDayDialog
