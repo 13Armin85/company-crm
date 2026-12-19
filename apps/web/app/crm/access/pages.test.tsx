@@ -386,10 +386,12 @@ describe("CRM access pages", () => {
   it("waits for session verification even when a user is cached", () => {
     state.authenticated = true;
     const html = renderPage(<AuthenticationBoundary />);
-    expect(html).toContain("در حال بررسی حساب");
+    expect(html).not.toContain("در حال بررسی حساب");
     expect(html).toContain('role="status"');
+    expect(html).toContain('aria-label="در حال بارگذاری"');
     expect(html).toContain('aria-busy="true"');
-    expect(html).toContain('class="account-loading-icon" aria-hidden="true"');
+    expect(html).toContain("account-loading.gif");
+    expect(html).toContain('media="(prefers-reduced-motion: reduce)"');
     expect(html).not.toContain("page-content");
     expect(state.projects).not.toHaveBeenCalled();
   });
