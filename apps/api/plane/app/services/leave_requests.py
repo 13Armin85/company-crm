@@ -336,6 +336,8 @@ def version_payload(version, workspace):
         "is_locked": version.is_locked,
         "signed_at": version.signed_at.astimezone(zone).isoformat() if version.signed_at else None,
         "signed_by": person(version.signed_by),
+        "manager_signed_by": person(version.manager_signed_by),
+        "manager_signed_at": version.manager_signed_at.astimezone(zone).isoformat() if version.manager_signed_at else None,
         "template": (
             {
                 "id": str(version.template_version_id),
@@ -772,7 +774,8 @@ def _fingerprint(version, template, values):
 
 
 def _document_bytes(version):
-    with version.document.asset.open("rb") as stream:
+    asset = version.approved_document if version.approved_document_id else version.document
+    with asset.asset.open("rb") as stream:
         return stream.read()
 
 
@@ -1183,6 +1186,42 @@ class LeaveRequestSource:
     def after_transition(self, instance, actor, row, reason):
         request_row = LeaveRequest.objects.select_related("requester").get(id=instance.record_id)
         notify_progress(request_row, instance, actor, row.get("kind", ""), reason)
+
+    def prepare_transition_signature(self, instance, actor, transition, data, now):
+        destination = engine.steps_of(instance.version.graph)[transition["to"]]
+        if transition.get("kind") != "approve" and not (transition.get("kind") in {"advance", "end"} and destination.get("status_code") == STATUS.APPROVED):
+            return None
+        row = get_request(instance.workspace, instance.record_id, lock=True)
+        if actor.id == row.requester_id:
+            raise PermissionDenied("درخواست‌دهنده نمی‌تواند تأیید و امضای مدیر را انجام دهد.")
+        if data.get("confirm_signature") is not True:
+            raise ValidationError({"confirm_signature": "تأیید و درج امضای مدیر را صریحاً تأیید کنید."})
+        image = signatures.current(instance.workspace, actor)
+        if image is None or not image.has_consent:
+            raise ValidationError({"signature": "تصویر امضا و اجازهٔ درج امضای مدیر را در بخش امضای من تکمیل کنید."})
+        version = current_version(row)
+        if not version or not version.is_locked or not version.template_version_id or not version.signature_id:
+            raise ValidationError({"signature": "ابتدا درخواست‌دهنده باید نسخهٔ مرخصی را امضا و ارسال کند."})
+        return (row, version, image)
+
+    def finish_transition_signature(self, instance, actor, prepared, now):
+        if prepared is None:
+            return
+        row, version, image = prepared
+        zone = calendar_zone(instance.workspace)
+        stamp = now.astimezone(zone)
+        values = {**version.document_values, "manager_name": engine.user_name(actor), "manager_signed_at": f"{fa_date(stamp.date())} ساعت {fa(stamp.strftime('%H:%M'))}"}
+        signed = documents.render(templates.content(version.template_version), values, signatures.image_bytes(version.signature), signatures.image_bytes(image))
+        digest = hashlib.sha256(signed).hexdigest()
+        name = f"{row.number}-v{version.number}-approved.docx"
+        asset = FileAsset.objects.create(workspace=instance.workspace, user=actor, asset=ContentFile(signed, name=name),
+            entity_type=LEAVE_DOCUMENT, entity_identifier=str(row.id), size=len(signed), is_uploaded=True,
+            attributes={"name": name, "version": str(version.id), "manager_signed_at": now.isoformat(), "manager_signed_by": str(actor.id)})
+        version.manager_signed_by, version.manager_signed_at, version.manager_signature = actor, now, image
+        version.approved_document, version.approved_document_sha256 = asset, digest
+        version.save(update_fields=["manager_signed_by", "manager_signed_at", "manager_signature", "approved_document", "approved_document_sha256", "updated_at"])
+        signatures.audit(instance.workspace, actor, "signature.used", image, None, {"request": str(row.id), "version": str(version.id), "role": "manager"})
+        _audit(row, actor, "leave.manager_signed", None, {"signature_id": str(image.id), "document_sha256": digest}, version_id=str(version.id))
 
     def apply_status(self, entity, actor, record_id, status_code, metadata):
         row = (

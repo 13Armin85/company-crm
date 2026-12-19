@@ -190,6 +190,7 @@ export interface InstanceActions {
     kind: TransitionKind;
     to: string;
     reason_required: boolean;
+    requires_signature?: boolean;
     blocked: boolean;
   }[];
   can_pause: boolean;

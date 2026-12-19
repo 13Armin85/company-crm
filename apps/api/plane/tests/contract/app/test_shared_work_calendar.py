@@ -76,7 +76,7 @@ def test_multiday_overlapping_tickets_keep_independent_exact_daily_seconds(share
         day = D + timedelta(days=offset)
         result = day_seconds(workspace, user, day, now=at(day, 18))
         assert result[first.id] == result[second.id] == 510 * 60
-        suggestions = daily_report_draft.suggestions(workspace, user, day, now=at(day, 18))
+        suggestions = [row for row in daily_report_draft.suggestions(workspace, user, day, now=at(day, 18)) if row["kind"] != "created"]
         assert {row["source_id"] for row in suggestions} == {str(first.id), str(second.id)}
         assert all(row["worked_seconds"] == 510 * 60 and row["time_source"] == "timer" for row in suggestions)
     with frozen(at(D + timedelta(days=2), 12, 15)):

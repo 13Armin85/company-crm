@@ -39,6 +39,33 @@ import { WorkflowInboxList } from "./inbox-page";
 
 const noop = () => undefined;
 
+it("requires explicit manager signature confirmation for signed leave approval", () => {
+  const value = instance();
+  value.actions = {
+    ...value.actions,
+    transitions: [
+      {
+        code: "approve",
+        label: "تأیید",
+        kind: "approve",
+        to: "done",
+        reason_required: false,
+        blocked: false,
+        requires_signature: true,
+      },
+    ],
+  };
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <WorkflowPanelView instance={value} onAction={noop} onDecideExtension={noop} />
+    </MemoryRouter>
+  );
+  expect(html).toContain('type="checkbox"');
+  expect(html).toContain("تأیید و امضا");
+  expect(html).toContain("درج تصویر امضای خودم");
+  expect(html).toMatch(/disabled=""[^>]*>تأیید و امضا/);
+});
+
 describe("workflow source metadata", () => {
   it("keeps native choices, field types and configured titles without requiring global form-library entries", () => {
     const fields = workflowConditionFields(

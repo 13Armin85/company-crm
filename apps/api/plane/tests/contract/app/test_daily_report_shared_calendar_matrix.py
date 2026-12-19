@@ -33,7 +33,7 @@ def test_each_weekday_suggests_only_actual_timer_work_and_saves_exact_seconds(sh
         issue = ticket(shared, user, status="in_progress")
     now = at(day, 23)
     assert day_seconds(workspace, user, day, now=now)[issue.id] == minutes * 60
-    rows = daily_report_draft.suggestions(workspace, user, day, now=now)
+    rows = [row for row in daily_report_draft.suggestions(workspace, user, day, now=now) if row["kind"] != "created"]
     assert bool(rows) == bool(minutes)
     if rows:
         assert rows[0]["worked_seconds"] == minutes * 60
@@ -70,7 +70,7 @@ def test_continuous_ticket_across_short_thursday_friday_and_night_has_separate_d
         day = D + timedelta(days=offset)
         assert day_seconds(workspace, user, day, now=now)[issue.id] == minutes * 60
         rows = daily_report_draft.suggestions(workspace, user, day, now=now)
-        assert sum(row["worked_seconds"] for row in rows) == minutes * 60
+        assert sum(row["worked_seconds"] or 0 for row in rows) == minutes * 60
 
 
 def test_current_day_never_counts_future_office_time_and_completed_time_stays_frozen(shared):
@@ -231,7 +231,7 @@ def test_full_holiday_or_leave_never_produces_eight_and_half_hours_of_ticket_wor
         )
     now = at(day, 23)
     assert day_seconds(workspace, user, day, now=now)[issue.id] == 0
-    assert daily_report_draft.suggestions(workspace, user, day, now=now) == []
+    assert not [row for row in daily_report_draft.suggestions(workspace, user, day, now=now) if row["kind"] != "created"]
     response = get_day(shared, user, day=day, now=now)
     assert response.status_code == 200, response.data
     assert response.data["requirement"] in {"off", "not_required"}
@@ -246,4 +246,4 @@ def test_presence_declaration_on_a_friday_does_not_run_ticket_timer(shared):
         workspace=workspace, user=user, date=day, declared_at=at(day, 9), time_zone="Asia/Tehran", status="active"
     )
     assert day_seconds(workspace, user, day, now=at(day, 23))[issue.id] == 0
-    assert daily_report_draft.suggestions(workspace, user, day, now=at(day, 23)) == []
+    assert not [row for row in daily_report_draft.suggestions(workspace, user, day, now=at(day, 23)) if row["kind"] != "created"]

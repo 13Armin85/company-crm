@@ -116,7 +116,10 @@ export default function LeaveTemplatesPage() {
               <span>راهنمای طراحی سند</span>
               <h2>جایگاه‌های داده</h2>
             </div>
-            <p>برای معتبر بودن قالب، همهٔ جایگاه‌های الزامی را در فایل Word قرار دهید.</p>
+            <p>
+              همهٔ متغیرهای چاپ اختیاری‌اند؛ فقط متغیرهای موردنیاز را در فایل Word قرار دهید. برای امضای مدیر از{" "}
+              {"{{manager_signature}}"} استفاده کنید.
+            </p>
           </div>
           {data ? <PlaceholderTable placeholders={data.placeholders} /> : <Skeleton rows={3} />}
         </section>

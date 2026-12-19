@@ -12,6 +12,7 @@ from django.utils import timezone
 from plane.db.models import (
     ActivityConfirmation,
     EntityRecord,
+    EntityEvent,
     Issue,
     SupportActivity,
     WorkEvent,
@@ -50,15 +51,13 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
 
     worked = day_seconds(workspace, user, day, now=now)
     actions = {key: {"phrases": [], "at": end} for key, seconds in worked.items() if seconds > 0}
-    if include_unmeasured:
-        # Older tickets remain selectable even when no historical timer can prove
-        # a duration. Never invent work seconds or infer them from internal clicks.
-        candidates = Issue.objects.filter(
-            workspace=workspace, is_draft=False, created_at__lt=end,
-            id__in=visible_ticket_ids(user, workspace, request),
-        ).filter(Q(issue_assignee__assignee=user) | Q(assignee=user)).distinct().order_by("-updated_at", "id")[:50]
-        for candidate in candidates:
-            actions.setdefault(candidate.id, {"phrases": [], "at": min(candidate.updated_at, end)})
+    # A completion on the selected day is relevant even without a provable timer.
+    completed = EntityEvent.objects.filter(
+        workspace=workspace, event_type="ticket.category_changed", metadata__category_after=DONE,
+        created_at__gte=start, created_at__lt=end,
+    ).filter(Q(record_id__in=Issue.objects.filter(workspace=workspace).filter(Q(issue_assignee__assignee=user) | Q(assignee=user)).values("id")) | Q(record_id__in=worked))
+    for event in completed.only("record_id", "created_at"):
+        actions.setdefault(event.record_id, {"phrases": [], "at": event.created_at})
     issues = {
         row.id: row
         for row in Issue.objects.filter(workspace=workspace, id__in=actions)
@@ -105,13 +104,22 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
         ).only("source_id", "number", "data")
     }
     numbers = {key: row.number for key, row in records.items()}
+    historical = {}
+    future_before = {}
+    for event in EntityEvent.objects.filter(
+        workspace=workspace, record_id__in=issues, event_type="ticket.category_changed",
+    ).order_by("created_at", "id").only("record_id", "created_at", "metadata"):
+        if event.created_at < end:
+            historical[event.record_id] = event.metadata.get("category_after")
+        elif event.record_id not in future_before:
+            future_before[event.record_id] = event.metadata.get("category_before")
     result = []
     for issue_id, entry in actions.items():
         issue = issues.get(issue_id)
         if issue is None:
             continue  # no access any more (or not a ticket): never suggested
         number = numbers.get(issue.id) or f"#{issue.sequence_id}"
-        category = category_of(issue)
+        category = historical.get(issue.id) or future_before.get(issue.id) or category_of(issue)
         description = (issue.description_stripped or "").strip()
         # Describe the actual ticket; internal operations never become report text.
         summary = f"{number} «{issue.name}»"
@@ -125,6 +133,8 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
             if record.data["ticket_phone_date"] != day.isoformat():
                 continue
             interval = report_phone_interval(record.data, workspace, day)
+            if not interval:
+                continue
             if interval and datetime.fromisoformat(interval["ends_at"]) > now:
                 continue
         result.append(
@@ -134,7 +144,7 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
                 "text": summary,
                 "source_kind": "issue",
                 "source_id": str(issue.id),
-                "source_label": f"تیکت {number} — وضعیت فعلی: {CATEGORY_TITLES[category]}",
+                "source_label": f"تیکت {number} — وضعیت در روز انتخاب‌شده: {CATEGORY_TITLES[category]}",
                 "unmeasured": not interval and not worked.get(issue.id, 0),
                 "issue": {"id": str(issue.id), "number": number, "title": issue.name},
                 "link": f"/edit/ticket/{issue.id}",
@@ -150,6 +160,23 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
                 **interval,
             }
         )
+    # Ticket creation is an explicit separate report entry, without timer duration.
+    created = list(Issue.objects.filter(
+        workspace=workspace, created_by=user, is_draft=False, created_at__gte=start, created_at__lt=end,
+        id__in=visible_ticket_ids(user, workspace, request),
+    ).only("id", "name", "created_at").order_by("created_at", "id"))
+    created_numbers = dict(EntityRecord.objects.filter(
+        workspace=workspace, entity__code="ticket", source_id__in=[issue.id for issue in created],
+    ).values_list("source_id", "number"))
+    for issue in created:
+        number = created_numbers.get(issue.id) or str(issue.id)
+        result.append({
+            "key": f"creation:{issue.id}", "kind": "created", "text": f"ساخت تیکت {number} «{issue.name}»",
+            "source_kind": "creation", "source_id": str(issue.id), "source_label": "تیکت ساخته‌شده در روز انتخاب‌شده",
+            "issue": {"id": str(issue.id), "number": number, "title": issue.name},
+            "link": f"/edit/ticket/{issue.id}", "at": issue.created_at.astimezone(zone).isoformat(),
+            "worked_seconds": None, "time_source": "",
+        })
     # 6. Only past events explicitly confirmed as done by this person.
     events = list(
         WorkEvent.objects.filter(

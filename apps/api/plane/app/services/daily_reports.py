@@ -59,7 +59,7 @@ FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 WEEKDAY_TITLES = ("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
 KIND_TITLES = dict(DailyReportItem.Kind.choices)
 STATUS_TITLES = dict(DailyReport.Status.choices)
-SOURCE_KINDS = ("issue", "comment", "event", "decision", "activity", "previous", "template")
+SOURCE_KINDS = ("issue", "creation", "comment", "event", "decision", "activity", "previous", "template")
 MAX_ITEMS = 100
 MAX_TEXT = 2000
 MAX_TEMPLATES = 30
@@ -733,6 +733,8 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
                 raise ValidationError({"items": "فعالیت پشتیبانی معتبر نیست."})
         if kind == DailyReportItem.Kind.PHONE and (not item["issue_id"] or source_kind in {"event", "activity"}):
             raise ValidationError({"items": "برای تماس تلفنی، تیکت تماس انجام‌شدهٔ همین روز را انتخاب کنید."})
+        if (kind == DailyReportItem.Kind.CREATED or source_kind == "creation") and (not item["issue_id"] or source_kind in {"event", "activity"}):
+            raise ValidationError({"items": "تیکت ساخته‌شدهٔ همین روز را انتخاب کنید."})
         cleaned.append(item)
     if issue_ids:
         allowed = set(
@@ -755,6 +757,12 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
         worked = day_seconds(workspace, actor, day, issue_ids=issue_ids, now=now)
         for item in cleaned:
             if not item["issue_id"]:
+                continue
+            if item["kind"] == DailyReportItem.Kind.CREATED or item["source_kind"] == "creation":
+                start, end = _day_bounds(day, calendar_zone(workspace))
+                if not Issue.objects.filter(pk=item["issue_id"], workspace=workspace, created_by=actor, created_at__gte=start, created_at__lt=min(end,now)).exists():
+                    raise ValidationError({"items": "ساخت این تیکت توسط شما در روز انتخاب‌شده ثبت نشده است."})
+                item.update(kind=DailyReportItem.Kind.CREATED, start_time=None, end_time=None, worked_seconds=None, time_source="")
                 continue
             interval = intervals.get(item["issue_id"])
             if item["kind"] == DailyReportItem.Kind.PHONE and not interval:

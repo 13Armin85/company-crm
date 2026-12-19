@@ -873,7 +873,12 @@ def transition(workspace, actor, instance_id, data, request=None, now=None, *, v
     explicit = None
     if row.get("kind") == "refer":
         explicit = _referral(instance, data)
+    prepare_signature = getattr(source, "prepare_transition_signature", None)
+    prepared = prepare_signature(instance, actor, row, data, now) if prepare_signature else None
     _run_transition(instance, run, actor, row, reason, now, explicit=explicit)
+    finish_signature = getattr(source, "finish_transition_signature", None)
+    if finish_signature:
+        finish_signature(instance, actor, prepared, now)
     return instance
 
 

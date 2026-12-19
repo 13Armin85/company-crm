@@ -54,7 +54,7 @@ def test_completed_legacy_ticket_with_proven_uninterrupted_interval_appears_yest
     assert rows[0]["worked_seconds"] == 510 * 60
 
 
-def test_historical_draft_offers_old_assigned_tickets_without_inventing_time(shared):
+def test_historical_draft_excludes_old_idle_assignments_but_picker_keeps_them(shared):
     user = shared["employee"]
     with frozen(at(D - timedelta(days=60), 10)):
         old = ticket(shared, user, status="todo")
@@ -65,8 +65,7 @@ def test_historical_draft_offers_old_assigned_tickets_without_inventing_time(sha
         options = client_for(user).get(url(shared, "daily-reports/options/"), {"date": str(D)})
     assert response.status_code == 200, response.data
     rows = {row["source_id"]: row for row in response.data["suggestions"]}
-    assert str(old.id) in rows and str(future.id) not in rows
-    assert rows[str(old.id)]["worked_seconds"] == 0 and rows[str(old.id)]["unmeasured"]
+    assert str(old.id) not in rows and str(future.id) not in rows
     assert str(old.id) in {row["id"] for row in options.data["tickets"]}
 
 

@@ -51,6 +51,7 @@ export function TeamTable({ team, date }: { team: TeamDay; date: string }) {
             <th>مانع</th>
             <th>انجام‌شده</th>
             <th>تماس تلفنی</th>
+            <th>ساخت تیکت</th>
           </tr>
         </thead>
         <tbody>
@@ -96,6 +97,7 @@ export function TeamTable({ team, date }: { team: TeamDay; date: string }) {
               </td>
               <td>{toFa(row.counts.done ?? 0)}</td>
               <td>{toFa(row.counts.phone ?? 0)}</td>
+              <td>{toFa(row.counts.created ?? 0)}</td>
             </tr>
           ))}
         </tbody>

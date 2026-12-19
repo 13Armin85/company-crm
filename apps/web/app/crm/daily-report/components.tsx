@@ -35,6 +35,7 @@ import { FULL_LEAVE_TEXT, KINDS, PRESENCE_LABEL, emptyItem, reportInterval, sour
 export type Tone = "success" | "warning" | "danger" | "neutral" | "info";
 
 function WorkTime({ item }: { item: ReportItem }) {
+  if (item.kind === "created") return null;
   if (item.time_source === "phone" && item.start_time && item.end_time)
     return (
       <span>
@@ -303,7 +304,12 @@ export function ItemSection({
   dateText?: string;
   reportDate?: string;
 }) {
-  const meta = KINDS.find((entry) => entry.code === kind)!;
+  const meta = KINDS.find((entry) => entry.code === kind) || {
+    code: kind,
+    title: kind === "blocker" ? "موانع ثبت‌شدهٔ قبلی" : "گام بعدی ثبت‌شدهٔ قبلی",
+    hint: "سوابق گزارش",
+    placeholder: "شرح مورد ثبت‌شده",
+  };
   const [draft, setDraft] = useState("");
   const add = () => {
     if (!draft.trim()) return;

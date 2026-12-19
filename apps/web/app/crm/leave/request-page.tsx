@@ -41,6 +41,15 @@ export function LeaveSummary({ detail }: { detail: LeaveRequestDetail }) {
           <dd>{current.period_text}</dd>
           <dt>مدت محاسبه‌شده</dt>
           <dd>{current.duration_text}</dd>
+          {current.manager_signed_by && (
+            <>
+              <dt>تأیید و امضای مدیر</dt>
+              <dd>
+                {current.manager_signed_by.name}
+                {current.manager_signed_at ? ` · ${new Date(current.manager_signed_at).toLocaleString("fa-IR")}` : ""}
+              </dd>
+            </>
+          )}
           <dt>دلیل</dt>
           <dd>{current.reason || "دلیلی ثبت نشده است"}</dd>
           <dt>جانشین</dt>
@@ -234,6 +243,7 @@ export default function LeaveRequestPage() {
         </>
       )}
       <WorkflowPanel code="leave_request" id={detail.id} />
+      {!detail.is_mine && detail.status === "pending" && <MySignatureSection />}
       <section className="leave-card" aria-label="نسخه‌ها">
         <h2>نسخه‌ها و اسناد</h2>
         <VersionList

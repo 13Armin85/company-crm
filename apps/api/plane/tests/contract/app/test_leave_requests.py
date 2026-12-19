@@ -352,11 +352,12 @@ def test_template_validation_blocks_incomplete_invalid_corrupt_expired_and_depre
     wrong = upload_template(admin, workspace, documents.build_sample_template(), name="form.pdf")
     assert wrong.status_code == 400
     incomplete = upload_template(admin, workspace, documents.build_sample_template(["employee_name", "start"]))
-    assert incomplete.status_code == 201 and incomplete.data["can_activate"] is False
-    assert any("الزامی" in warning for warning in incomplete.data["warnings"])
+    assert incomplete.status_code == 201 and incomplete.data["can_activate"] is True
+    assert not incomplete.data["warnings"]
     invalid = upload_template(admin, workspace, documents.build_sample_template(None, "{{ نام }} {{ unknown_key }}"))
     assert {issue["code"] for issue in invalid.data["issues"]} == {"invalid", "unknown"}
-    for row in (incomplete, invalid):
+    assert client_for(admin).post(base(workspace, f"templates/{incomplete.data['id']}/activate/")).status_code == 200
+    for row in (invalid,):
         refused = client_for(admin).post(base(workspace, f"templates/{row.data['id']}/activate/"))
         assert refused.status_code == 400
     expired = upload_template(admin, workspace, expires_at="2020-01-01")
@@ -643,13 +644,15 @@ def test_end_to_end_route_decisions_and_absence(org):
     assert detail(upper, workspace, data).status_code == 200  # upper manager of the requester
     assert Notification.objects.filter(receiver=manager, workspace=workspace).exists()
     assert wf_act(colleague, workspace, data["id"], "approve").status_code == 403
-    assert wf_act(manager, workspace, data["id"], "approve").status_code == 200
+    give_signature(org, manager)
+    assert wf_act(manager, workspace, data["id"], "approve", confirm_signature=True).status_code == 200
     view = detail(employee, workspace, data).data
     assert view["status"] == "pending" and view["holder"]["step"] == "تأیید منابع انسانی"
     assert [p["id"] for p in view["holder"]["people"]] == [str(hr.id)]
     assert detail(hr, workspace, data).status_code == 200
     assert not UserAbsence.objects.filter(user=employee).exists()
-    assert wf_act(hr, workspace, data["id"], "hr_approve").status_code == 200
+    give_signature(org, hr)
+    assert wf_act(hr, workspace, data["id"], "hr_approve", confirm_signature=True).status_code == 200
     row = LeaveRequest.objects.get(id=data["id"])
     assert row.status == "approved" and row.absence.status == "scheduled"
     assert row.absence.substitute_id == colleague.id

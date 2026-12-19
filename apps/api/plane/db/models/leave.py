@@ -173,6 +173,11 @@ class LeaveRequestVersion(BaseModel):
     document_sha256 = models.CharField(max_length=64, blank=True)
     # The exact values written into the signed document (frozen with the version).
     document_values = models.JSONField(default=dict)
+    manager_signed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    manager_signed_at = models.DateTimeField(null=True, blank=True)
+    manager_signature = models.ForeignKey(SignatureImage, null=True, blank=True, on_delete=models.PROTECT, related_name="manager_used_in")
+    approved_document = models.ForeignKey("db.FileAsset", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    approved_document_sha256 = models.CharField(max_length=64, blank=True)
 
     class Meta:
         db_table = "crm_leave_request_versions"

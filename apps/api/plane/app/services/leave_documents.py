@@ -39,6 +39,8 @@ MAX_TEMPLATE_BYTES = 5 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 60 * 1024 * 1024
 DOCX_MAIN = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 SIGNATURE_KEY = "signature"
+MANAGER_SIGNATURE_KEY = "manager_signature"
+SIGNATURE_KEYS = {SIGNATURE_KEY, MANAGER_SIGNATURE_KEY}
 SIGNATURE_WIDTH_CM = 4
 
 
@@ -73,9 +75,13 @@ PLACEHOLDERS = {
     "substitute": ("جانشین", False),
     "submitted_at": ("تاریخ ثبت", False),
     "request_number": ("شمارهٔ درخواست", True),
-    SIGNATURE_KEY: ("جایگاه تصویر امضا", True),
+    SIGNATURE_KEY: ("جایگاه تصویر امضای درخواست‌دهنده", False),
+    MANAGER_SIGNATURE_KEY: ("تصویر امضای مدیر تأییدکننده", False),
+    "manager_name": ("نام مدیر تأییدکننده", False),
+    "manager_signed_at": ("تاریخ تأیید و امضای مدیر", False),
 }
-REQUIRED_PLACEHOLDERS = [key for key, (_, required) in PLACEHOLDERS.items() if required]
+PLACEHOLDERS = {key: (title, False) for key, (title, _) in PLACEHOLDERS.items()}
+REQUIRED_PLACEHOLDERS = []
 TOKEN = re.compile(r"\{\{(.*?)\}\}", re.S)
 VALID_KEY = re.compile(r"^[a-z][a-z_]*$")
 
@@ -234,7 +240,7 @@ def _fill_paragraph(paragraph, values, signature):
         return
     keys = [match.group(1).strip() for match in TOKEN.finditer(text)]
     # Keep run formatting when every placeholder sits inside a single run and no picture is needed.
-    if SIGNATURE_KEY not in keys and all(
+    if not SIGNATURE_KEYS.intersection(keys) and all(
         "{{" not in TOKEN.sub("", run.text) and "}}" not in TOKEN.sub("", run.text) for run in runs
     ):
         for run in runs:
@@ -250,7 +256,7 @@ def _fill_paragraph(paragraph, values, signature):
     for match in TOKEN.finditer(text):
         pieces.append(("text", text[cursor : match.start()]))
         key = match.group(1).strip()
-        pieces.append(("signature", "") if key == SIGNATURE_KEY else ("text", str(values.get(key, ""))))
+        pieces.append((key, "") if key in SIGNATURE_KEYS else ("text", str(values.get(key, ""))))
         cursor = match.end()
     pieces.append(("text", text[cursor:]))
     for kind, value in pieces:
@@ -263,17 +269,17 @@ def _fill_paragraph(paragraph, values, signature):
                 run._r.insert(0, deepcopy(properties))
         if kind == "text":
             run.text = value
-        elif signature:
-            run.add_picture(BytesIO(signature), width=Cm(SIGNATURE_WIDTH_CM))
+        elif signature.get(kind):
+            run.add_picture(BytesIO(signature[kind]), width=Cm(SIGNATURE_WIDTH_CM))
         else:
-            run.text = SIGNATURE_PREVIEW_TEXT
+            run.text = "[محل درج تصویر امضای مدیر]" if kind == MANAGER_SIGNATURE_KEY else SIGNATURE_PREVIEW_TEXT
 
 
-def render(template_bytes, values, signature=None):
+def render(template_bytes, values, signature=None, manager_signature=None):
     """Fill a template. ``signature`` is the image bytes, or None for an unsigned preview."""
     document = open_docx(template_bytes)
     for paragraph in list(_paragraphs(document)):
-        _fill_paragraph(paragraph, values, signature)
+        _fill_paragraph(paragraph, values, {SIGNATURE_KEY: signature, MANAGER_SIGNATURE_KEY: manager_signature})
     output = BytesIO()
     document.save(output)
     return output.getvalue()
@@ -400,7 +406,7 @@ def build_sample_template(keys=None, extra_text=""):
     table.style = "Light Shading Accent 1"
     table._tbl.tblPr.append(OxmlElement("w:bidiVisual"))
     for key in keys:
-        if key == SIGNATURE_KEY:
+        if key in SIGNATURE_KEYS:
             continue
         row = table.add_row().cells
         row[0].text = PLACEHOLDERS.get(key, (key, False))[0]
@@ -410,6 +416,9 @@ def build_sample_template(keys=None, extra_text=""):
     if SIGNATURE_KEY in keys:
         document.add_paragraph("امضای درخواست‌دهنده:")
         document.add_paragraph(f"{{{{{SIGNATURE_KEY}}}}}")
+    if MANAGER_SIGNATURE_KEY in keys:
+        document.add_paragraph("تأیید و امضای مدیر:")
+        document.add_paragraph(f"{{{{{MANAGER_SIGNATURE_KEY}}}}}")
     for paragraph in _paragraphs(document):
         if paragraph._p is not heading._p:
             paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT

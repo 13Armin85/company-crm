@@ -1498,6 +1498,7 @@ def instance_payload(instance, actor, request=None, now=None):
                 "kind": t.get("kind"),
                 "to": t.get("to"),
                 "reason_required": t.get("kind") in REASON_KINDS or bool(t.get("reason_required")),
+                "requires_signature": instance.entity.adapter == "leave_request" and (t.get("kind") == "approve" or (t.get("kind") in {"advance", "end"} and steps_of(instance.version.graph)[t["to"]].get("status_code") == "approved")),
                 "blocked": overdue and t.get("kind") in FORWARD_KINDS and not has_delay_report(run),
             }
             for t in transitions

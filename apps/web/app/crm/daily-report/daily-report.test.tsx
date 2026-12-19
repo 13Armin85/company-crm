@@ -10,6 +10,7 @@ import { groupForPath, type ShellGroup } from "../shell-nav";
 import { AbsenceBanner, DayContext, FullLeaveNotice, ItemSection, LeaveBanner, SuggestionCard } from "./components";
 import {
   EFFORT_LABEL,
+  KINDS,
   PRESENCE_LABEL,
   dayBadge,
   emptyItem,
@@ -162,6 +163,20 @@ describe("daily report — read-only leave and calendar", () => {
 });
 
 describe("daily report — form", () => {
+  it("offers four current sections and gives ticket creation no work duration", () => {
+    expect(KINDS.map((kind) => kind.code)).toEqual(["done", "in_progress", "phone", "created"]);
+    const html = render(
+      <ItemSection
+        kind="created"
+        items={[{ ...emptyItem("created", "ساخت تیکت"), worked_seconds: 9999, time_source: "timer" }]}
+        onChange={noop}
+        onSearch={noop}
+      />
+    );
+    expect(html).toContain("ساخت تیکت");
+    expect(html).not.toContain("زمان تایمر");
+    expect(html).not.toContain("ساعت و");
+  });
   it("shows from/to time inputs and the help checkbox only for blockers", () => {
     const blocker = render(
       <ItemSection kind="blocker" items={[emptyItem("blocker", "دسترسی ندارم")]} onChange={noop} onSearch={noop} />

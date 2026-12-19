@@ -58,7 +58,7 @@ def test_workflow_decisions_and_non_ticket_audit_are_never_report_suggestions(or
         WorkflowDecision.objects.create(instance=instance, kind="transition", actor=org["employee"], version_number=1)
     with CaptureQueriesContext(connection) as queries:
         result = draft.suggestions(ws(org), org["employee"], D, now=NOW)
-    assert result == []
+    assert not [row for row in result if row["kind"] != "created"]
     assert not any('FROM "crm_workflow_decisions"' in query["sql"] for query in queries)
 
 
@@ -106,7 +106,7 @@ def test_phone_times_do_not_replace_explicit_report_times_or_move_to_another_day
     assert response.status_code == 200, response.data
     item = response.data["report"]["items"][0]
     assert (item["start_time"], item["end_time"]) == ("09:30", "10:00")
-    assert not draft.suggestions(ws(org), org["employee"], D + timedelta(days=1), now=at(D + timedelta(days=1), 11))
+    assert not [row for row in draft.suggestions(ws(org), org["employee"], D + timedelta(days=1), now=at(D + timedelta(days=1), 11)) if row["kind"] != "created"]
 
 
 def test_phone_suggestions_are_scoped_and_future_calls_are_not_completed_work(org):

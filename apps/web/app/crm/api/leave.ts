@@ -37,6 +37,8 @@ export interface LeaveVersion {
   is_locked: boolean;
   signed_at: string | null;
   signed_by: Person | null;
+  manager_signed_by?: Person | null;
+  manager_signed_at?: string | null;
   template: { id: string; number: number; title: string } | null;
   has_document: boolean;
   created_at: string;

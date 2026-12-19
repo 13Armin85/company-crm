@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, toastError, toastSuccess, useSlug } from "./client";
 import { canKeepSearchResults, useDebouncedValue } from "../table-query";
 
-export type ItemKind = "done" | "in_progress" | "phone" | "blocker" | "next_step";
+export type ItemKind = "done" | "in_progress" | "phone" | "created" | "blocker" | "next_step";
 export type DayStatus = "submitted" | "late" | "draft" | "missing" | "not_required" | "off" | "future";
 export type Requirement = "required" | "not_required" | "off" | "future";
 
@@ -188,7 +188,7 @@ export interface TeamDay {
     absences?: DayAbsence[];
     blockers: ReportItem[];
     help: ReportItem[];
-    counts: Record<ItemKind, number>;
+    counts: Partial<Record<ItemKind, number>>;
   }[];
   empty: string | null;
 }
@@ -385,7 +385,7 @@ export const useSaveDay = (date: string) => {
 export const useDraft = (date: string) => {
   const slug = useSlug();
   return useMutation({
-    mutationFn: async (): Promise<{ suggestions: Suggestion[]; empty: string | null }> =>
+    mutationFn: async (): Promise<{ date: string; suggestions: Suggestion[]; empty: string | null }> =>
       (await api.get(`${daily(slug)}day/${date}/draft/`)).data,
     onError: (error) => toastError(error, "ساخت پیش‌نویس ممکن نشد"),
   });

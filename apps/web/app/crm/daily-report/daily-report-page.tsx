@@ -55,7 +55,7 @@ function TemplatesMenu({ onUse, items }: { onUse: (item: ReportItem) => void; it
   const templates = useTemplates();
   const save = useSaveTemplates();
   const [open, setOpen] = useState(false);
-  const list = templates.data ?? [];
+  const list = (templates.data ?? []).filter((template) => KINDS.some((kind) => kind.code === template.kind));
   return (
     <div className="dr-templates">
       <Button variant="secondary" icon={FileText} onClick={() => setOpen(!open)}>
@@ -131,6 +131,7 @@ export default function DailyReportPage() {
   const previous = usePrevious(date);
   const [items, setItems] = useState<ReportItem[]>([]);
   const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
+  const [draftScope, setDraftScope] = useState({ date: "", user: "" });
   const [emptyDraft, setEmptyDraft] = useState("");
   const [volunteer, setVolunteer] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -152,7 +153,11 @@ export default function DailyReportPage() {
     setVolunteer(false);
   }, [date, user]);
 
-  const pending = useMemo(() => pendingSuggestions(suggestions ?? [], items), [suggestions, items]);
+  const draftMatchesSelection = draftScope.date === date && draftScope.user === (user || "");
+  const pending = useMemo(
+    () => pendingSuggestions(draftMatchesSelection ? (suggestions ?? []) : [], items),
+    [draftMatchesSelection, suggestions, items]
+  );
   if (accessLoading || meta.isLoading) return <Skeleton rows={6} />;
   if (meta.isError)
     return (
@@ -269,6 +274,7 @@ export default function DailyReportPage() {
                     onClick={() =>
                       draft.mutate(undefined, {
                         onSuccess: (result) => {
+                          setDraftScope({ date: result.date, user: user || "" });
                           setSuggestions(result.suggestions);
                           setEmptyDraft(result.empty ?? "");
                         },
@@ -295,7 +301,7 @@ export default function DailyReportPage() {
                   <TemplatesMenu items={items} onUse={(row) => setItems((rows) => [...rows, row])} />
                 </div>
               )}
-              {suggestions && (
+              {suggestions && draftMatchesSelection && (
                 <section className="dr-suggestions" aria-label="پیشنهادهای پیش‌نویس">
                   <header>
                     <h3>پیشنهاد از فعالیت‌های ثبت‌شدهٔ همین روز</h3>
@@ -314,7 +320,12 @@ export default function DailyReportPage() {
                 </section>
               )}
               <div className="dr-sections">
-                {KINDS.map((kind) => (
+                {[
+                  ...KINDS,
+                  ...(["blocker", "next_step"] as const)
+                    .filter((kind) => items.some((item) => item.kind === kind))
+                    .map((code) => ({ code })),
+                ].map((kind) => (
                   <ItemSection
                     key={kind.code}
                     kind={kind.code}

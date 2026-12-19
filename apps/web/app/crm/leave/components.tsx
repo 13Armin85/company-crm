@@ -442,7 +442,15 @@ const PLACEHOLDER_GROUPS = [
   {
     title: "اطلاعات درخواست و امضا",
     description: "شماره، زمان ثبت، دلیل و محل درج تصویر امضای درخواست‌دهنده.",
-    keys: ["request_number", "submitted_at", "reason", "signature"],
+    keys: [
+      "request_number",
+      "submitted_at",
+      "reason",
+      "signature",
+      "manager_signature",
+      "manager_name",
+      "manager_signed_at",
+    ],
   },
 ] as const;
 

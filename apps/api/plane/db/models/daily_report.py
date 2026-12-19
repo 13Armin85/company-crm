@@ -57,6 +57,7 @@ class DailyReportItem(BaseModel):
         DONE = "done", "انجام‌شده"
         IN_PROGRESS = "in_progress", "در حال انجام"
         PHONE = "phone", "تماس تلفنی"
+        CREATED = "created", "ساخت تیکت"
         BLOCKER = "blocker", "مانع یا نیاز به کمک"
         NEXT_STEP = "next_step", "گام بعدی"
 

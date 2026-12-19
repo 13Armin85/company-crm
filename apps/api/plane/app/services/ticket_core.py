@@ -1960,7 +1960,8 @@ def status_payload(issue, viewer, request=None):
             referral_routes.append({"code": edge["code"], "title": edge.get("label") or destination.get("title"),
                 "status": option["id"] if option else None, "status_title": option["title"] if option else "بدون تغییر وضعیت",
                 "reason_required": bool(edge.get("reason_required") or edge.get("kind") in workflow.REASON_KINDS)})
-        can = can and workflow.status_driven(instance)
+        options = [option for option in options if option["id"] == current or (field and workflow.status_input_allowed(instance, field, option["id"]))]
+        can = can and any(option["id"] != current for option in options)
     return {
         "field": field,
         "current": current,

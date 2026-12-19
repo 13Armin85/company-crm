@@ -36,7 +36,7 @@ def _audit(workspace, actor, event_type, row, before=None, after=None, reason=""
 
 
 def errors(row):
-    return [issue for issue in row.issues or [] if issue.get("level") == "error"]
+    return [issue for issue in row.issues or [] if issue.get("level") == "error" and issue.get("code") != "missing"]
 
 
 def warnings(row, today):
@@ -92,7 +92,7 @@ def serialize(row, today):
         "expires_text": fa_date(row.expires_at) if row.expires_at else "",
         "is_expired": bool(row.expires_at and row.expires_at < today),
         "placeholders": row.placeholders,
-        "issues": row.issues,
+        "issues": [issue for issue in row.issues or [] if issue.get("code") != "missing"],
         "warnings": warnings(row, today),
         "can_activate": row.status == LeaveTemplateVersion.Status.INACTIVE and not warnings(row, today),
         "note": row.note,

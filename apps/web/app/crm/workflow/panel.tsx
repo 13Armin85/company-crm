@@ -650,6 +650,7 @@ export function WorkflowPanelView({
   const [referTo, setReferTo] = useState<"user" | "role">("user");
   const [role, setRole] = useState("");
   const [followupTitle, setFollowupTitle] = useState("");
+  const [signatureConfirmed, setSignatureConfirmed] = useState(false);
   const run = instance.run;
   const transitions = signedTransitions
     ? instance.actions.transitions.filter((row) => !["approve", "advance", "end"].includes(row.kind))
@@ -657,7 +658,13 @@ export function WorkflowPanelView({
   const groups = visibleActions({ ...instance.actions, transitions });
   if (signedTransitions && instance.actions.can_cancel) groups.push("cancel");
   const send = (action: InstanceAction, body: Record<string, unknown>) => {
-    onAction(action, { revision: instance.revision, ...body });
+    const transition = instance.actions.transitions.find((row) => row.code === body.transition);
+    onAction(action, {
+      revision: instance.revision,
+      ...body,
+      ...(transition?.requires_signature ? { confirm_signature: signatureConfirmed } : {}),
+    });
+    setSignatureConfirmed(false);
     setDialog(null);
   };
   const peoplePicker = (label: string) => (
@@ -731,13 +738,23 @@ export function WorkflowPanelView({
           </div>
         )}
       </dl>
+      {transitions.some((row) => row.requires_signature) && (
+        <label className="workflow-check">
+          <input
+            type="checkbox"
+            checked={signatureConfirmed}
+            onChange={(event) => setSignatureConfirmed(event.target.checked)}
+          />
+          تأیید درخواست و درج تصویر امضای خودم در فایل چاپ را تأیید می‌کنم.
+        </label>
+      )}
       {groups.length > 0 && (
         <div className="workflow-actions" role="group" aria-label="اقدام‌های مجاز">
           {transitions.map((row) => (
             <Button
               key={row.code}
               variant={row.kind === "reject" ? "danger" : row.kind === "return" ? "secondary" : "primary"}
-              disabled={pending || row.blocked}
+              disabled={pending || row.blocked || (row.requires_signature && !signatureConfirmed)}
               onClick={() =>
                 row.reason_required || row.kind === "refer"
                   ? setDialog({
@@ -750,7 +767,7 @@ export function WorkflowPanelView({
                   : send("transition", { transition: row.code, reason: "" })
               }
             >
-              {row.label}
+              {row.requires_signature ? `${row.label} و امضا` : row.label}
             </Button>
           ))}
           {instance.actions.can_contact_resolve && (

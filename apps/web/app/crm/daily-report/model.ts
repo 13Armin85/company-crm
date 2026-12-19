@@ -8,12 +8,11 @@ export const KINDS: { code: ItemKind; title: string; hint: string; placeholder: 
   { code: "in_progress", title: "در حال انجام", hint: "کارهایی که ادامه دارد", placeholder: "مثلاً: بررسی گزارش خطا" },
   { code: "phone", title: "تماس تلفنی", hint: "ساعت تماس از تیکت تلفنی فراخوانی می‌شود", placeholder: "شرح تماس تلفنی" },
   {
-    code: "blocker",
-    title: "مانع یا نیاز به کمک",
-    hint: "چه چیزی جلوی کار را گرفته است؟",
-    placeholder: "مثلاً: دسترسی به سرور آزمون ندارم",
+    code: "created",
+    title: "ساخت تیکت",
+    hint: "تیکت‌هایی که در روز انتخاب‌شده ساخته‌اید؛ بدون زمان کار",
+    placeholder: "شرح تیکت ساخته‌شده",
   },
-  { code: "next_step", title: "گام بعدی", hint: "برنامهٔ روز کاری بعد", placeholder: "مثلاً: آزمون نهایی و تحویل" },
 ];
 
 export const PRESENCE_LABEL = "خوداظهاری — حضور تأییدشده نیست";
@@ -78,7 +77,7 @@ export function itemFromSuggestion(suggestion: Suggestion, text = suggestion.tex
 /** Lines copied from the previous report keep their text and links but not their old source. */
 export function itemsFromPrevious(items: ReportItem[]): ReportItem[] {
   return items
-    .filter((item) => item.kind !== "done" && item.kind !== "phone")
+    .filter((item) => item.kind !== "done" && item.kind !== "phone" && item.kind !== "created")
     .map((item) =>
       Object.assign({}, item, {
         id: undefined,
@@ -153,6 +152,7 @@ export function parseEffort(value: string): number | null {
 export const sourceKindLabel = (kind: string) =>
   ({
     issue: "فعالیت روی تیکت",
+    creation: "ساخت تیکت در روز انتخاب‌شده",
     comment: "نظر",
     event: "رویداد تقویم",
     decision: "تصمیم گردش‌کار",
