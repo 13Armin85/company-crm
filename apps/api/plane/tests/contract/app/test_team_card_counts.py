@@ -76,7 +76,10 @@ def test_project_state_counts_and_member_detail_match_cards(org):
     Issue.objects.filter(pk=item.pk).update(state=doing)
     assert company_workload(workspace)[user.id]["in_progress_count"] == 1
     assert str(user.id) not in {card["id"] for card in idle_company_cards(workspace)}
-    assert client.get(base + f"members/{user.id}/").status_code == 404
+    detail = client.get(base + f"members/{user.id}/")
+    assert detail.status_code == 200 and detail.data["card"]["in_progress_count"] == 1
+    idle = client.get(base, {"availability": "idle"})
+    assert str(user.id) not in {card["id"] for card in idle.data["cards"]}
 
 
 def test_team_requires_permission_and_does_not_expose_admins(org):

@@ -92,8 +92,7 @@ def can_schedule_for(actor, target, workspace, request=None):
 
 
 def can_view_event_details(viewer, event, workspace, request=None, participant_ids=None):
-    if event.visibility == "company":
-        return True
+    # Legacy company visibility never bypasses participant/management access.
     participant_ids = participant_ids if participant_ids is not None else event_participant_ids(event)
     if viewer.id in participant_ids or event.created_by_id == viewer.id:
         return True
@@ -602,6 +601,7 @@ def _event_snapshot(event):
 def create_event(workspace, actor, data, request=None, *, personal=False):
     zone = calendar_zone(workspace)
     visibility = "personal" if personal else data.get("visibility", "personal")
+    # Accept cached clients' old company value, but never publish to unrelated staff.
     if visibility not in {"personal", "company"}:
         raise ValidationError({"visibility": "دامنهٔ نمایش رویداد معتبر نیست."})
     kind = data.get("kind")
@@ -621,7 +621,7 @@ def create_event(workspace, actor, data, request=None, *, personal=False):
             User.objects.select_for_update().get(pk=user.id)
         event = WorkEvent(
             workspace=workspace,
-            visibility=visibility,
+            visibility="personal",
             kind=kind,
             title=title,
             description=str(data.get("description") or ""),
@@ -666,7 +666,7 @@ def update_event(workspace, actor, event_id, data, request=None):
         if "visibility" in data:
             if data["visibility"] not in {"personal", "company"}:
                 raise ValidationError({"visibility": "دامنهٔ نمایش رویداد معتبر نیست."})
-            event.visibility = data["visibility"]
+            event.visibility = "personal"
         if "kind" in data:
             if data["kind"] not in WorkEvent.Kind.values:
                 raise ValidationError({"kind": "نوع رویداد معتبر نیست."})

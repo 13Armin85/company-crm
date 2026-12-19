@@ -90,6 +90,7 @@ export function TeamWidget() {
   const [role, setRole] = useState("");
   const [group, setGroup] = useState("");
   const [status, setStatus] = useState("");
+  const [availability, setAvailability] = useState("");
   const [sort, setSort] = useState("name");
   const [view, setView] = useState<"cards" | "tree">("cards");
   const [compact, setCompact] = useState(false);
@@ -97,7 +98,7 @@ export function TeamWidget() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rules, setRules] = useState<TeamRule[]>([]);
   const [rulePreview, setRulePreview] = useState<Record<string, { color: string; label: string }>>({});
-  const data = useTeamData({ descendants, search, unit, role, group, status, sort, project });
+  const data = useTeamData({ descendants, search, unit, role, group, status, availability, sort, project });
   const settings = useQuery({
     queryKey: ["dashboard-team-settings", slug],
     enabled: Boolean(slug),
@@ -213,6 +214,13 @@ export function TeamWidget() {
     );
   return (
     <div className="dashboard-team team-v2">
+      <TeamFilterPills
+        label="وضعیت کاری افراد"
+        all="همه افراد"
+        value={availability}
+        onChange={setAvailability}
+        options={[{ id: "idle", name: "افراد بدون کار" }]}
+      />
       <TeamFilterPills
         label="گروه تیم"
         all="همه"

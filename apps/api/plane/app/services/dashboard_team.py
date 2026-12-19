@@ -303,7 +303,7 @@ def organization_people(workspace, memberships, *, project_ids=None, user_ids=No
     return people
 
 
-def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None, organization=None, role_roster_ids=()):
+def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None, organization=None, role_roster_ids=(), include_busy=False):
     """Availability for active chart members within the existing read scope."""
 
     now = now or timezone.now()
@@ -316,7 +316,8 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None,
     )
     workloads = company_workload(workspace, now=now, project_ids=project_ids, user_ids=member_rows.values("member_id"))
     busy = {uid for uid, counts in workloads.items() if counts["in_progress_count"]}
-    member_rows = member_rows.exclude(member_id__in=busy - set(role_roster_ids))
+    if not include_busy:
+        member_rows = member_rows.exclude(member_id__in=busy - set(role_roster_ids))
     members = list(
         member_rows.select_related("member", "member__avatar_asset").order_by("member__display_name", "member_id")
     )
@@ -413,7 +414,7 @@ def team_cards(workspace, manager, request=None, options=None):
     programming_role_ids = {rid for tab in programming_role_tabs(organization_roles) for rid in tab["role_ids"]}
     role_roster_ids = set(UserOrganizationRole.objects.filter(workspace=workspace, is_active=True, role_id__in=programming_role_ids).values_list("user_id", flat=True))
     cards = idle_company_cards(
-        workspace, project_ids=project_ids, user_ids=user_ids, organization=(units, memberships, paths), role_roster_ids=role_roster_ids,
+        workspace, project_ids=project_ids, user_ids=user_ids, organization=(units, memberships, paths), role_roster_ids=role_roster_ids, include_busy=True,
     )
     people = organization_people(workspace, memberships, project_ids=project_ids, user_ids=user_ids, role_roster_ids=role_roster_ids)
     people_ids = set(people.values_list("member_id", flat=True))
@@ -481,6 +482,10 @@ def team_cards(workspace, manager, request=None, options=None):
                     else card["color"] == value
                 )
             ]
+    if options.get("availability") == "idle":
+        cards = [card for card in cards if card["in_progress_count"] == 0]
+    elif options.get("availability") not in (None, "", "all"):
+        raise ValidationError("فیلتر وضعیت کاری معتبر نیست.")
     summary = defaultdict(int)
     for card in cards:
         summary[card["color"]] += 1
@@ -489,7 +494,7 @@ def team_cards(workspace, manager, request=None, options=None):
         "summary": dict(summary),
         "filters": filters,
         "settings": {"refresh_seconds": 45},
-        "empty": "فرد بدون کار پیدا نشد." if not cards else None,
+        "empty": "فردی با فیلترهای انتخاب‌شده پیدا نشد." if not cards else None,
     }
 
 

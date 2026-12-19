@@ -420,7 +420,6 @@ export function WorkCalendarDayDialog({
                 <WorkEventForm
                   key={editingEvent?.id || `${date}-${calendar.user.id}`}
                   initial={editingEvent || undefined}
-                  defaultVisibility={company ? "company" : "personal"}
                   fixedDate={editingEvent ? undefined : date}
                   people={participants}
                   defaultParticipant={calendar.user.id}

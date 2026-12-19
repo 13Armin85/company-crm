@@ -82,7 +82,12 @@ describe("dashboard team overview", () => {
       </MemoryRouter>
     );
     expect(html).not.toContain('class="team-overview"');
-    const tabs = html.match(/<div class="team-filter-pills"[^>]*>[\s\S]*?<\/div>/)?.[0] || "";
+    const groups = html.match(/<div class="team-filter-pills"[^>]*>[\s\S]*?<\/div>/g) || [];
+    expect(groups).toHaveLength(2);
+    expect(groups[0]?.match(/<button/g)).toHaveLength(2);
+    expect(groups[0]).toContain("همه افراد");
+    expect(groups[0]).toContain("افراد بدون کار");
+    const tabs = groups[1] || "";
     expect(tabs.match(/<button/g)).toHaveLength(3);
     expect(tabs).toContain("همه");
     expect(tabs).toContain("برنامه نویسان شهرسازی");

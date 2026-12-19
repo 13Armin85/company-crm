@@ -100,8 +100,7 @@ def test_company_calendar_is_common_and_personal_events_and_leave_stay_private(s
     assert own["scope"] == colleague["scope"] == "company"
     assert own["days"] == colleague["days"]
     assert {row["id"] for row in own["events"]} == {str(public.id), str(private.id)}
-    assert [row["id"] for row in colleague["events"]] == [str(public.id)]
-    assert colleague["events"][0]["private_note"] == ""
+    assert not colleague["events"]
     assert own["absences"] and not colleague["absences"]
 
 
@@ -177,8 +176,9 @@ def test_programming_role_roster_includes_busy_and_role_only_members(shared):
         assert client.get(url(shared, f"dashboard/team/members/{shared['outsider'].id}/")).status_code == 200
 
 
-def test_copying_public_event_never_copies_someone_elses_private_note(shared):
+def test_legacy_company_event_requires_membership_even_for_detail_and_copy(shared):
     from plane.app.services.work_event_widget import copy_event
+    from rest_framework.exceptions import PermissionDenied
 
     workspace, user, other = ws(shared), shared["employee"], shared["outsider"]
     grant(other, "WorkEvent.Create")
@@ -194,7 +194,48 @@ def test_copying_public_event_never_copies_someone_elses_private_note(shared):
     )
     WorkEventParticipant.objects.create(event=event, user=user)
     with frozen(NOW):
+        client = client_for(other)
+        assert client.get(url(shared, f"work-calendar/events/{event.id}/")).status_code == 403
+        with pytest.raises(PermissionDenied):
+            copy_event(workspace, other, event.id, {"date": str(D + timedelta(days=1))})
+        WorkEventParticipant.objects.create(event=event, user=other)
+        assert client.get(url(shared, f"work-calendar/events/{event.id}/")).status_code == 200
         copied = copy_event(workspace, other, event.id, {"date": str(D + timedelta(days=1))})
-    assert copied.private_note == "" and copied.visibility == "personal"
+    assert copied.visibility == "personal"
     event.refresh_from_db()
     assert event.private_note == "یادداشت خصوصی سازنده"
+
+
+def test_idle_tab_uses_workload_not_custom_card_color_and_intersects_role(shared):
+    from plane.db.models import DashboardTeamSettings
+
+    workspace = ws(shared)
+    role = OrganizationRole.objects.create(workspace=workspace, name="برنامه نویس مالی")
+    for who in [shared["employee"], shared["colleague"]]:
+        UserOrganizationRole.objects.create(workspace=workspace, user=who, role=role)
+    DashboardTeamSettings.objects.update_or_create(workspace=workspace, user=shared["admin"], defaults={
+        "rules": [{"metric": "in_progress", "op": "gte", "value": 0, "color": "blue", "label": "سفارشی"}],
+    })
+    with frozen(NOW):
+        ticket(shared, shared["employee"], status="in_progress")
+        client = client_for(shared["admin"])
+        all_people = client.get(url(shared, "dashboard/team/"), {"group": "finance"})
+        idle = client.get(url(shared, "dashboard/team/"), {"group": "finance", "availability": "idle"})
+    assert {row["id"] for row in all_people.data["cards"]} == {str(shared["employee"].id), str(shared["colleague"].id)}
+    assert [row["id"] for row in idle.data["cards"]] == [str(shared["colleague"].id)]
+    assert all(row["in_progress_count"] == 0 for row in idle.data["cards"])
+
+
+def test_company_visibility_input_cannot_broadcast_and_manager_keeps_access(shared):
+    from plane.app.services.work_calendar_actions import create_event, can_view_event_details
+
+    user, workspace = shared["employee"], ws(shared)
+    with frozen(NOW):
+        event, _ = create_event(workspace, user, {
+            "kind": "meeting", "title": "جلسهٔ محدود", "visibility": "company",
+            "starts_at": at(D, 9).isoformat(), "ends_at": at(D, 10).isoformat(),
+            "participant_ids": [str(user.id)],
+        })
+        assert event.visibility == "personal"
+        assert can_view_event_details(shared["manager"], event, workspace)
+        assert not can_view_event_details(shared["outsider"], event, workspace)

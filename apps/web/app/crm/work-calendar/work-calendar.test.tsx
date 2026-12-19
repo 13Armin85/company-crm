@@ -102,6 +102,8 @@ describe("work calendar layers", () => {
     const exceptionHtml = renderToStaticMarkup(<ExceptionForm fixedDate="2027-01-07" onSubmit={() => undefined} />);
     expect(eventHtml).toContain("رویداد کاری جدید");
     expect(eventHtml).toContain("رویداد برای");
+    expect(eventHtml).not.toContain("نمایش برای همهٔ کارکنان");
+    expect(eventHtml).toContain("اعضای انتخاب‌شده و مدیران بالادستی");
     expect(eventHtml).toContain('placeholder="عنوان"');
     expect(eventHtml).toContain('aria-label="عنوان"');
     expect(eventHtml).not.toContain("<span>عنوان</span>");

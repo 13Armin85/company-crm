@@ -73,9 +73,6 @@ class WorkCalendarEndpoint(WorkCalendarBase):
         elif target.id == request.user.id:
             included |= Q(created_by=target, participant_rows__isnull=True)
         allowed = Q(participant_rows__user_id__in=visible_ids, participant_rows__deleted_at__isnull=True) | Q(created_by_id__in=visible_ids) if shared else Q()
-        if company_view:
-            included |= Q(visibility="company")
-            allowed |= Q(visibility="company")
         events = (
             WorkEvent.objects.filter(
                 workspace=workspace,
