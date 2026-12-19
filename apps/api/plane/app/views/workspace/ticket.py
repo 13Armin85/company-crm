@@ -210,12 +210,14 @@ class TicketExtensionEndpoint(TicketAPIView):
 class TicketExtensionDecisionEndpoint(TicketAPIView):
     def get(self, request, slug, extension_id):
         workspace = self.workspace(slug)
-        row = get_object_or_404(WorkflowExtension.objects.select_related("issue", "requested_by", "approver", "decided_by").prefetch_related("recipients"), id=extension_id, issue__workspace=workspace)
+        from django.db.models import Q
+        row = get_object_or_404(WorkflowExtension.objects.select_related("issue", "requested_by", "approver", "decided_by", "step_run__instance__entity", "step_run__assignee").prefetch_related("recipients").filter(Q(issue__workspace=workspace) | Q(step_run__instance__workspace=workspace, step_run__instance__entity__adapter__in=["ticket", "task"])), id=extension_id)
         if not core.approver_ok(request.user, row, workspace, request):
             raise PermissionDenied("این درخواست برای بررسی شما ارسال نشده است.")
         from plane.db.models import EntityRecord
-        number = EntityRecord.objects.filter(workspace=workspace, entity__code="ticket", source_id=row.issue_id).values_list("number", flat=True).first()
-        return Response({"id": str(row.issue_id), "title": row.issue.name, "number": number or f"#{row.issue.sequence_id}", "extension": core.serialize_extension(row, workspace), "can_decide": row.status == "pending"})
+        issue = core.extension_ticket(row, workspace)
+        number = EntityRecord.objects.filter(workspace=workspace, entity__code="ticket", source_id=issue.id).values_list("number", flat=True).first()
+        return Response({"id": str(issue.id), "title": issue.name, "number": number or f"#{issue.sequence_id}", "extension": core.serialize_extension(row, workspace), "can_decide": row.status == "pending"})
 
     def post(self, request, slug, extension_id):
         workspace = self.workspace(slug)
@@ -229,18 +231,25 @@ class TicketExtensionInboxEndpoint(TicketAPIView):
         from plane.db.models import WorkspaceMember, EntityRecord
         if not WorkspaceMember.objects.filter(workspace=workspace, member=request.user, is_active=True, member__is_active=True).exists():
             raise PermissionDenied()
-        rows = core.pending_extensions_for(request.user, workspace)
-        numbers = dict(EntityRecord.objects.filter(workspace=workspace, entity__code="ticket", source_id__in=[row.issue_id for row in rows]).values_list("source_id", "number"))
+        from plane.app.services.extension_access import can_review
+        if not can_review(request.user, workspace):
+            raise PermissionDenied("مجوز مشاهدهٔ درخواست‌های افزایش مهلت تیکت را ندارید.")
+        status_filter = request.query_params.get("status", "pending")
+        if status_filter not in {"pending", "approved", "rejected", "all"}:
+            raise ValidationError({"status": "فیلتر وضعیت درخواست معتبر نیست."})
+        rows = core.pending_extensions_for(request.user, workspace, status=status_filter)
+        tickets = {row.id: core.extension_ticket(row, workspace) for row in rows}
+        numbers = dict(EntityRecord.objects.filter(workspace=workspace, entity__code="ticket", source_id__in=[issue.id for issue in tickets.values()]).values_list("source_id", "number"))
         return Response(
             [
                 {
                     **core.serialize_extension(row, workspace),
-                    "issue_id": str(row.issue_id),
-                    "issue_name": row.issue.name,
-                    "issue_number": numbers.get(row.issue_id) or f"#{row.issue.sequence_id}",
+                    "issue_id": str(tickets[row.id].id),
+                    "issue_name": tickets[row.id].name,
+                    "issue_number": numbers.get(tickets[row.id].id) or f"#{tickets[row.id].sequence_id}",
                     "history": [
                         core.serialize_extension(item, workspace)
-                        for item in WorkflowExtension.objects.filter(issue_id=row.issue_id)
+                        for item in WorkflowExtension.objects.filter(issue_id=tickets[row.id].id)
                         .exclude(id=row.id)
                         .select_related("approver", "decided_by", "requested_by")
                     ],

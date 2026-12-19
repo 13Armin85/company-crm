@@ -203,7 +203,11 @@ WORKFLOW_MEMBER_PERMISSIONS = {"Workflow.View"}
 MEMBER_PERMISSIONS.update(WORKFLOW_MEMBER_PERMISSIONS)
 
 # Ticket 5: only the target-duration code is new; routing/queue reuse Routing.*.
-TICKET_PERMISSIONS = {"Ticket.TargetSet": "تعیین و تغییر مدت هدف تیکت"}
+TICKET_PERMISSIONS = {
+    "Ticket.TargetSet": "تعیین و تغییر مدت هدف تیکت",
+    "Ticket.Extension.Review": "دریافت، مشاهده و بررسی درخواست‌های افزایش مهلت تیکت",
+}
+EXPLICIT_ROUTING_PERMISSIONS = frozenset({"Ticket.Extension.Review"})
 PERMISSION_REGISTRY.update(
     {
         code: {"name": title, "description": title, "category": "Ticket", "is_delegatable": False, "is_active": True}
@@ -374,7 +378,7 @@ def bootstrap_workspace_access(workspace):
     from plane.db.models import OrganizationRole, RolePermission, UserOrganizationRole, WorkspaceMember
 
     sync_permission_catalog(workspace)
-    for key, name, codes in (("admin", "مدیر", set(PERMISSION_REGISTRY)), ("member", "عضو", MEMBER_PERMISSIONS)):
+    for key, name, codes in (("admin", "مدیر", set(PERMISSION_REGISTRY) - EXPLICIT_ROUTING_PERMISSIONS), ("member", "عضو", MEMBER_PERMISSIONS)):
         role = OrganizationRole.objects.filter(workspace=workspace, system_key=key).first()
         created = role is None
         if created:

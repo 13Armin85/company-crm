@@ -405,6 +405,7 @@ def decide_url(org, row_id):
 
 
 def test_extension_lifecycle_pending_reject_approve(org):
+    grant(org["manager"], "Ticket.Extension.Review")
     issue = started(org, at(SAT_D, 10))
     base = issue.target_at
     employee = client_for(org["employee"])
@@ -435,7 +436,8 @@ def test_extension_lifecycle_pending_reject_approve(org):
     assert "ticket.extension_rejected" in kinds and "ticket.extension_approved" in kinds
 
 
-def test_only_direct_manager_or_their_active_delegate_may_decide(org):
+def test_only_permission_holders_may_decide_and_delegation_is_not_a_grant(org):
+    grant(org["manager"], "Ticket.Extension.Review")
     issue = started(org, at(SAT_D, 10))
     row = core.request_extension(org["workspace"], org["employee"], issue.id, {"minutes": 60, "reason": "x"})
     for actor in (org["upper"], org["employee"], org["colleague"]):
@@ -450,10 +452,13 @@ def test_only_direct_manager_or_their_active_delegate_may_decide(org):
         status="scheduled",
     )
     response = client_for(org["delegate"]).post(decide_url(org, row.id), {"approve": True}, format="json")
+    assert response.status_code == 403
+    grant(org["delegate"], "Ticket.Extension.Review")
+    response = client_for(org["delegate"]).post(decide_url(org, row.id), {"approve": True}, format="json")
     assert response.status_code == 200, response.data
 
 
-def test_absent_manager_without_delegate_blocks_the_request_with_a_message(org):
+def test_missing_configured_reviewer_blocks_request_with_a_settings_message(org):
     issue = started(org, at(SAT_D, 10))
     UserAbsence.objects.create(
         workspace=org["workspace"],
@@ -464,10 +469,11 @@ def test_absent_manager_without_delegate_blocks_the_request_with_a_message(org):
     )
     response = client_for(org["employee"]).post(ext_url(org, issue), {"minutes": 60, "reason": "x"}, format="json")
     assert response.status_code == 400
-    assert "جانشین" in str(response.data)
+    assert "مجوز" in str(response.data)
 
 
 def test_unit_manager_can_edit_team_ticket_while_other_reviewers_are_read_only(org):
+    grant(org["manager"], "Ticket.Extension.Review")
     issue = started(org, at(SAT_D, 10))
     extension = core.request_extension(org["workspace"], org["employee"], issue.id, {"minutes": 60, "reason": "x"})
     rows = core.visible_ticket(org["workspace"], org["manager"], issue.id)
@@ -482,6 +488,7 @@ def test_unit_manager_can_edit_team_ticket_while_other_reviewers_are_read_only(o
     entity = EntityType.objects.get(workspace=org["workspace"], code="ticket", parent__isnull=True)
     assert record_edit_actions(entity, org["manager"], issue) == {"edit": True, "assign": False, "status": True}
     extension.recipients.add(org['outsider'])
+    grant(org["outsider"], "Ticket.Extension.Review")
     assert core.visible_ticket(org['workspace'], org['outsider'], issue.id).id == issue.id
     assert record_edit_actions(entity, org['outsider'], issue) == {"edit": False, "assign": False, "status": False}
 
@@ -530,6 +537,7 @@ def test_overdue_filter_and_payload(org):
 
 
 def test_extensions_and_delays_create_no_presence_rows(org):
+    grant(org["manager"], "Ticket.Extension.Review")
     presence, confirmations = PresenceDeclaration.objects.count(), ActivityConfirmation.objects.count()
     issue = started(org, at(SAT_D, 10))
     row = core.request_extension(org["workspace"], org["employee"], issue.id, {"minutes": 60, "reason": "x"})

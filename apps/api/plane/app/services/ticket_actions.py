@@ -10,16 +10,9 @@ from . import ticket_core as core
 
 
 def administrator_candidates(workspace):
-    """Eligible extension reviewers (the legacy API name is retained)."""
-    # Direct management members only: the management root contains the whole
-    # company beneath it, so traversing descendants would expose every employee.
-    management = OrganizationUnit.objects.filter(workspace=workspace, is_active=True, title="مدیریت")
-    sales = OrganizationUnit.objects.filter(workspace=workspace, is_active=True, title="فروش و خدمات")
-    people = OrganizationUnitMember.objects.filter(unit__in=management, is_active=True).values("user_id")
-    members = WorkspaceMember.objects.filter(workspace=workspace, is_active=True)
-    return User.objects.filter(is_active=True, is_bot=False, pk__in=members.values("member_id")).filter(
-        Q(id__in=people) | Q(id__in=management.values("manager_id")) | Q(id__in=sales.values("manager_id"))
-    ).order_by("display_name", "id").distinct()
+    """Compatibility name for permission-configured extension reviewers."""
+    from .extension_access import reviewers
+    return reviewers(workspace)
 
 
 def action_center(workspace, actor, request):
@@ -43,17 +36,8 @@ def action_center(workspace, actor, request):
 
 
 def selected_administrators(workspace, actor, values):
-    from .access_mutations import normalize_ids
-    try:
-        ids = normalize_ids(values, "recipient_ids")
-    except DjangoValidationError as exc:
-        raise ValidationError(exc.message_dict)
-    if not ids or len(ids) > 50:
-        raise ValidationError({"recipient_ids": "حداقل یک مدیر و حداکثر ۵۰ مدیر انتخاب کنید."})
-    users = list(administrator_candidates(workspace).filter(id__in=ids).exclude(id=actor.id))
-    if len(users) != len(ids):
-        raise ValidationError({"recipient_ids": "گیرنده باید از بخش مدیریت یا مدیر فروش و خدمات همین سازمان و غیر از درخواست‌کننده باشد."})
-    return users
+    from .extension_access import selected_reviewers
+    return selected_reviewers(workspace, actor, values)
 
 
 def bulk_update(workspace, actor, data, request):

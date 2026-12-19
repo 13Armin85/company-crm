@@ -134,8 +134,12 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
     ).values_list("role__system_key", flat=True))
     # Built-in administrators retain full access in their own workspace.
     if admin_override and "admin" in system_roles:
-        explanations = [{**permission, "source": "role", "granted": True} for permission in catalog]
-        return {"permissions": sorted(registry), "explanations": explanations,
+        from .permission_registry import EXPLICIT_ROUTING_PERMISSIONS
+        from .extension_access import reviewers
+        routed = set(EXPLICIT_ROUTING_PERMISSIONS) if reviewers(workspace_row, now).filter(pk=user.pk).exists() else set()
+        granted = (set(registry) - EXPLICIT_ROUTING_PERMISSIONS) | routed
+        explanations = [{**permission, "source": "role" if permission["code"] in granted else "no_access", "granted": permission["code"] in granted} for permission in catalog]
+        return {"permissions": sorted(granted), "explanations": explanations,
                 "role_grants": explanations, "is_admin": True}
     sources = {}
     for row in role_permissions(user.id, workspace_id):

@@ -77,7 +77,7 @@ export function OverdueTicketAlarm() {
         <BellRing size={23} />
         <div>
           <OverdueTicketInfo ticket={opened} />
-          <p>دلیل تأخیر و مدت تمدید را برای مدیران انتخابی ارسال کنید.</p>
+          <p>دلیل تأخیر و مدت تمدید را برای بررسی‌کنندگان تعیین‌شده در تنظیمات دسترسی ارسال کنید.</p>
         </div>
       </div>
       <ExtensionDialog key={opened.id} id={opened.id} onClose={close} bare />

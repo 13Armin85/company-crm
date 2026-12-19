@@ -6,13 +6,20 @@ const state = vi.hoisted(() => ({
   workflowError: false,
   extensionError: false,
   workflowAccess: true,
+  extensionAccess: true,
   workflowEnabled: true,
 }));
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   errorMessage: (_error: unknown, fallback: string) => fallback,
-  useWorkspaceAccess: () => ({ data: { can: (code: string) => code === "Workflow.View" && state.workflowAccess } }),
+  useWorkspaceAccess: () => ({
+    data: {
+      can: (code: string) =>
+        (code === "Workflow.View" && state.workflowAccess) ||
+        (code === "Ticket.Extension.Review" && state.extensionAccess),
+    },
+  }),
 }));
 vi.mock("../components", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../components")>()),
@@ -49,9 +56,19 @@ beforeEach(() => {
   state.workflowError = false;
   state.extensionError = false;
   state.workflowAccess = true;
+  state.extensionAccess = true;
 });
 
 describe("items awaiting my action", () => {
+  it("hides extension details when the review permission is absent", () => {
+    state.extensionAccess = false;
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <TicketExtensionInbox />
+      </MemoryRouter>
+    );
+    expect(html).toBe("");
+  });
   it("keeps ticket actions visible and skips workflow fetching for a personal reviewer", () => {
     state.workflowAccess = false;
     state.workflowError = true;

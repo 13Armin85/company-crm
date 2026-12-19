@@ -902,7 +902,8 @@ def _work_graph():
     }
 
 
-def test_extension_only_direct_manager_decides_and_old_deadline_stays_in_history(org):
+def test_extension_permission_holder_decides_and_old_deadline_stays_in_history(org):
+    grant(org["manager"], "Ticket.Extension.Review")
     workspace, manager, employee, upper = org["workspace"], org["manager"], org["employee"], org["upper"]
     _, instance = submitted(org, _work_graph())
     run = run_of(instance)
@@ -1320,13 +1321,17 @@ def test_records_without_workflow_are_unaffected(org):
 
 
 def test_inbox_lists_my_steps_and_extensions_to_decide(org):
+    grant(org["manager"], "Ticket.Extension.Review")
     workspace, manager, employee = org["workspace"], org["manager"], org["employee"]
     _, instance = submitted(org, _work_graph())
     inbox = client_for(employee).get(url(workspace, "inbox/")).data
     assert [row["instance_id"] for row in inbox["steps"]] == [str(instance.id)]
     act(employee, instance, "extension", workspace, minutes=30, reason="منتظر قطعه")
     inbox = client_for(manager).get(url(workspace, "inbox/")).data
-    assert inbox["steps"] == [] and inbox["extensions"][0]["instance_id"] == str(instance.id)
+    assert inbox["steps"] == [] and inbox["extensions"] == []
+    unified = client_for(manager).get(f"/api/workspaces/{workspace.slug}/ticket-extensions/inbox/")
+    assert unified.status_code == 200 and len(unified.data) == 1
+    assert unified.data[0]["issue_id"] == str(instance.record_id)
     assert client_for(org["upper"]).get(url(workspace, "inbox/")).data["extensions"] == []
 
 

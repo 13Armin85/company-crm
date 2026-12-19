@@ -1031,6 +1031,9 @@ def can_reassign(actor, instance, step_run, request=None):
 
 def extension_approver_ok(actor, extension, workspace, request=None, now=None):
     """Only the direct manager of the step assignee, or that manager's active delegate."""
+    if extension.step_run.instance.entity.adapter in {"ticket", "task"}:
+        from .ticket_core import approver_ok
+        return approver_ok(actor, extension, workspace, request, now)
     owner = extension.step_run.assignee or extension.requested_by
     if owner is None or actor.id == owner.id:
         return False
@@ -1663,7 +1666,7 @@ def inbox(actor, workspace, request=None, now=None):
     extensions = []
     for row in WorkflowExtension.objects.filter(
         step_run__instance__workspace=workspace, status=WorkflowExtension.Status.PENDING
-    ).select_related("step_run__instance__entity", "step_run__assignee", "requested_by"):
+    ).exclude(step_run__instance__entity__adapter__in=["ticket", "task"]).select_related("step_run__instance__entity", "step_run__assignee", "requested_by"):
         if extension_approver_ok(actor, row, workspace, request, now):
             extensions.append({**serialize_extension(row, workspace), **_inbox_item(row.step_run, workspace, now)})
     return {"steps": steps, "extensions": extensions}

@@ -26,7 +26,7 @@ PAGE_PERMISSIONS = {
     "/daily-report": ("DailyReport.Submit", "DailyReport.Team.View"),
     "/daily-report/team": ("DailyReport.Team.View", "Report.ViewAll"),
     "/support-activities": ("Issue.Edit", "Report.Team.View", "Report.ViewAll"),
-    "/workflow-inbox": ("Workflow.View", "Issue.View", "Dashboard.Personal.Manage"),
+    "/workflow-inbox": ("Ticket.Extension.Review", "Workflow.View", "Issue.View", "Dashboard.Personal.Manage"),
     "/correspondence": (),
     "/correspondence/new": (),
     "/correspondence/drafts": (),

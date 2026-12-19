@@ -1088,6 +1088,10 @@ def request_extension(workspace, actor, instance_id, data, now=None):
         raise ValidationError(
             {"target_at": f"مهلت جدید باید بعد از مهلت فعلی ({engine.fa_moment(previous, workspace)}) باشد."}
         )
+    reviewers = None
+    if instance.entity.adapter in {"ticket", "task"}:
+        from .ticket_core import extension_recipients
+        reviewers = extension_recipients(workspace, actor, run.assignee or actor, data, now)
     row = WorkflowExtension.objects.create(
         step_run=run,
         scope=scope,
@@ -1095,7 +1099,11 @@ def request_extension(workspace, actor, instance_id, data, now=None):
         previous_target_at=previous,
         requested_target_at=requested,
         reason=reason,
+        approver=reviewers[0] if reviewers else None,
+        minutes=engine.ensure_minutes(data["minutes"], "minutes") if data.get("minutes") not in (None, "") else None,
     )
+    if reviewers:
+        row.recipients.set(reviewers)
     payload = engine.serialize_extension(row, workspace)
     _decide(instance, run, "extension", actor, reason=reason, from_step=instance.current_step, data=payload)
     _bump(instance)
@@ -1107,11 +1115,15 @@ def request_extension(workspace, actor, instance_id, data, now=None):
         {"requested_target_at": payload["requested_target_at"]},
         reason,
     )
-    _, direct, _ = engine.managers_of(run.assignee or actor, workspace)
-    if direct:
+    if reviewers is not None:
+        receiver_ids = [person.id for person in reviewers]
+    else:
+        _, direct, _ = engine.managers_of(run.assignee or actor, workspace)
+        receiver_ids = [direct[0]] if direct else []
+    if receiver_ids:
         notify_members(
             workspace.id,
-            [direct[0]],
+            receiver_ids,
             actor_id=actor.id,
             sender="crm:workflow",
             entity_name="workflow",
@@ -1124,6 +1136,7 @@ def request_extension(workspace, actor, instance_id, data, now=None):
             data={
                 "crm_event": {
                     "kind": "workflow_extension",
+                    "extension_id": str(row.id),
                     "instance_id": str(instance.id),
                     "entity": instance.entity.code,
                     "record_id": str(instance.record_id),
@@ -1148,7 +1161,7 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
         raise ValidationError("این درخواست تمدید قبلاً بررسی شده است.")
     if not engine.extension_approver_ok(actor, extension, workspace, request, now):
         raise PermissionDenied(
-            "فقط مدیر مستقیم مسئول این مرحله (یا جانشین فعال او) می‌تواند درخواست تمدید را بررسی کند."
+            "مجوز بررسی درخواست افزایش مهلت این مرحله را ندارید."
         )
     approve = data.get("approve")
     if not isinstance(approve, bool):

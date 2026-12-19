@@ -176,6 +176,7 @@ export interface ExtensionPreview {
   requested_target_text: string;
   minutes: number;
   approver: { id: string; name: string; relation: string };
+  recipients?: { id: string; name: string }[];
 }
 
 export interface InboxExtension extends TicketExtension {
@@ -395,10 +396,7 @@ export function useExtensionPreview(
 ) {
   const slug = useSlug() ?? "";
   return useQuery({
-    queryKey:
-      recipients === undefined
-        ? ["ticket-extension-preview", slug, id, minutes]
-        : ["ticket-extension-preview", slug, id, minutes, recipients, duration],
+    queryKey: ["ticket-extension-preview", slug, id, minutes, recipients ?? null, duration ?? null],
     enabled: Boolean(slug && id && minutes && minutes > 0) && enabled,
     retry: false,
     queryFn: async ({ signal }) =>
@@ -412,16 +410,21 @@ export function useExtensionPreview(
   });
 }
 
-export function useTicketExtensionInbox(enabled = true) {
+export function useTicketExtensionInbox(enabled = true, status = "pending") {
   const slug = useSlug() ?? "";
   return useQuery({
-    queryKey: ["ticket-extension-inbox", slug],
+    queryKey: ["ticket-extension-inbox", slug, status],
     enabled: Boolean(slug) && enabled,
     staleTime: 10000,
     refetchInterval: enabled ? 20000 : false,
     refetchIntervalInBackground: false,
     queryFn: async ({ signal }) =>
-      (await api.get<InboxExtension[]>(`/api/workspaces/${slug}/ticket-extensions/inbox/`, { signal })).data,
+      (
+        await api.get<InboxExtension[]>(`/api/workspaces/${slug}/ticket-extensions/inbox/`, {
+          signal,
+          params: { status },
+        })
+      ).data,
   });
 }
 

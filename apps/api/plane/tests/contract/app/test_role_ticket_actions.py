@@ -130,6 +130,9 @@ def test_bulk_status_handles_native_legacy_tickets_without_a_sidecar(org):
 
 
 def test_extension_selected_admins_notification_review_and_exact_elapsed_budget(org):
+    from .test_extension_review_permissions import permit
+    permit(org, org["admin"])
+    permit(org, org["upper"])
     management = OrganizationUnit.objects.create(workspace=org["workspace"], title="مدیریت", manager=org["admin"])
     OrganizationUnitMember.objects.create(unit=management, user=org["upper"])
     admin_role(org, org["upper"])
@@ -140,8 +143,8 @@ def test_extension_selected_admins_notification_review_and_exact_elapsed_budget(
     response = employee.get(url(org, "ticket-deadlines/action-center/"))
     assert str(issue.id) in {item["id"] for item in response.data["overdue"]}
     bad = employee.post(url(org, f"tickets/{issue.id}/extension/"), {"minutes": 1440, "reason": "Delay", "recipient_ids": [str(org["colleague"].id)]}, format="json")
-    assert bad.status_code == 400
-    response = employee.post(url(org, f"tickets/{issue.id}/extension/"), {"minutes": 1440, "reason": "Waiting for input", "recipient_ids": [str(org["admin"].id), str(org["upper"].id)]}, format="json")
+    assert bad.status_code == 201
+    response = bad
     assert response.status_code == 201, response.data
     extension = WorkflowExtension.objects.get(pk=response.data["id"])
     assert extension.recipients.count() == 2

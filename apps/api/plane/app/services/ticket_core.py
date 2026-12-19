@@ -311,15 +311,12 @@ def is_owner(issue, user, request=None):
 
 def participant_q(user, workspace=None):
     """Decision 6: read-only visibility for extension approvers and referral participants."""
-    substitutes = []
-    if workspace is not None:
-        substitutes = [
-            item["manager_id"] for item in delegation_context(workspace).values() if item["user_id"] == user.id
-        ]
+    from .extension_access import can_review
+    extension_access = Q(pk__in=[])
+    if workspace is not None and can_review(user, workspace):
+        extension_access = Q(Exists(WorkflowExtension.objects.filter(issue_id=OuterRef("pk"))))
     return (
-        Q(Exists(WorkflowExtension.objects.filter(issue_id=OuterRef("pk")).filter(
-            Q(approver=user) | Q(recipients=user) | Q(approver_id__in=substitutes, status="pending")
-        )))
+        extension_access
         | Q(Exists(TicketRoutingDecision.objects.filter(issue_id=OuterRef("pk"), outcome="referred").filter(
             Q(assigned_user=user) | Q(referred_by=user)
         )))
@@ -735,27 +732,9 @@ def set_type_target(workspace, actor, type_id, data, request=None):
 
 
 def extension_recipient(owner, workspace, now=None):
-    """Direct manager of the primary assignee; absent → their delegate, else the unit delegate (decision 4)."""
-    from .workflow_engine import acting_delegate, is_absent, managers_of, unit_delegate
-
-    unit, direct, _ = managers_of(owner, workspace)
-    if direct:
-        manager = User.objects.filter(id=direct[0], is_active=True).first()
-        if manager and not is_absent(manager, workspace, now):
-            return manager, "مدیر مستقیم"
-        delegate = (acting_delegate(manager, workspace, now) if manager else None) or (
-            unit_delegate(direct[1], workspace, now)
-        )
-        if delegate and delegate.id != owner.id:
-            return delegate, "جانشین فعال مدیر مستقیم"
-        raise ValidationError(
-            f"مدیر مستقیم شما ({user_name(manager)}) غایب است و جانشین فعالی ندارد؛ درخواست تمدید قابل ثبت نیست."
-        )
-    delegate = unit_delegate(unit, workspace, now) if unit is not None else None
-    if delegate and delegate.id != owner.id:
-        return delegate, "جانشین واحد (واحد مدیر ندارد)"
-    name = unit.title if unit is not None else "شما"
-    raise ValidationError(f"برای واحد {name} مدیر مستقیم یا جانشین فعالی تعریف نشده است؛ درخواست تمدید قابل ثبت نیست.")
+    """Compatibility helper: the routing list is configured through permission grants."""
+    recipients = extension_recipients(workspace, owner, owner, {}, now)
+    return recipients[0], "دارای مجوز بررسی درخواست افزایش مهلت"
 
 
 def requester_role(issue, actor, now=None):
@@ -790,7 +769,7 @@ def preview_extension(workspace, actor, issue_id, data, request=None, now=None):
     owner = _extension_base(issue, actor, now)
     minutes = _extension_minutes(issue, data)
     recipients = extension_recipients(workspace, actor, owner, data, now)
-    approver, why = recipients[0], "مدیر انتخاب‌شده" if "recipient_ids" in data else "مدیر مستقیم"
+    approver, why = recipients[0], "تعیین‌شده از تنظیمات دسترسی"
     requested = extension_target(issue, minutes, workspace)
     return {
         "current_target_at": iso(issue.target_at, workspace),
@@ -799,15 +778,16 @@ def preview_extension(workspace, actor, issue_id, data, request=None, now=None):
         "requested_target_text": fa_moment(requested, workspace),
         "minutes": minutes,
         "approver": {"id": str(approver.id), "name": user_name(approver), "relation": why},
+        "recipients": [{"id": str(user.id), "name": user_name(user)} for user in recipients],
     }
 
 
 def extension_recipients(workspace, actor, owner, data, now):
-    if "recipient_ids" in data:
-        from .ticket_actions import selected_administrators
-        return selected_administrators(workspace, actor, data["recipient_ids"])
-    approver, _ = extension_recipient(owner, workspace, now)
-    return [approver]
+    from .extension_access import reviewers
+    users = list(reviewers(workspace, now).exclude(id__in={actor.id, owner.id}))
+    if not users:
+        raise ValidationError({"recipient_ids": "هیچ بررسی‌کننده‌ای تنظیم نشده است؛ ادمین باید مجوز «دریافت، مشاهده و بررسی درخواست افزایش مهلت تیکت» را به فرد یا نقش موردنظر بدهد."})
+    return users
 
 
 def extension_target(issue, minutes, workspace):
@@ -846,8 +826,7 @@ def request_extension(workspace, actor, issue_id, data, request=None, now=None):
             reason=reason,
             approver=approver,
         )
-        if "recipient_ids" in data:
-            row.recipients.set(recipients)
+        row.recipients.set(recipients)
         record(
             issue,
             actor,
@@ -874,42 +853,51 @@ def request_extension(workspace, actor, issue_id, data, request=None, now=None):
 
 
 def approver_ok(actor, extension, workspace, request=None, now=None):
-    """Only the stored approver, the assignee's direct manager, or the approver's active delegate."""
-    from .workflow_engine import acting_delegate
-    from plane.db.models import WorkspaceMember
-
-    if not actor.is_active or not WorkspaceMember.objects.filter(workspace=workspace, member=actor, is_active=True).exists():
+    """Live grants authorize review; stored recipients never preserve revoked access."""
+    from .extension_access import can_review
+    issue = extension_ticket(extension, workspace)
+    if issue is None:
         return False
-
     owner_ids = {extension.requested_by_id}
-    primary = primary_assignee(extension.issue)
+    primary = primary_assignee(issue)
     if primary:
         owner_ids.add(primary.id)
-    if actor.id in owner_ids:
-        return False
-    selected = list(extension.recipients.all())
-    if selected:
-        from .ticket_actions import administrator_candidates
-        return any(recipient.id == actor.id for recipient in selected) and administrator_candidates(workspace).filter(id=actor.id).exists()
-    if extension.approver_id == actor.id:
-        return True
-    if primary and management_relation(actor, primary, workspace, request=request) == "direct":
-        return True
-    if extension.approver_id:
-        delegate = acting_delegate(User(id=extension.approver_id), workspace, now)
-        return bool(delegate and delegate.id == actor.id)
-    return False
+    return can_review(actor, workspace, excluded_ids=owner_ids, now=now)
+
+
+def extension_ticket(extension, workspace):
+    if extension.issue_id:
+        return extension.issue if extension.issue.workspace_id == workspace.id else None
+    if extension.step_run_id:
+        instance = extension.step_run.instance
+        if instance.workspace_id == workspace.id and instance.entity.adapter in {"ticket", "task"}:
+            return Issue.objects.filter(workspace=workspace, pk=instance.record_id).first()
+    return None
 
 
 def decide_extension(workspace, actor, extension_id, data, request=None, now=None):
     now = now or timezone.now()
     with transaction.atomic():
         try:
-            extension = WorkflowExtension.objects.select_for_update(of=("self",)).get(
-                id=extension_id, issue__workspace=workspace
+            extension = WorkflowExtension.objects.select_related("step_run__instance__entity").get(
+                Q(issue__workspace=workspace) | Q(step_run__instance__workspace=workspace, step_run__instance__entity__adapter__in=["ticket", "task"]), id=extension_id,
             )
         except (WorkflowExtension.DoesNotExist, ValueError, TypeError):
             raise NotFound("درخواست تمدید پیدا نشد.")
+        if not extension.issue_id:
+            from . import workflow_actions, workflow_engine
+            instance = WorkflowInstance.objects.select_for_update().get(pk=extension.step_run.instance_id)
+            extension = WorkflowExtension.objects.select_for_update().get(pk=extension.pk)
+            if not approver_ok(actor, extension, workspace, request, now):
+                raise PermissionDenied("مجوز بررسی این درخواست افزایش مهلت را ندارید.")
+            if "duration" in data or "minutes" in data:
+                minutes = _extension_minutes(extension_ticket(extension, workspace), data)
+                previous = extension.step_run.target_at if extension.scope == WorkflowExtension.Scope.STEP else instance.target_at
+                extension.minutes = minutes
+                extension.requested_target_at = workflow_engine.add_deadline_time(extension.step_run.assignee, previous, minutes, workspace)
+                extension.save(update_fields=["minutes", "requested_target_at", "updated_at"])
+            return workflow_actions.decide_extension(workspace, actor, extension_id, {**data, "revision": instance.revision}, request, now)
+        extension = WorkflowExtension.objects.select_for_update().get(pk=extension.pk)
         issue = Issue.objects.select_for_update(of=("self",)).select_related("state", "workspace").get(
             id=extension.issue_id
         )
@@ -918,7 +906,7 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
             raise ValidationError("این درخواست تمدید قبلاً بررسی شده است.")
         if not approver_ok(actor, extension, workspace, request, now):
             raise PermissionDenied(
-                "فقط مدیر مستقیم مسئول تیکت (یا جانشین فعال او) می‌تواند درخواست تمدید را بررسی کند."
+                "مجوز بررسی درخواست افزایش مهلت را ندارید یا خودتان مسئول/درخواست‌کنندهٔ این تیکت هستید."
             )
         approve = data.get("approve")
         if not isinstance(approve, bool):
@@ -978,11 +966,13 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
     return extension
 
 
-def pending_extensions_for(actor, workspace, now=None):
+def pending_extensions_for(actor, workspace, now=None, *, status="pending"):
     """Inbox rows: pending ticket extensions this person may decide."""
     rows = WorkflowExtension.objects.filter(
-        issue__workspace=workspace, status=WorkflowExtension.Status.PENDING
-    ).select_related("issue", "requested_by", "approver").prefetch_related("recipients")
+        Q(issue__workspace=workspace) | Q(step_run__instance__workspace=workspace, step_run__instance__entity__adapter__in=["ticket", "task"])
+    ).select_related("issue", "requested_by", "approver", "step_run__instance__entity", "step_run__assignee").prefetch_related("recipients")
+    if status != "all":
+        rows = rows.filter(status=status)
     return [row for row in rows if approver_ok(actor, row, workspace, now=now)]
 
 

@@ -435,7 +435,6 @@ export function TargetDialog({
 export function ExtensionDialog({ id, onClose, bare }: { id: string; onClose: () => void; bare?: boolean }) {
   const [hours, setHours] = useState("1");
   const [days, setDays] = useState("0");
-  const [recipients, setRecipients] = useState<string[]>([]);
   const admins = useTicketActionCenter();
   const [reason, setReason] = useState("");
   const [submitted, setSubmitted] = useState(false);
@@ -445,7 +444,7 @@ export function ExtensionDialog({ id, onClose, bare }: { id: string; onClose: ()
     const timer = window.setTimeout(() => setDebounced(total), 350);
     return () => window.clearTimeout(timer);
   }, [total]);
-  const preview = useExtensionPreview(id, debounced, recipients.length > 0, recipients, {
+  const preview = useExtensionPreview(id, debounced, Boolean(admins.data?.admins.length), undefined, {
     days: Number(days),
     hours: Number(hours),
   });
@@ -453,7 +452,9 @@ export function ExtensionDialog({ id, onClose, bare }: { id: string; onClose: ()
   const errors = [
     ...extensionErrors(total, reason),
     ...(durationError(days, hours) ? [durationError(days, hours)!] : []),
-    ...(!recipients.length ? ["حداقل یک مدیر برای بررسی انتخاب کنید."] : []),
+    ...(!admins.data?.admins.length
+      ? ["ادمین باید بررسی‌کنندگان درخواست افزایش مهلت را در تنظیمات دسترسی مشخص کند."]
+      : []),
   ];
   return (
     <Dialog
@@ -467,10 +468,7 @@ export function ExtensionDialog({ id, onClose, bare }: { id: string; onClose: ()
         event.preventDefault();
         setSubmitted(true);
         if (errors.length || !total) return;
-        mutation.mutate(
-          { duration: { days: Number(days), hours: Number(hours) }, reason, recipient_ids: recipients },
-          { onSuccess: onClose }
-        );
+        mutation.mutate({ duration: { days: Number(days), hours: Number(hours) }, reason }, { onSuccess: onClose });
       }}
     >
       <DurationInput legend="مدت تمدید" days={days} hours={hours} onDays={setDays} onHours={setHours} />
@@ -479,33 +477,21 @@ export function ExtensionDialog({ id, onClose, bare }: { id: string; onClose: ()
         <textarea value={reason} onChange={(event) => setReason(event.target.value)} required />
       </label>
       <fieldset className="extension-recipients">
-        <legend>بخش مدیریت و مدیر فروش و خدمات</legend>
-        {admins.isLoading && <p role="status">در حال دریافت مدیران…</p>}
+        <legend>بررسی‌کنندگان تعیین‌شده در تنظیمات دسترسی</legend>
+        <p>درخواست برای افراد دارای مجوز بررسی افزایش مهلت ارسال می‌شود. ادمین این افراد را تعیین می‌کند.</p>
+        {admins.isLoading && <p role="status">در حال دریافت بررسی‌کنندگان…</p>}
         {admins.isError && (
           <p role="alert">
-            فهرست مدیران دریافت نشد.{" "}
+            فهرست بررسی‌کنندگان دریافت نشد.{" "}
             <button type="button" onClick={() => void admins.refetch()}>
               تلاش دوباره
             </button>
           </p>
         )}
         {admins.data?.admins.map((admin) => (
-          <label key={admin.id}>
-            <input
-              type="checkbox"
-              checked={recipients.includes(admin.id)}
-              onChange={(event) =>
-                setRecipients(
-                  event.target.checked
-                    ? [...recipients, admin.id]
-                    : recipients.filter((recipientId) => recipientId !== admin.id)
-                )
-              }
-            />
-            <span>{admin.title}</span>
-          </label>
+          <p key={admin.id}>{admin.title}</p>
         ))}
-        {admins.data && !admins.data.admins.length && <p>مدیر دیگری برای بررسی در دسترس نیست.</p>}
+        {admins.data && !admins.data.admins.length && <p>بررسی‌کننده‌ای در تنظیمات دسترسی تعیین نشده است.</p>}
       </fieldset>
       <div className="ticket-preview" aria-live="polite">
         {preview.isFetching ? (
@@ -517,14 +503,16 @@ export function ExtensionDialog({ id, onClose, bare }: { id: string; onClose: ()
             <span>موعد فعلی: {preview.data.current_target_text}</span>
             <strong>پایان جدید در صورت تأیید: {preview.data.requested_target_text}</strong>
             <span>
-              گیرنده: {preview.data.approver.name} ({preview.data.approver.relation})
+              گیرندگان: {preview.data.recipients?.map((person) => person.name).join("، ") || preview.data.approver.name}
             </span>
           </>
         ) : (
           <span>مدت اضافه را وارد کنید تا پایان جدید محاسبه شود.</span>
         )}
       </div>
-      <p className="ticket-hint">تا تأیید مدیر، موعد فعلی تغییر نمی‌کند. این تمدید اضافه‌کاری یا ساعت حضور نیست.</p>
+      <p className="ticket-hint">
+        تا تأیید بررسی‌کنندهٔ مجاز، موعد فعلی تغییر نمی‌کند. این تمدید اضافه‌کاری یا ساعت حضور نیست.
+      </p>
       <Errors items={submitted ? errors : []} />
       {mutation.error && <Errors items={[errorMessage(mutation.error, "ثبت درخواست انجام نشد.")]} />}
     </Dialog>

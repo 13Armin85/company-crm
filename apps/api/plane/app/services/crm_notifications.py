@@ -86,10 +86,22 @@ def filter_notification_batch(rows):
     return [row for row in rows if not required_preferences(row.sender, row.data).intersection(disabled.get(str(row.receiver_id), set()))]
 
 
-def _may_view_notification(user, workspace_id, entity_name, entity_id):
+def _may_view_notification(user, workspace_id, entity_name, entity_id, sender="", data=None):
     """Check the source before creating a CRM notification or copying its text."""
     if not entity_id:
         return True
+    extension_id = ((data or {}).get("crm_event") or {}).get("extension_id")
+    if extension_id and sender in {"crm:ticket:extension", "crm:workflow"}:
+        from plane.db.models import WorkflowExtension, Workspace
+        from .ticket_core import approver_ok, extension_ticket
+        try:
+            extension = WorkflowExtension.objects.select_related("issue", "step_run__instance__entity", "step_run__assignee").filter(id=extension_id).first()
+        except (ValueError, TypeError):
+            extension = None
+        workspace = Workspace.objects.get(pk=workspace_id)
+        issue = extension_ticket(extension, workspace) if extension else None
+        if issue and str(issue.id) == str(entity_id) and approver_ok(user, extension, workspace):
+            return True
     if entity_name == "issue":
         from rest_framework.exceptions import NotFound, PermissionDenied
 
@@ -167,7 +179,7 @@ def notify_members(
         users = User.objects.in_bulk(receiver_ids)
         receiver_ids = [
             user_id for user_id in receiver_ids
-            if user_id in users and _may_view_notification(users[user_id], workspace_id, entity_name, entity_id)
+            if user_id in users and _may_view_notification(users[user_id], workspace_id, entity_name, entity_id, sender, data)
         ]
     return Notification.objects.bulk_create(
         [

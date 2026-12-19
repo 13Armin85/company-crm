@@ -11,6 +11,7 @@ pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
 def pending(org):
+    grant(org["upper"], "Ticket.Extension.Review")
     w, owner, reviewer = org['workspace'], org['employee'], org['upper']
     unit=OrganizationUnit.objects.create(workspace=w,title='مدیریت',manager=org['admin'])
     OrganizationUnitMember.objects.create(unit=unit,user=reviewer)
@@ -41,7 +42,7 @@ def test_selected_reviewer_sees_personal_action_and_can_review_without_workflow_
     assert review.status_code==200 and review.data['can_decide']
     assert review.data['title']==issue.name
     assert client_for(org['colleague']).get(path).status_code==403
-    assert client_for(org['admin']).get(base+'ticket-extensions/inbox/').data==[]
+    assert client_for(org['admin']).get(base+'ticket-extensions/inbox/').status_code==403
     approved=client.post(path,{'approve':True,'minutes':180},format='json')
     assert approved.status_code==200,approved.data
     assert client.get(base+'ticket-extensions/inbox/').data==[]

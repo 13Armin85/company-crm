@@ -13,19 +13,21 @@ from plane.app.services.entity_issue_types import phone_interval, _with_phone_re
 from plane.app.services.ticket_actions import administrator_candidates, selected_administrators
 from plane.authentication.middleware.session import SessionMiddleware
 from plane.db.models import OrganizationUnit, OrganizationUnitMember, WorkflowExtension
-from .test_ticket_five import org, ticket
+from .test_ticket_five import org, ticket, grant
 from .test_entity_engine import engine
 
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
-def test_extension_recipients_are_management_members_and_sales_manager_not_all_descendants(org):
+def test_extension_recipients_follow_grants_instead_of_management_or_sales_titles(org):
     workspace = org['workspace']
     management = OrganizationUnit.objects.create(workspace=workspace, title='مدیریت', manager=org['admin'])
     OrganizationUnitMember.objects.create(unit=management, user=org['upper'])
     sales = OrganizationUnit.objects.create(workspace=workspace, title='فروش و خدمات', parent=management, manager=org['manager'])
     OrganizationUnitMember.objects.create(unit=sales, user=org['employee'])
-    assert set(administrator_candidates(workspace).values_list('id', flat=True)) == {org[k].id for k in ['admin','upper','manager']}
+    assert not administrator_candidates(workspace).exists()
+    grant(org["manager"], "Ticket.Extension.Review")
+    assert set(administrator_candidates(workspace).values_list('id', flat=True)) == {org['manager'].id}
     assert selected_administrators(workspace, org['employee'], [str(org['manager'].id)]) == [org['manager']]
     with pytest.raises(ValidationError):selected_administrators(workspace, org['employee'], [str(org['colleague'].id)])
     row = ticket(org, org['employee'])

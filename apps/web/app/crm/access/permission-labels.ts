@@ -22,6 +22,7 @@ const categories: Record<string, string> = {
   Referral: "ارجاع",
   Project: "پروژه‌ها",
   Issue: "کارها",
+  Ticket: "مهلت و اقدامات تیکت",
   Dashboard: "داشبورد",
   Assistant: "جست و جوی هوشمند",
   Routing: "مسیریابی",
@@ -64,6 +65,7 @@ const actions: Record<string, string> = {
   "Queue.View": "مشاهده صف",
   "Queue.ViewAll": "مشاهده همه صف‌ها",
   "Queue.Claim": "دریافت از صف",
+  "Extension.Review": "دریافت، مشاهده و بررسی درخواست افزایش مهلت",
 };
 const persianText = (value: string) => value.trim().length > 0 && !/[a-z]/i.test(value);
 
