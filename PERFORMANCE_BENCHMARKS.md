@@ -1,5 +1,19 @@
 # Performance benchmarks — 2026-12-16
 
+## Work-table follow-up — 2026-12-19
+
+The completed synthetic before/after matrix covers 1,000, 10,000, 50,000 and
+100,000 tickets with 10, 25, 50 and 100 concurrent connections. Responses,
+ordering and totals matched. At 100,000 tickets, one measured page-ID query fell
+from 1239.40ms to 351.06ms; at 100 connections the observed request P95 fell from
+55594.3ms to 26054.0ms. Saturated latency remains above the 500ms objective.
+These are in-process native PostgreSQL/Django samples, not production HTTP SLAs.
+The 100,000-record comparison was repeated with a 30-second test connection
+timeout after the first exercise hit its five-second connection limit.
+Full metrics, caveats, warm role samples and plans are in
+[`docs/work-table-performance-20261219.fa.md`](docs/work-table-performance-20261219.fa.md)
+and [`docs/benchmarks/work-table-20261219.json`](docs/benchmarks/work-table-20261219.json).
+
 ## Active chart roster follow-up
 
 Fresh read-only profiles used the same target database, one CPU, three roles and
