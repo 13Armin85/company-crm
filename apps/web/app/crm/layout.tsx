@@ -43,6 +43,7 @@ import { ShellNavigation } from "./app-shell";
 import { HeaderTools } from "./components/header-tools";
 import { PwaInstallAction, PwaInstallPrompt } from "../pwa/provider";
 import { PageHelp } from "./components/page-help";
+import { AccountLoading } from "./components/account-loading";
 import "../../styles/ui-polish.css";
 
 function AppLayout() {
@@ -502,9 +503,7 @@ export function AuthenticationBoundary() {
             />
           </main>
         ) : (
-          <main className="access-loading" role="status">
-            در حال بررسی حساب…
-          </main>
+          <AccountLoading />
         ))}
       <div hidden={pending} aria-hidden={pending} inert={pending}>
         {user && verifiedLocation !== undefined && (

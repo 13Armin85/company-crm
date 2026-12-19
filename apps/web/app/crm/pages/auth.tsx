@@ -5,6 +5,7 @@ import { ArrowLeft, LockKeyhole } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
 import { BrandLogo } from "@plane/ui";
 import { PageHelp } from "../components/page-help";
+import { AccountLoading } from "../components/account-loading";
 
 const authErrors: Record<string, string> = {
   USER_DOES_NOT_EXIST: "حساب کاربری پیدا نشد.",
@@ -48,12 +49,7 @@ export default function AuthPage() {
       });
     return () => controller.abort();
   }, [navigate]);
-  if (checking)
-    return (
-      <main className="access-loading" role="status">
-        در حال بررسی حساب…
-      </main>
-    );
+  if (checking) return <AccountLoading />;
   return (
     <main className="auth-page">
       <div className="auth-help-corner">
