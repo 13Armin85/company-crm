@@ -1,5 +1,24 @@
 # Performance changes — 2026-12-16
 
+## Work tables and workflow follow-up — 2026-12-19
+
+The work table selects authorized page IDs before projecting assignment-history
+flags. Correlated assignment/activity/notification probes therefore run while
+hydrating the page, rather than inside the DISTINCT query before LIMIT. The
+original visibility predicates, deduplication, ordering and total counts remain.
+Already hydrated native rows supply categories, type defaults and deadline
+badges; rich descriptions remain deferred. Managed-person sets are reused only
+within a read request, with copies returned to callers and no persistent cache.
+Sampled monitoring adds fixed technical stage timings without SQL or user data.
+
+Separate correctness changes use a full company workday for day budgets, keep
+Thursday's actual four-hour capacity, repair imported numbering counters without
+renumbering saved records, and let published workflows resolve active recipients
+without granting general project membership. Their current ticket scope is
+explicitly bounded by the active workflow assignment. Administrative project
+context inputs retain the native ticket's status scope. See the release report
+in `docs/work-table-performance-20261219.fa.md` for final measurements and limits.
+
 ## Organization filter follow-up
 
 The subsequent roster correction also limits cards and role options to people

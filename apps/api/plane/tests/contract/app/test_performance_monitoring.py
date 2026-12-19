@@ -7,6 +7,7 @@ from django.http import HttpResponse, StreamingHttpResponse
 from django.test import RequestFactory, override_settings
 
 from plane.middleware.performance import PerformanceMiddleware
+from plane.middleware.performance import performance_stage
 
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
@@ -50,3 +51,16 @@ def test_monitoring_does_not_consume_exports_or_expose_headers():
     assert "Server-Timing" not in result
     assert log.call_args.kwargs["extra"]["performance"]["response_bytes"] is None
     assert b"".join(result.streaming_content) == b"private export"
+
+
+@override_settings(CRM_PERFORMANCE_SAMPLE_RATE=1, CRM_PERFORMANCE_HEADERS=False)
+def test_fixed_stage_metrics_work_through_a_drf_request_without_private_values():
+    from rest_framework.request import Request
+    def respond(raw):
+        with performance_stage(Request(raw), "serialization"):
+            return HttpResponse("ok")
+    with patch("plane.middleware.performance.logger.info") as log:
+        PerformanceMiddleware(respond)(RequestFactory().get('/api/test/'))
+    metrics = log.call_args.kwargs['extra']['performance']
+    assert set(metrics['stages_ms']) == {'serialization'}
+    assert metrics['stages_ms']['serialization'] >= 0

@@ -230,12 +230,20 @@ def instance_of(row):
 def managed_user_ids(actor, workspace, request=None):
     """People below ``actor`` in the organization (direct or indirect), from the shared manager scope."""
     from .access_control import _org_scope
+    from .entity_schema import schema_request_cache
+
+    cache = schema_request_cache.get()
+    key = ("managed-user-ids", str(actor.id), str(workspace.id))
+    if cache is not None and key in cache:
+        return set(cache[key])
 
     _, target_units = _org_scope(workspace, request)
     result = set()
     for user_id in target_units:
         if management_relation(actor, User(id=user_id), workspace, request=request):
             result.add(user_id)
+    if cache is not None:
+        cache[key] = frozenset(result)
     return result
 
 

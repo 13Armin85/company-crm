@@ -92,7 +92,8 @@ def paginate(request, items, serialize, extra=None):
             if items.query.distinct and not items.query.distinct_fields and not items.query.group_by
             else items
         )
-        count = count_rows.count()
+        from plane.middleware.performance import performance_call
+        count = performance_call(request, "counts", count_rows.count)
     pages = max(1, ceil(count / size))
     page = min(page, pages)
     chunk = items[(page - 1) * size : page * size]

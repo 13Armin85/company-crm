@@ -1734,7 +1734,10 @@ def deadline_states(issues, workspace, now=None, clocks=None):
     now = now or timezone.now()
     issues = list(issues)
     clocks = clock_snapshots(issues, workspace, now) if clocks is None else clocks
-    defaults = dict(IssueType.objects.filter(id__in={row.type_id for row in issues if row.type_id}).values_list('id','target_minutes'))
+    defaults = {row.type_id: row.type.target_minutes for row in issues if row.type_id and "type" in row._state.fields_cache}
+    missing = {row.type_id for row in issues if row.type_id and row.type_id not in defaults}
+    if missing:
+        defaults.update(IssueType.objects.filter(id__in=missing).values_list('id','target_minutes'))
     result = {}
     for issue in issues:
         minutes = issue.target_minutes or defaults.get(issue.type_id)
@@ -1764,13 +1767,13 @@ def _uuid_or_none(value):
         return None
 
 
-def deadline_badges(issue_ids, workspace, now=None):
+def deadline_badges(issue_ids, workspace, now=None, *, rows=None):
     """Compact deadline state for a page of list/kanban rows (bounded by the page size)."""
     now = now or timezone.now()
-    rows = list(
+    rows = list(rows) if rows is not None else list(
         Issue.objects.filter(id__in=[i for i in issue_ids if i], workspace=workspace).select_related(
             "state", "workspace", "type"
-        ).defer("description_html", "description_binary", "description_stripped")
+        ).defer("description_html", "description_json", "description_binary", "description_stripped")
     )
     from .ticket_clock import clock_snapshots
     clocks = clock_snapshots(rows, workspace, now)

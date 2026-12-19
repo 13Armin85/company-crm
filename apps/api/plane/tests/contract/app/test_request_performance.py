@@ -37,6 +37,26 @@ def test_repeated_page_permission_checks_do_not_repeat_database_work(org):
         schema_request_cache.reset(token)
 
 
+def test_managed_people_are_reused_only_inside_a_read_request(org):
+    from unittest.mock import patch
+    from plane.app.services import leave_requests
+    from plane.db.models import OrganizationUnitMember
+
+    token = schema_request_cache.set({})
+    try:
+        expected = leave_requests.managed_user_ids(org['manager'],org['workspace'])
+        with patch.object(leave_requests,'management_relation',wraps=leave_requests.management_relation) as relation:
+            reused = leave_requests.managed_user_ids(org['manager'],org['workspace'])
+            assert reused == expected
+            reused.clear()
+            assert leave_requests.managed_user_ids(org['manager'],org['workspace']) == expected
+            relation.assert_not_called()
+    finally:
+        schema_request_cache.reset(token)
+    OrganizationUnitMember.objects.filter(unit=org['team'],user=org['employee']).update(is_active=False)
+    assert org['employee'].pk not in leave_requests.managed_user_ids(org['manager'],org['workspace'])
+
+
 def test_record_page_query_count_does_not_grow_with_each_row(org):
     from plane.db.models import EntityRecord
 

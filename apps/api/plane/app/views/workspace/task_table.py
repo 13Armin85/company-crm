@@ -25,6 +25,7 @@ from plane.app.services.task_visibility import visible_issues, personal_issue_q
 from plane.app.views.base import BaseAPIView
 from plane.app.services.work_table_serialization import serialize_work_rows
 from plane.app.services.work_groups import filter_work_group
+from plane.middleware.performance import performance_call, performance_stage
 from plane.db.models import Issue, IssueActivity, IssueAssignee, Notification, Project, Workspace, TicketRoutingDecision
 
 STANDALONE_STATUS = {
@@ -87,6 +88,10 @@ def _search(raw):
 class TaskTableEndpoint(BaseAPIView):
     read_only_post = True
 
+    def initial(self, request, *args, **kwargs):
+        with performance_stage(request, "authentication"):
+            return super().initial(request, *args, **kwargs)
+
     def post(self, request, slug):
         # Body transport keeps Persian column titles and large filter selections out
         # of URL/request-line limits; the exact same read/visibility path handles it.
@@ -114,13 +119,15 @@ class TaskTableEndpoint(BaseAPIView):
         flat_tabs = request.query_params.get("tabs") == "unified"
         column_filters = parse_filters(request)
         options_for = request.query_params.get("options_for")
-        ensure_column_access(user, slug, set(column_filters) | ({options_for} if options_for else set()))
+        performance_call(request, "permission", ensure_column_access, user, slug, set(column_filters) | ({options_for} if options_for else set()))
         project_ids = _identifier_values(request, "project_ids", WORKSPACE_TASKS)
         assignee_ids = _identifier_values(request, "assignee_ids", UNASSIGNED)
         search = request.query_params.get("q", "").strip()
         if len(search) > 300 or len(search.split()) > 20:
             raise ValidationError({"q": "جست‌وجو حداکثر ۳۰۰ نویسه و ۲۰ واژه باشد."})
         admin = is_workspace_administrator(user, slug) or has_permission(user, slug, "Role.Permission.Assign", request=request)
+        can_view_all = any(has_permission(user, slug, code, request=request) for code in ("Issue.ViewAll", "Issue.ViewUnprojected", "Issue.ViewManagedProjects"))
+        view = request.query_params.get("view", "all") if can_view_all else "mine"
         sent_ids = TicketRoutingDecision.objects.filter(issue__workspace__slug=slug, outcome="referred", referred_by=user).values("issue_id")
         all_referred_ids = TicketRoutingDecision.objects.filter(issue__workspace__slug=slug, outcome="referred").values("issue_id")
         assigned_to_me = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=user)
@@ -139,11 +146,11 @@ class TaskTableEndpoint(BaseAPIView):
             ))
         )
         assigned = Q(Exists(assigned_to_me))
-        rows = visible_issues(
+        rows = performance_call(request, "visibility", visible_issues,
             Issue.objects.filter(workspace__slug=slug, is_draft=False, project__deleted_at__isnull=True),
-            user, slug, request=request,
+            user, slug, request=request, personal_only=flat_tabs and view == "mine",
         )
-        rows = filter_work_group(rows, request.query_params.get("work_group"), slug)
+        rows = performance_call(request, "filtering", filter_work_group, rows, request.query_params.get("work_group"), slug)
         raw_drilldown = request.query_params.get("dashboard_filter")
         dashboard_view = request.query_params.get("dashboard_view")
         if raw_drilldown or dashboard_view:
@@ -162,15 +169,11 @@ class TaskTableEndpoint(BaseAPIView):
             rows = rows.filter(pk__in=ticket_drilldown_ids(request, workspace, drilldown, dashboard_view))
         if not flat_tabs:
             rows = rows.exclude(state__group="triage")
-        can_view_all = any(has_permission(user, slug, code, request=request) for code in ("Issue.ViewAll", "Issue.ViewUnprojected", "Issue.ViewManagedProjects"))
-        view = request.query_params.get("view", "all") if can_view_all else "mine"
         today = parse_day(request.query_params.get("today")) or timezone.localdate()
         received = assigned & ~Q(created_by=user) & ~DONE & ~ARCHIVED
         in_progress = Q(project__isnull=True, status="in_progress") | Q(project__isnull=False, state__name="در حال انجام")
         if flat_tabs:
             rows = rows.exclude(ARCHIVED)
-            if view == "mine":
-                rows = rows.filter(personal_issue_q(user, slug))
             closed = closed_work_q()
             tab_filters = {
                 "all": Q(),
@@ -201,7 +204,7 @@ class TaskTableEndpoint(BaseAPIView):
                 "today": open_rows & Q(target_date__isnull=False, target_date__lte=today),
                 "upcoming": open_rows & (Q(target_date__isnull=True) | Q(target_date__gt=today)),
             }
-            counts = count_by_filters(rows, {
+            counts = performance_call(request, "counts", count_by_filters, rows, {
                 **tab_filters,
                 "completed_week": mine & Q(completed_at__gte=timezone.now() - timedelta(days=7)),
             }) if include_counts else {}
@@ -220,7 +223,7 @@ class TaskTableEndpoint(BaseAPIView):
                 }
             )
             extra = {}
-            counts = count_by_filters(rows, tab_filters) if include_counts else {}
+            counts = performance_call(request, "counts", count_by_filters, rows, tab_filters) if include_counts else {}
         extra["tab_counts"] = counts
         tab = request.query_params.get("tab", "")
         if flat_tabs and tab == "waiting_customer":
@@ -249,10 +252,10 @@ class TaskTableEndpoint(BaseAPIView):
         rows = rows.filter(deadline_q(request, "target_date", completed=DONE))
         if search:
             rows = rows.filter(pk__in=rows.filter(_search(search)).values("pk"))
-        rows = apply_filters(rows, column_filters, exclude=options_for, request=request, workspace=slug)
+        rows = performance_call(request, "filtering", apply_filters, rows, column_filters, exclude=options_for, request=request, workspace=slug)
         if flat_tabs:
             if include_counts and not options_for:
-                extra["tab_counts"] = count_by_filters(rows, tab_filters)
+                extra["tab_counts"] = performance_call(request, "counts", count_by_filters, rows, tab_filters)
             rows = rows.filter(selected_tab)
         if options_for:
             return Response(column_options(rows, options_for, request, workspace=slug), headers={"Cache-Control": "private, no-store"})
@@ -261,7 +264,7 @@ class TaskTableEndpoint(BaseAPIView):
         from plane.app.services.ticket_core import preset_counts, preset_filter
 
         if include_counts and not flat_tabs:
-            extra["preset_counts"] = preset_counts(rows, user)
+            extra["preset_counts"] = performance_call(request, "counts", preset_counts, rows, user)
         if counts_only:
             return Response({"results": [], "count": 0, "page": 1, "pages": 1, "page_size": 10, **extra, "is_admin": admin}, headers={"Cache-Control": "private, no-store"})
         preset = request.query_params.get("preset", "")
@@ -271,8 +274,12 @@ class TaskTableEndpoint(BaseAPIView):
 
         project_states = {}
         def serialize(chunk):
-            chunk = list(chunk.only("id").annotate(was_assigned_to_me=was_assigned))
-            return serialize_work_rows(chunk, user, slug, project_states)
+            with performance_stage(request, "pagination"):
+                # DISTINCT must not evaluate three correlated history predicates
+                # for every matching ticket before LIMIT. Project those flags
+                # only while hydrating the already-authorized page below.
+                chunk = list(chunk.only("id"))
+            return performance_call(request, "serialization", serialize_work_rows, chunk, user, slug, project_states, assignment_history=was_assigned)
 
         if exporting:
             from plane.app.services.work_table_export import work_table_csv
