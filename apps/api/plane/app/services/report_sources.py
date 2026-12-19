@@ -428,8 +428,9 @@ def build_daily_reports(ctx):
         items, report = row["items"], row["report"]
         blockers = [i for i in items if i.kind == DailyReportItem.Kind.BLOCKER and not i.needs_help]
         help_ = [i for i in items if i.kind == DailyReportItem.Kind.BLOCKER and i.needs_help]
-        done = [i.text for i in items if i.kind == DailyReportItem.Kind.DONE]
-        in_progress = [i.text for i in items if i.kind == DailyReportItem.Kind.IN_PROGRESS]
+        done = [i.text for i in items if reports.item_kind(i) == DailyReportItem.Kind.DONE]
+        in_progress = [i.text for i in items if reports.item_kind(i) == DailyReportItem.Kind.IN_PROGRESS]
+        phone = [i.text for i in items if reports.item_kind(i) == DailyReportItem.Kind.PHONE]
         next_steps = [i.text for i in items if i.kind == DailyReportItem.Kind.NEXT_STEP]
         rows.append(
             {
@@ -442,11 +443,13 @@ def build_daily_reports(ctx):
                 "is_late": bool(report and report.is_late),
                 "done_count": len(done),
                 "in_progress_count": len(in_progress),
+                "phone_count": len(phone),
                 "next_step_count": len(next_steps),
                 "blocker_count": len(blockers),
                 "help_count": len(help_),
                 "done": " | ".join(done),
                 "in_progress": " | ".join(in_progress),
+                "phone": " | ".join(phone),
                 "next_steps": " | ".join(next_steps),
                 "blockers": " | ".join(i.text for i in blockers),
                 "help": " | ".join(i.text for i in help_),
@@ -494,11 +497,13 @@ DAILY_REPORTS = Source(
         Field("is_late", "دیرهنگام", "bool", group=True, method="نخستین ثبت پس از مهلت تنظیم‌شدهٔ همان روز"),
         Field("done_count", "تعداد انجام‌شده", "number", agg=True),
         Field("in_progress_count", "تعداد در حال انجام", "number", agg=True),
+        Field("phone_count", "تعداد تماس تلفنی", "number", agg=True),
         Field("next_step_count", "تعداد گام بعدی", "number", agg=True),
         Field("blocker_count", "تعداد مانع", "number", agg=True),
         Field("help_count", "تعداد نیاز به کمک", "number", agg=True),
         Field("done", "کارهای انجام‌شده", "text"),
         Field("in_progress", "کارهای در حال انجام", "text"),
+        Field("phone", "تماس‌های تلفنی", "text"),
         Field("next_steps", "گام‌های بعدی", "text"),
         Field("blockers", "مانع‌ها", "text"),
         Field("help", "نیاز به کمک", "text"),
@@ -519,6 +524,7 @@ DAILY_REPORTS = Source(
             "submitted_at",
             "done",
             "in_progress",
+            "phone",
             "blocker_count",
             "help_count",
             "blockers",
@@ -572,7 +578,7 @@ def build_daily_report_items(ctx):
                     "status": day["status"],
                     "submitted_at": report.submitted_at if report and report.status == "submitted" else None,
                     "recorded_at": item.created_at,
-                    "kind": item.kind,
+                    "kind": reports.item_kind(item),
                     "text": item.text,
                     "needs_help": item.needs_help,
                     "ticket": ticket["number"] if ticket else "",

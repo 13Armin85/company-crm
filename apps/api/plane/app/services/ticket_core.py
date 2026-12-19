@@ -1340,7 +1340,6 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
         validate_other_assignees(actor, workspace, [target.id])
         if not can_refer_to(workspace, actor, target, request):
             raise ValidationError({"user_id": "یک عضو دیگر را به عنوان گیرنده انتخاب کنید."})
-        _check_project_member(issue, target)
         from .production_deadline import require_production_deadline
 
         _set_schedule(issue, actor, data, reason)
@@ -1374,6 +1373,8 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
         workflow_handled = entity is not None and ticket_referral(
             entity, issue, actor, target, reason, request, data.get("workflow_transition"), advance=not reclaim,
         )
+        if not workflow_handled:
+            _check_project_member(issue, target)
         status_value = data.get("status")
         if status_value is not None:
             status = status_payload(issue, actor, request)

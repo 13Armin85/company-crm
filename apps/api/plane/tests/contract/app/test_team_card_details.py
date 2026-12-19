@@ -5,6 +5,14 @@ from .test_ticket_five import org, ticket, grant, client_for
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
+@pytest.fixture(autouse=True)
+def programmer_roles(org):
+    from plane.db.models import OrganizationRole, UserOrganizationRole
+    role = OrganizationRole.objects.create(workspace=org["workspace"], name="برنامه نویس شهرسازی")
+    for key in ["employee", "colleague", "delegate"]:
+        UserOrganizationRole.objects.create(workspace=org["workspace"], user=org[key], role=role)
+
+
 def path(org, suffix=""):
     return f"/api/workspaces/{org['workspace'].slug}/dashboard/team/{suffix}"
 

@@ -410,9 +410,11 @@ def team_cards(workspace, manager, request=None, options=None):
         raise PermissionDenied("به کارت‌های این پروژه دسترسی ندارید.")
     project_ids = [selected] if selected else project_ids
     units, memberships, paths = organization_memberships(workspace)
+    unrestricted_units = user_ids is None and project_ids is None
     organization_roles = [{"role_id": row.id, "role__name": row.name} for row in OrganizationRole.objects.filter(workspace=workspace, is_active=True)]
     programming_role_ids = {rid for tab in programming_role_tabs(organization_roles) for rid in tab["role_ids"]}
     role_roster_ids = set(UserOrganizationRole.objects.filter(workspace=workspace, is_active=True, role_id__in=programming_role_ids).values_list("user_id", flat=True))
+    user_ids = role_roster_ids if user_ids is None else role_roster_ids.intersection(user_ids)
     cards = idle_company_cards(
         workspace, project_ids=project_ids, user_ids=user_ids, organization=(units, memberships, paths), role_roster_ids=role_roster_ids, include_busy=True,
     )
@@ -420,7 +422,7 @@ def team_cards(workspace, manager, request=None, options=None):
     people_ids = set(people.values_list("member_id", flat=True))
     visible_units = (
         set(units)
-        if user_ids is None and project_ids is None
+        if unrestricted_units
         else {ancestor for uid in people_ids for key in memberships[uid] for ancestor in paths[key]}
     )
     role_choices = (

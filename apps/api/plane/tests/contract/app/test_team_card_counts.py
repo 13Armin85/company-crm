@@ -10,6 +10,14 @@ from .test_ticket_five import org, ticket, grant, client_for
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
+@pytest.fixture(autouse=True)
+def programmer_roles(org):
+    from plane.db.models import OrganizationRole, UserOrganizationRole
+    role = OrganizationRole.objects.create(workspace=org["workspace"], name="برنامه نویس شهرسازی")
+    for key in ["employee", "colleague"]:
+        UserOrganizationRole.objects.create(workspace=org["workspace"], user=org[key], role=role)
+
+
 def test_counts_use_current_assignments_and_real_deadlines(org):
     user, now = org["employee"], timezone.now()
     first = ticket(org, user, status="todo")

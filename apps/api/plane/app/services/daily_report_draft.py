@@ -130,7 +130,7 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
         result.append(
             {
                 "key": f"issue:{issue.id}",
-                "kind": "done" if category == DONE else "in_progress",
+                "kind": "phone" if interval else "done" if category == DONE else "in_progress",
                 "text": summary,
                 "source_kind": "issue",
                 "source_id": str(issue.id),

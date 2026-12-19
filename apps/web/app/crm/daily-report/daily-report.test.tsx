@@ -208,9 +208,18 @@ describe("daily report — form", () => {
 
   it("reuses telephone times on the report day and sends them without re-entry", () => {
     const interval = { starts_at: "2027-01-09T09:15:00+03:30", ends_at: "2027-01-09T10:05:00+03:30" };
-    const kept = itemFromSuggestion({ ...suggestion, ...interval });
+    const kept = itemFromSuggestion({ ...suggestion, ...interval, kind: "phone", time_source: "phone" });
     expect(kept).toMatchObject({ start_time: "09:15", end_time: "10:05" });
-    expect(savePayload([kept], undefined, true).items[0]).toMatchObject({ start_time: "09:15", end_time: "10:05" });
+    expect(savePayload([kept], undefined, true).items[0]).toMatchObject({
+      kind: "phone",
+      start_time: "09:15",
+      end_time: "10:05",
+    });
+    const phoneSection = render(<ItemSection kind="phone" items={[kept]} onChange={noop} onSearch={noop} />);
+    expect(phoneSection).toContain('aria-label="تماس تلفنی"');
+    expect(phoneSection).toContain("۰۹:۱۵");
+    expect(phoneSection).toContain("۱۰:۰۵");
+    expect(itemsFromPrevious([kept])).toEqual([]);
     expect(reportInterval(interval, "2027-01-09")).toEqual({ start_time: "09:15", end_time: "10:05" });
     for (const value of [{}, { starts_at: interval.starts_at }, { ...interval, ends_at: "2027-01-10T10:05:00+03:30" }])
       expect(reportInterval(value)).toEqual({ start_time: null, end_time: null });
@@ -334,7 +343,7 @@ describe("daily report — team view, navigation and reminders", () => {
         leaves: [],
         blockers: [],
         help: [{ ...emptyItem("blocker", "منتظر تأیید"), id: "h", needs_help: true }],
-        counts: { done: 0, in_progress: 0, blocker: 1, next_step: 0 },
+        counts: { done: 0, in_progress: 0, phone: 0, blocker: 1, next_step: 0 },
       },
     ],
     empty: null,

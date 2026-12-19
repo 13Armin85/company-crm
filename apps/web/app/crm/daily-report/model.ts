@@ -6,6 +6,7 @@ import { toFa } from "../utils";
 export const KINDS: { code: ItemKind; title: string; hint: string; placeholder: string }[] = [
   { code: "done", title: "انجام‌شده", hint: "کارهایی که امروز تمام شد", placeholder: "مثلاً: پاسخ به درخواست مشتری الف" },
   { code: "in_progress", title: "در حال انجام", hint: "کارهایی که ادامه دارد", placeholder: "مثلاً: بررسی گزارش خطا" },
+  { code: "phone", title: "تماس تلفنی", hint: "ساعت تماس از تیکت تلفنی فراخوانی می‌شود", placeholder: "شرح تماس تلفنی" },
   {
     code: "blocker",
     title: "مانع یا نیاز به کمک",
@@ -77,7 +78,7 @@ export function itemFromSuggestion(suggestion: Suggestion, text = suggestion.tex
 /** Lines copied from the previous report keep their text and links but not their old source. */
 export function itemsFromPrevious(items: ReportItem[]): ReportItem[] {
   return items
-    .filter((item) => item.kind !== "done")
+    .filter((item) => item.kind !== "done" && item.kind !== "phone")
     .map((item) =>
       Object.assign({}, item, {
         id: undefined,
@@ -104,6 +105,8 @@ export function itemErrors(items: ReportItem[], submit: boolean): string[] {
   const errors: string[] = [];
   if (submit && !items.some((item) => item.text.trim())) errors.push("برای ثبت گزارش دست‌کم یک مورد بنویسید.");
   items.forEach((item, index) => {
+    if (item.kind === "phone" && (!item.issue?.id || item.time_source !== "phone"))
+      errors.push(`برای تماس تلفنی مورد ${toFa(index + 1)}، تیکت تماس همین روز را انتخاب کنید.`);
     if (!item.text.trim()) errors.push(`متن مورد ${toFa(index + 1)} خالی است.`);
     if (item.text.length > MAX_TEXT) errors.push(`متن مورد ${toFa(index + 1)} بیش از ${toFa(MAX_TEXT)} نویسه است.`);
     if (item.effort_minutes !== null && (item.effort_minutes < 1 || item.effort_minutes > 1440))

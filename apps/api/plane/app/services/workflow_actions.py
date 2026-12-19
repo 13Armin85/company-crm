@@ -721,6 +721,35 @@ def record_changed(entity, record_id, actor, request=None):
     return True
 
 
+def _configured_referral_targets(instance, row, values, now):
+    destination = engine.steps_of(instance.version.graph)[row["to"]]
+    rule = destination.get("assignee") or {}
+    recipient = engine.entity_fields(instance.entity, instance.definition.subtype).get(rule.get("field"))
+    if row.get("kind") == "refer" or rule.get("type") == "subject" or (
+        rule.get("type") == "record_field" and engine.recipient_field(instance.entity, recipient)
+    ):
+        return None
+    configured = engine.resolve_assignee(
+        destination, workspace=instance.workspace, subject=instance.subject,
+        values=values, now=now, entity=instance.entity, subtype=instance.definition.subtype,
+    )
+    return {str(configured["assignee"].pk)} if configured.get("assignee") else set(map(str, configured.get("candidates", [])))
+
+
+def configured_ticket_referral_targets(entity, issue):
+    """Only graph-defined recipients may be offered outside project membership."""
+    instance = engine.instance_for(entity, issue.pk, active_only=True)
+    if not instance or instance.status != "running" or instance.version.status not in {"published", "retired"}:
+        return set()
+    if instance.definition.workspace_id != issue.workspace_id or instance.version.definition_id != instance.definition_id:
+        return set()
+    values, now = _values(instance), timezone.now()
+    return set().union(*[
+        _configured_referral_targets(instance, row, values, now) or set()
+        for row in engine.referral_transitions(instance)
+    ])
+
+
 def ticket_referral(entity, issue, actor, target, reason, request=None, transition_code=None, *, advance=True):
     """A native referral advances an unambiguous handoff or reassigns this step."""
     instance = engine.instance_for(entity, issue.pk, active_only=True)
@@ -743,37 +772,24 @@ def ticket_referral(entity, issue, actor, target, reason, request=None, transiti
         if (row.get("reason_required") or row.get("kind") in engine.REASON_KINDS) and not reason:
             raise ValidationError({"reason": "برای این مسیر گردش‌کار، توضیح ارجاع الزامی است."})
         _check_forward(instance, run, row, values, now)
-        destination = engine.steps_of(instance.version.graph)[row["to"]]
-        rule = destination.get("assignee") or {}
-        recipient = engine.entity_fields(entity, instance.definition.subtype).get(rule.get("field"))
-        if row.get("kind") != "refer" and not (
-            rule.get("type") == "subject"
-            or rule.get("type") == "record_field"
-            and engine.recipient_field(entity, recipient)
-        ):
-            configured = engine.resolve_assignee(
-                destination,
-                workspace=instance.workspace,
-                subject=instance.subject,
-                values=values,
-                now=now,
-                entity=entity,
-                subtype=instance.definition.subtype,
-            )
-            allowed = (
-                {str(configured["assignee"].pk)}
-                if configured.get("assignee")
-                else set(map(str, configured.get("candidates", [])))
-            )
+        allowed = _configured_referral_targets(instance, row, values, now)
+        if allowed is not None:
             if str(target.pk) not in allowed:
                 raise ValidationError(
                     {
                         "user_id": "گیرنده با مسئول مرحلهٔ بعد در گردش‌کار مطابقت ندارد؛ گیرندهٔ تعیین‌شده در آن مرحله را انتخاب کنید."
                     }
                 )
+            resolved["configured_recipient"] = True
+        else:
+            from .ticket_core import _check_project_member
+            _check_project_member(issue, target)
         _run_transition(instance, run, actor, row, reason, now, explicit=resolved)
     else:
         from .workflow_ticket_assignment import synchronize_ticket_assignee
+        from .ticket_core import _check_project_member
+
+        _check_project_member(issue, target)
 
         before = str(run.assignee_id or "")
         synchronize_ticket_assignee(instance, engine.current_step(instance), resolved, actor, now, explicit=True)

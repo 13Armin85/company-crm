@@ -29,7 +29,7 @@ def configured_web_origin(settings):
     settings.WEB_URL = "http://testserver"
 
 
-def configured(org, subtype_code, project_work, *, manager_outside_project=False, initial_receiver="manager"):
+def configured(org, subtype_code, project_work, *, manager_outside_project=False, initial_receiver="manager", implementation_rule=None):
     workspace = org["workspace"]
     entity = EntityType.objects.get(workspace=workspace, code="ticket", parent__isnull=True)
     subtype = EntityType.objects.get(workspace=workspace, code=subtype_code)
@@ -59,7 +59,7 @@ def configured(org, subtype_code, project_work, *, manager_outside_project=False
                 "title": "Implementation",
                 "type": "normal",
                 "status_code": "queued",
-                "assignee": {"type": "subject"},
+                "assignee": implementation_rule or {"type": "subject"},
             },
             {
                 "code": "release",
@@ -129,6 +129,43 @@ def configured(org, subtype_code, project_work, *, manager_outside_project=False
 def assert_owner(issue, user):
     issue.refresh_from_db()
     assert set(IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True)) == {user.pk}
+
+
+@pytest.mark.parametrize("receiver", ["manager", "outsider"])
+def test_native_handoff_to_fixed_published_receiver_outside_project(org, receiver):
+    from .test_ticket_five import grant
+    grant(org[receiver], "Workflow.View")
+    entity, issue, instance, states = configured(
+        org, "ticket-bug", True, manager_outside_project=True, initial_receiver="employee",
+        implementation_rule={"type": "user", "user_id": str(org[receiver].pk)},
+    )
+    options = client_for(org["employee"]).get(f'/api/workspaces/{org["workspace"].slug}/tickets/{issue.pk}/core/')
+    assert str(org[receiver].pk) in options.data["referral_targets"]
+    response = client_for(org["employee"]).post(
+        f'/api/workspaces/{org["workspace"].slug}/tickets/{issue.pk}/refer/',
+        {"user_id": str(org[receiver].pk)}, format="json",
+    )
+    assert response.status_code == 201, response.data
+    assert_owner(issue, org[receiver])
+    assert not ProjectMember.objects.filter(project=issue.project, member=org[receiver]).exists()
+    from .test_ticket_five import ticket
+    from plane.app.services.task_visibility import visible_issues
+    unrelated_user = org["outsider"] if receiver == "manager" else org["employee"]
+    unrelated = ticket(org, unrelated_user, creator=unrelated_user, project=issue.project, state=states["todo"])
+    visible = visible_issues(Issue.objects.filter(workspace=org["workspace"]), org[receiver], org["workspace"].slug)
+    assert not visible.filter(pk=unrelated.pk).exists()
+
+
+def test_dynamic_native_handoff_cannot_assign_arbitrary_person_outside_project(org):
+    entity, issue, instance, states = configured(org, "ticket-bug", True, initial_receiver="employee")
+    response = client_for(org["employee"]).post(
+        f'/api/workspaces/{org["workspace"].slug}/tickets/{issue.pk}/refer/',
+        {"user_id": str(org["outsider"].pk)}, format="json",
+    )
+    assert response.status_code == 400
+    assert_owner(issue, org["employee"])
+    instance.refresh_from_db()
+    assert instance.current_step == "triage"
 
 
 @pytest.mark.parametrize("subtype", ["ticket-feature", "ticket-bug"])

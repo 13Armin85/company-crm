@@ -6,6 +6,14 @@ from .test_ticket_five import org, ticket, client_for
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
+@pytest.fixture(autouse=True)
+def programmer_roles(org):
+    from plane.db.models import OrganizationRole, UserOrganizationRole
+    role = OrganizationRole.objects.create(workspace=org["workspace"], name="برنامه نویس شهرسازی")
+    for key in ["employee", "colleague", "delegate", "manager"]:
+        UserOrganizationRole.objects.create(workspace=org["workspace"], user=org[key], role=role)
+
+
 def test_filters_follow_chart_even_when_unit_has_no_idle_cards(org):
     empty = OrganizationUnit.objects.create(workspace=org["workspace"], title="Empty team", parent=org["department"])
     busy = ticket(org, org["employee"], status="in_progress")
@@ -53,19 +61,24 @@ def test_roster_and_role_choices_only_include_active_chart_people(org):
     relation.is_active = False
     relation.save(update_fields=["is_active"])
     response = client.get(url)
+    assert str(org["employee"].id) in {card["id"] for card in response.data["cards"]}
+    from plane.db.models import UserOrganizationRole
+    UserOrganizationRole.objects.filter(user=org["employee"], role__name="برنامه نویس شهرسازی").update(is_active=False)
+    response = client.get(url)
     assert str(org["employee"].id) not in {card["id"] for card in response.data["cards"]}
     assert not any(role["name"] == "role-employee" for role in response.data["filters"]["roles"])
     relation.is_active = True
     relation.save(update_fields=["is_active"])
+    UserOrganizationRole.objects.filter(user=org["employee"], role__name="برنامه نویس شهرسازی").update(is_active=True)
     assert str(org["employee"].id) in {card["id"] for card in client.get(url).data["cards"]}
 
 
-def test_disabled_units_and_inactive_workspace_people_have_no_cards(org):
+def test_disabled_units_do_not_hide_programmers_but_inactive_workspace_people_have_no_cards(org):
     OrganizationUnit.objects.filter(pk=org["team"].pk).update(is_active=False)
     url = f"/api/workspaces/{org['workspace'].slug}/dashboard/team/"
     response = client_for(org["admin"]).get(url)
-    assert str(org["employee"].id) not in {card["id"] for card in response.data["cards"]}
-    assert str(org["manager"].id) not in {card["id"] for card in response.data["cards"]}
+    assert str(org["employee"].id) in {card["id"] for card in response.data["cards"]}
+    assert str(org["manager"].id) in {card["id"] for card in response.data["cards"]}
     OrganizationUnit.objects.filter(pk=org["team"].pk).update(is_active=True)
     WorkspaceMember.objects.filter(workspace=org["workspace"], member=org["employee"]).update(is_active=False)
     response = client_for(org["admin"]).get(url)

@@ -191,7 +191,7 @@ function LinkPicker({
   onSearch: (query: string) => void;
   onPick: (
     link: Pick<ReportItem, "issue" | "project"> &
-      Partial<Pick<ReportItem, "start_time" | "end_time" | "worked_seconds" | "time_source">>
+      Partial<Pick<ReportItem, "kind" | "start_time" | "end_time" | "worked_seconds" | "time_source">>
   ) => void;
   disabled?: boolean;
   reportDate?: string;
@@ -233,40 +233,47 @@ function LinkPicker({
       {open && (
         <div className="dr-picker-menu" role="listbox" aria-label="کارهای من">
           <input placeholder="جست‌وجو در کارهای من…" onChange={(event) => onSearch(event.target.value)} />
-          {options?.tickets.map((ticket) => (
-            <button
-              type="button"
-              role="option"
-              aria-selected={false}
-              key={ticket.id}
-              onClick={() => {
-                onPick({
-                  issue: { id: ticket.id, title: ticket.title, number: ticket.number },
-                  project: null,
-                  worked_seconds: ticket.worked_seconds,
-                  time_source: ticket.time_source,
-                  ...(reportDate ? reportInterval(ticket, reportDate) : { start_time: null, end_time: null }),
-                });
-                setOpen(false);
-              }}
-            >
-              <b>{ticket.number}</b> {ticket.title} <small>{ticket.status}</small>
-            </button>
-          ))}
-          {options?.projects.map((project) => (
-            <button
-              type="button"
-              role="option"
-              aria-selected={false}
-              key={project.id}
-              onClick={() => {
-                onPick({ issue: null, project });
-                setOpen(false);
-              }}
-            >
-              <small>پروژه</small> {project.name}
-            </button>
-          ))}
+          {options?.tickets
+            .filter((ticket) => item.kind !== "phone" || ticket.time_source === "phone")
+            .map((ticket) => (
+              <button
+                type="button"
+                role="option"
+                aria-selected={false}
+                key={ticket.id}
+                onClick={() => {
+                  onPick({
+                    issue: { id: ticket.id, title: ticket.title, number: ticket.number },
+                    project: null,
+                    kind:
+                      ticket.time_source === "phone" && ["done", "in_progress", "phone"].includes(item.kind)
+                        ? "phone"
+                        : item.kind,
+                    worked_seconds: ticket.worked_seconds,
+                    time_source: ticket.time_source,
+                    ...(reportDate ? reportInterval(ticket, reportDate) : { start_time: null, end_time: null }),
+                  });
+                  setOpen(false);
+                }}
+              >
+                <b>{ticket.number}</b> {ticket.title} <small>{ticket.status}</small>
+              </button>
+            ))}
+          {item.kind !== "phone" &&
+            options?.projects.map((project) => (
+              <button
+                type="button"
+                role="option"
+                aria-selected={false}
+                key={project.id}
+                onClick={() => {
+                  onPick({ issue: null, project });
+                  setOpen(false);
+                }}
+              >
+                <small>پروژه</small> {project.name}
+              </button>
+            ))}
           {options && !options.tickets.length && !options.projects.length && (
             <p className="dr-muted">موردی پیدا نشد.</p>
           )}
@@ -276,7 +283,7 @@ function LinkPicker({
   );
 }
 
-/** One of the four sections. Enter adds a line; the server re-validates everything. */
+/** A report section. Enter adds a line; the server re-validates everything. */
 export function ItemSection({
   kind,
   items,

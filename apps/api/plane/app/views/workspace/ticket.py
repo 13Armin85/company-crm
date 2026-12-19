@@ -52,13 +52,17 @@ def _card(workspace, user, issue, request):
     if not current_receivers and issue.assignee_id:
         current_receivers.add(issue.assignee_id)
     if issue.project_id:
-        eligible = set(ProjectMember.objects.filter(project_id=issue.project_id, is_active=True, role__gte=15).values_list("member_id", flat=True))
+        eligible = set(map(str, ProjectMember.objects.filter(project_id=issue.project_id, is_active=True, role__gte=15).values_list("member_id", flat=True)))
+        from plane.app.services.workflow_actions import configured_ticket_referral_targets
+        entity = core.root_entity(workspace.id)
+        if entity is not None:
+            eligible.update(configured_ticket_referral_targets(entity, issue))
     referral_targets = [
         str(row.member_id)
         for row in WorkspaceMember.objects.filter(
             workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False
         ).select_related("member")
-        if (eligible is None or row.member_id in eligible)
+        if (eligible is None or str(row.member_id) in eligible)
         and (not organization_manager or row.member_id not in current_receivers)
         and core.can_refer_to(workspace, user, row.member, request, administrator=administrator)
     ]

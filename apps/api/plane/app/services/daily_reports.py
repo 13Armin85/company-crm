@@ -399,14 +399,20 @@ def _ticket_labels(viewer, workspace, issue_ids, request=None):
     }
 
 
+def item_kind(item):
+    if item.time_source == "phone" and item.kind in {DailyReportItem.Kind.DONE, DailyReportItem.Kind.IN_PROGRESS}:
+        return DailyReportItem.Kind.PHONE
+    return item.kind
+
+
 def item_payload(item, labels):
     issue = None
     if item.issue_id:
         issue = labels.get(item.issue_id) or {"id": None, "title": "تیکت خارج از دسترسی شما", "hidden": True}
     return {
         "id": str(item.id),
-        "kind": item.kind,
-        "kind_label": KIND_TITLES[item.kind],
+        "kind": item_kind(item),
+        "kind_label": KIND_TITLES[item_kind(item)],
         "text": item.text,
         "needs_help": item.needs_help,
         "issue": issue,
@@ -725,6 +731,8 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
                 activity_ids.add(UUID(source_id))
             except ValueError:
                 raise ValidationError({"items": "فعالیت پشتیبانی معتبر نیست."})
+        if kind == DailyReportItem.Kind.PHONE and (not item["issue_id"] or source_kind in {"event", "activity"}):
+            raise ValidationError({"items": "برای تماس تلفنی، تیکت تماس انجام‌شدهٔ همین روز را انتخاب کنید."})
         cleaned.append(item)
     if issue_ids:
         allowed = set(
@@ -749,6 +757,8 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
             if not item["issue_id"]:
                 continue
             interval = intervals.get(item["issue_id"])
+            if item["kind"] == DailyReportItem.Kind.PHONE and not interval:
+                raise ValidationError({"items": "تیکت انتخاب‌شده تماس تلفنی با ساعت معتبر در این روز ندارد."})
             if interval:
                 starts = datetime.fromisoformat(interval["starts_at"])
                 ends = datetime.fromisoformat(interval["ends_at"])
@@ -757,7 +767,7 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
                         item.update(start_time=None, end_time=None, worked_seconds=0, time_source="")
                         continue
                     raise ValidationError({'items':'تماس تلفنی هنوز پایان نیافته است؛ زمان آینده در گزارش روزانه ثبت نمی‌شود.'})
-                if shared or not item["start_time"]:
+                if shared or item["kind"] == DailyReportItem.Kind.PHONE or not item["start_time"]:
                     item.update(start_time=starts.time(), end_time=ends.time(),
                                 worked_seconds=int((ends-starts).total_seconds()), time_source="phone")
             else:
@@ -1182,7 +1192,7 @@ def team_day(workspace, viewer, day, request=None, now=None):
                 ],
                 "blockers": [item_payload(i, labels) for i in blockers if not i.needs_help],
                 "help": [item_payload(i, labels) for i in blockers if i.needs_help],
-                "counts": {kind: sum(1 for i in row["items"] if i.kind == kind) for kind in KIND_TITLES},
+                "counts": {kind: sum(1 for i in row["items"] if item_kind(i) == kind) for kind in KIND_TITLES},
             }
         )
     return {

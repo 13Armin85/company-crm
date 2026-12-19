@@ -48,7 +48,7 @@ def synchronize_ticket_assignee(instance, step, resolved, actor, now, *, explici
     # without granting membership or access to the project's other records.
     managers = {person.pk for person in users if issue.project_id and can_manage_ticket(person, issue)}
     predetermined = (
-        not explicit
+        (not explicit or resolved.get("configured_recipient") is True)
         and (step.get('assignee') or {}).get('type') in {'user','role','direct_manager','upper_manager','record_field','subject'}
         and instance.version.definition_id == instance.definition_id
         and instance.version.status in {'published','retired'}
