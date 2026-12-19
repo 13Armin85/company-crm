@@ -6,10 +6,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import {
   Bell,
+  Building2,
   CalendarOff,
   Clock3,
   GripVertical,
   LayoutGrid,
+  Landmark,
   Network,
   Palette,
   Rows3,
@@ -17,8 +19,10 @@ import {
   SlidersHorizontal,
   Trash2,
   UsersRound,
+  UserRoundMinus,
   X,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 import { api, errorMessage, useWorkspaceAccess } from "../api";
 import { Button, Skeleton } from "../components";
@@ -60,20 +64,28 @@ export function TeamFilterPills({
   value,
   options,
   onChange,
+  variant = "teams",
+  allIcon,
 }: {
   label: string;
   all: string;
   value: string;
-  options: { id: string; name: string }[];
+  options: { id: string; name: string; icon?: LucideIcon }[];
   onChange: (value: string) => void;
+  variant?: "availability" | "teams";
+  allIcon?: LucideIcon;
 }) {
   return (
-    <div className="team-filter-pills" role="group" aria-label={label}>
-      {[{ id: "", name: all }, ...options].map((option) => (
-        <button key={option.id} type="button" aria-pressed={value === option.id} onClick={() => onChange(option.id)}>
-          {option.name}
-        </button>
-      ))}
+    <div className="team-filter-pills" role="group" aria-label={label} data-variant={variant}>
+      {[{ id: "", name: all, icon: allIcon }, ...options].map((option) => {
+        const Icon = option.icon;
+        return (
+          <button key={option.id} type="button" aria-pressed={value === option.id} onClick={() => onChange(option.id)}>
+            {Icon && <Icon size={16} aria-hidden="true" />}
+            <span>{option.name}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -214,25 +226,32 @@ export function TeamWidget() {
     );
   return (
     <div className="dashboard-team team-v2">
-      <TeamFilterPills
-        label="وضعیت کاری افراد"
-        all="همه افراد"
-        value={availability}
-        onChange={setAvailability}
-        options={[{ id: "idle", name: "افراد بدون کار" }]}
-      />
-      <TeamFilterPills
-        label="گروه تیم"
-        all="همه"
-        value={group}
-        onChange={setGroup}
-        options={(
-          data.data?.filters?.tabs ?? [
-            { id: "urban", name: "برنامه نویسان شهرسازی" },
-            { id: "finance", name: "برنامه نویسان مالی اداری" },
-          ]
-        ).filter((tab) => tab.id)}
-      />
+      <div className="team-filters">
+        <TeamFilterPills
+          label="وضعیت کاری افراد"
+          all="همه افراد"
+          allIcon={UsersRound}
+          variant="availability"
+          value={availability}
+          onChange={setAvailability}
+          options={[{ id: "idle", name: "افراد بدون کار", icon: UserRoundMinus }]}
+        />
+        <TeamFilterPills
+          label="گروه تیم"
+          all="همه"
+          allIcon={UsersRound}
+          value={group}
+          onChange={setGroup}
+          options={(
+            data.data?.filters?.tabs ?? [
+              { id: "urban", name: "برنامه نویسان شهرسازی" },
+              { id: "finance", name: "برنامه نویسان مالی اداری" },
+            ]
+          )
+            .filter((tab) => tab.id)
+            .map(({ id, name }) => ({ id, name, icon: id === "urban" ? Building2 : Landmark }))}
+        />
+      </div>
       <p className="team-summary">
         {toFa(totalMembers)} عضو ·{" "}
         {statusSummary.map(([color, count]) => `${statusNames[color] || color}: ${toFa(Number(count))}`).join(" · ")}

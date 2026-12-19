@@ -54,9 +54,27 @@ vi.mock("./api", async (importOriginal) => ({
   useTeamData: () => ({ data: team, isLoading: false, isError: false, isFetching: false, refetch: vi.fn() }),
 }));
 
-import { TeamWidget } from "./team";
+import { TeamFilterPills, TeamWidget } from "./team";
 
 describe("dashboard team overview", () => {
+  it("keeps full organization titles and one selected option in each filter", () => {
+    const html = renderToStaticMarkup(
+      <TeamFilterPills
+        label="گروه تیم"
+        all="همه"
+        value="finance"
+        onChange={vi.fn()}
+        options={[
+          { id: "urban", name: "عنوان کامل گروه شهرسازی از ساختار سازمانی" },
+          { id: "finance", name: "عنوان کامل گروه مالی از ساختار سازمانی" },
+        ]}
+      />
+    );
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-pressed="true"[^>]*><span>عنوان کامل گروه مالی از ساختار سازمانی<\/span>/);
+    expect(html).toContain("عنوان کامل گروه شهرسازی از ساختار سازمانی");
+    expect(html.match(/type="button"/g)).toHaveLength(3);
+  });
   it("uses organization choices even when they have no visible card", () => {
     team.filters = {
       projects: [],
