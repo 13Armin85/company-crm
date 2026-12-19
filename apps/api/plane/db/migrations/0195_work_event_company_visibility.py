@@ -8,7 +8,10 @@ class Migration(migrations.Migration):
             model_name="workevent",
             name="visibility",
             field=models.CharField(
-                max_length=10, choices=[("personal", "شخصی"), ("company", "شرکت")], default="personal"
+                max_length=10,
+                choices=[("personal", "شخصی"), ("company", "شرکت")],
+                default="personal",
+                db_default="personal",
             ),
         )
     ]

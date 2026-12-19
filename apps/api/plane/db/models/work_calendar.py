@@ -186,7 +186,7 @@ class WorkEvent(BaseModel):
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     private_note = models.TextField(blank=True)
-    visibility = models.CharField(max_length=10, choices=[("personal", "شخصی"), ("company", "شرکت")], default="personal")
+    visibility = models.CharField(max_length=10, choices=[("personal", "شخصی"), ("company", "شرکت")], default="personal", db_default="personal")
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     all_day = models.BooleanField(default=False)
