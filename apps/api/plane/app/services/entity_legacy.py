@@ -359,17 +359,15 @@ def finish_native_change(request, response):
         and not fields.get(key, {}).get("config", {}).get("auto_number")
     }
     if not sidecar:
-        counter = SystemIdentifierCounter.locked(f"entity:{entity.id}", "default")
         form = FormLayout.objects.filter(entity=entity).first()
-        from .entity_identifiers import format_record_number
+        from .entity_identifiers import allocate_record_number
 
-        sequence = counter.advance()
         sidecar = EntityRecord(
             entity=entity,
             workspace=entity.workspace,
             source_id=native.id,
             subtype=subtype,
-            number=format_record_number(entity, sequence),
+            number=allocate_record_number(entity),
             data=custom,
             form_version=form.published if form else None,
         )

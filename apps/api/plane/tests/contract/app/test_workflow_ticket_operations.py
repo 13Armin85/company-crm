@@ -29,7 +29,7 @@ def configured_web_origin(settings):
     settings.WEB_URL = "http://testserver"
 
 
-def configured(org, subtype_code, project_work):
+def configured(org, subtype_code, project_work, *, manager_outside_project=False, initial_receiver="manager"):
     workspace = org["workspace"]
     entity = EntityType.objects.get(workspace=workspace, code="ticket", parent__isnull=True)
     subtype = EntityType.objects.get(workspace=workspace, code=subtype_code)
@@ -38,6 +38,8 @@ def configured(org, subtype_code, project_work):
     if project_work:
         project = Project.objects.create(workspace=workspace, name="Configured workflow", identifier="WFT")
         for key in ("employee", "manager", "colleague", "upper", "delegate"):
+            if manager_outside_project and key == "manager":
+                continue
             ProjectMember.objects.create(workspace=workspace, project=project, member=org[key], role=15)
         for code, title, group in WORK_STATUSES:
             states[code] = State.objects.create(workspace=workspace, project=project, name=title, group=group)
@@ -50,7 +52,7 @@ def configured(org, subtype_code, project_work):
                 "title": "Triage",
                 "type": "start",
                 "status_code": "todo",
-                "assignee": {"type": "user", "user_id": str(org["manager"].pk)},
+                "assignee": {"type": "user", "user_id": str(org[initial_receiver].pk)},
             },
             {
                 "code": "implement",
@@ -127,6 +129,37 @@ def configured(org, subtype_code, project_work):
 def assert_owner(issue, user):
     issue.refresh_from_db()
     assert set(IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True)) == {user.pk}
+
+
+@pytest.mark.parametrize("subtype", ["ticket-feature", "ticket-bug"])
+def test_finance_workflow_can_assign_existing_authorized_manager_without_project_membership(org, subtype):
+    from plane.app.services.task_visibility import visible_issues
+    from .test_ticket_five import ticket
+
+    entity, issue, instance, states = configured(org, subtype, True, manager_outside_project=True)
+    assert instance.status == "running"
+    assert_owner(issue, org['manager'])
+    assert not ProjectMember.objects.filter(project=issue.project,member=org['manager']).exists()
+    unrelated = ticket(org,org['outsider'],creator=org['outsider'],project=issue.project,state=states['todo'])
+    allowed = visible_issues(Issue.objects.filter(workspace=org['workspace']),org['manager'],org['workspace'].slug)
+    assert allowed.filter(pk=issue.pk).exists()
+    assert not allowed.filter(pk=unrelated.pk).exists()
+
+
+def test_published_workflow_receiver_outside_project_has_only_active_ticket_scope(org):
+    from .test_ticket_five import grant, ticket
+    from plane.app.services.task_visibility import visible_issues
+    grant(org['outsider'],'Workflow.View')
+    entity,issue,instance,states=configured(org,'ticket-bug',True,initial_receiver='outsider')
+    assert instance.status=='running'
+    assert_owner(issue,org['outsider'])
+    assert not ProjectMember.objects.filter(project=issue.project,member=org['outsider']).exists()
+    unrelated=ticket(org,org['employee'],project=issue.project,state=states['todo'])
+    rows=visible_issues(Issue.objects.filter(workspace=org['workspace']),org['outsider'],org['workspace'].slug)
+    assert rows.filter(pk=issue.pk).exists() and not rows.filter(pk=unrelated.pk).exists()
+    referred=client_for(org['outsider']).post(f'/api/workspaces/{org["workspace"].slug}/tickets/{issue.pk}/refer/',{'user_id':str(org['employee'].pk)},format='json')
+    assert referred.status_code==201,referred.data
+    assert not rows.filter(pk=issue.pk).exists()
 
 
 @pytest.mark.parametrize("subtype", ["ticket-feature", "ticket-bug"])

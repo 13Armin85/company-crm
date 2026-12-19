@@ -1,9 +1,8 @@
 """Batched calendar arithmetic shared by ticket clocks and daily activity totals."""
 
 from collections import defaultdict
-from datetime import timedelta
 from plane.db.models import UserAbsence, WorkEvent
-from .work_calendar import MAX_SEARCH_DAYS, bulk_resolvers, calendar_zone
+from .work_calendar import bulk_resolvers, calendar_zone
 
 
 def available_windows(workspace, users, start, end):
@@ -55,25 +54,39 @@ def seconds_in(windows, start, end):
 
 
 def duration_budget(data, workspace, user, start):
-    """One day is that date's full working capacity (510 or 240 minutes by default)."""
+    """A budget day is a full company workday; shorter days consume only their hours."""
     from .ticket_duration import duration_minutes
 
     duration_minutes(data)  # Shape and numeric validation remains centralized.
     zone = calendar_zone(workspace)
     first = start.astimezone(zone).date()
-    resolver = bulk_resolvers(workspace, [user], first, first + timedelta(days=MAX_SEARCH_DAYS))[user.id]
-    remaining = data["days"]
-    minutes = data["hours"] * 60
-    day = first
-    for offset in range(MAX_SEARCH_DAYS + 1):
-        intervals = resolver.day(day + timedelta(days=offset)).intervals(zone)
-        if offset == 0 and not any(b > start for a, b in intervals):
-            continue
-        if intervals and remaining:
-            minutes += sum((b - a).total_seconds() / 60 for a, b in intervals)
-            remaining -= 1
-        if not remaining:
-            return int(minutes) or None
-    from rest_framework.exceptions import ValidationError
+    if not data["days"]:
+        return data["hours"] * 60 or None
+    resolver = bulk_resolvers(workspace, [user], first, first)[user.id]
+    from .work_calendar import _covers, _from_row
 
-    raise ValidationError({"target_duration": "در تقویم کاری برای این مدت روز کاری کافی وجود ندارد."})
+    # Use the published weekly definition, independent of holidays, leave and
+    # the weekday on which the budget is entered. Deadline traversal still uses
+    # actual available intervals, so Thursday contributes four hours, not a day.
+    version = next(
+        (row for row in resolver.company if row.effective_from >= resolver.shared_from and _covers(row, first)), None
+    )
+    full_day = (
+        max(
+            (
+                sum(
+                    (b - a).total_seconds() / 60
+                    for a, b in _from_row(first, row, "company", version.id, version.reason).intervals(zone)
+                )
+                for row in version.days.all()
+            ),
+            default=0,
+        )
+        if version
+        else 510
+    )
+    if not full_day:
+        from rest_framework.exceptions import ValidationError
+
+        raise ValidationError({"target_duration": "برنامهٔ هفتگی شرکت روز کاری ندارد."})
+    return int(data["days"] * full_day + data["hours"] * 60) or None

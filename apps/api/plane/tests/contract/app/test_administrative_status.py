@@ -103,3 +103,29 @@ def test_standalone_administrative_status_still_uses_workspace_choices(org, admi
     assert response.status_code == 200, response.data
     issue.refresh_from_db()
     assert issue.status == "in_progress" and issue.project_id is None
+
+
+def test_administrative_project_context_does_not_change_native_status_scope(org, administrative):
+    from .test_ticket_five import grant
+    issue, row, _ = administrative
+    workspace = org['workspace']
+    grant(org['employee'],'Project.View')
+    publish(client_for(org['admin']),workspace,row.subtype,{
+        'independent':True,'sections':[{'id':'main','bindings':[
+            {'field':'title','source':'name'},
+            {'field':'project'},
+            {'field':'ticket_state','source':'work_status','default':'todo'},
+        ]}],
+    })
+    prefix=f'/api/workspaces/{workspace.slug}/engine/entities/ticket/'
+    client=client_for(org['employee'])
+    options=client.get(prefix+'options/ticket_state/',{'subtype':row.subtype.code,'parent':str(issue.project_id)})
+    assert options.status_code==200,options.data
+    assert 'todo' in {choice['id'] for choice in options.data['results']}
+    created=client.post(prefix+'records/',{'subtype':row.subtype.code,'values':{
+        'title':'Administrative project context','project':str(issue.project_id),
+    }},format='json')
+    assert created.status_code==201,created.data
+    from plane.db.models import Issue
+    native=Issue.objects.get(pk=created.data['id'])
+    assert native.project_id is None and native.status=='todo'

@@ -789,6 +789,9 @@ class EngineOptionsEndpoint(EngineAPIView):
             from plane.db.models import Project
 
             project = request.query_params.get("parent")
+            dependency = config.get("depends_on", "project")
+            if entity is not None and entity.adapter in {"ticket", "task"} and field["binding"].get("source") == "work_status" and fields.get(dependency, {}).get("binding", {}).get("source") != "project_id":
+                project = getattr(native_record, "project_id", None)
             if (
                 native_record is not None
                 and entity is not None

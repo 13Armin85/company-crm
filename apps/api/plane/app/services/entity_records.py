@@ -13,7 +13,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError, PermissionDenied
 
-from .entity_identifiers import format_record_number
+from .entity_identifiers import allocate_record_number
 
 from plane.db.models import (
     EntityRecord,
@@ -34,7 +34,6 @@ from plane.db.models import (
     OrganizationUnitMember,
     UserOrganizationRole,
     FileAsset,
-    SystemIdentifierCounter,
     APIActivityLog,
     Workspace,
 )
@@ -628,7 +627,7 @@ def default_value(field, user, entity=None):
 
 
 def validate_reference(
-    entity, user, field, value, values, old_value=None, request=None, *, native=None
+    entity, user, field, value, values, old_value=None, request=None, *, native=None, fields=None
 ):
     if empty(value):
         return
@@ -641,6 +640,10 @@ def validate_reference(
         if config.get("provider") in {"project_states", "work_states"}:
             dependency = config.get("depends_on", "project")
             project = values.get(dependency)
+            if entity.adapter in {"ticket", "task"} and fields is not None and field["binding"].get("source") == "work_status" and fields.get(dependency, {}).get("binding", {}).get("source") != "project_id":
+                # An administrative context lookup does not attach native work
+                # to a project. Its status keeps the native record's scope.
+                project = getattr(native, "project_id", None)
             # Removing the project input does not detach an existing ticket.
             # Only absent dependencies inherit native scope; explicit form values win.
             if dependency not in values and entity.adapter in {"ticket", "task"}:
@@ -965,7 +968,7 @@ def validate_values(
         if not empty(value) and not unchanged_reference:
             try:
                 validate_reference(
-                    entity, user, field, value, values, old.get(code), request, native=native
+                    entity, user, field, value, values, old.get(code), request, native=native, fields=fields
                 )
             except (ValueError, DjangoValidationError):
                 raise ValidationError({code: "شناسه یا مقدار انتخابی معتبر نیست."})
@@ -1516,11 +1519,7 @@ def save_record(entity, user, payload, request=None, identifier=None):
     # Keep deactivated/unbound historical values, which are intentionally not in the current schema.
     custom = {**(row.data if row else {}), **custom}
     if row is None:
-        counter = SystemIdentifierCounter.locked(f"entity:{entity.id}", "default")
-        sequence = counter.advance()
-        from .entity_identifiers import format_record_number
-
-        number = format_record_number(entity, sequence)
+        number = allocate_record_number(entity)
         form = FormLayout.objects.filter(entity=subtype or entity).first()
         pinned_workflow = None
         if entity.view_settings.get("internal_correspondence") is True:
@@ -1736,12 +1735,11 @@ def delete_record(
 
             save_directory(entity, user, {"is_active": not deactivate}, native, request)
         if not row:
-            counter = SystemIdentifierCounter.locked(f"entity:{entity.id}", "default")
             row = EntityRecord.objects.create(
                 entity=entity,
                 workspace=entity.workspace,
                 source_id=native.id,
-                number=format_record_number(entity, counter.advance()),
+                number=allocate_record_number(entity),
                 data={},
                 created_by_id=user.id,
             )

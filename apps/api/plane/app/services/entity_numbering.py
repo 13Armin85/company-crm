@@ -46,6 +46,15 @@ def assign_numbers(row):
         )
         sequence = counter.advance(rule.start - 1)
         value = render_number(rule, sequence, row.subtype)
+        if EntityNumberValue.all_objects.filter(rule=rule,value=value).exists():
+            import re
+            from django.db.models import DecimalField
+            from django.db.models.functions import Cast,Substr
+            prefix=rule.subtype_prefixes.get(row.subtype.code,rule.prefix) if row.subtype else rule.prefix
+            highest=EntityNumberValue.all_objects.filter(rule=rule,value__regex=rf'^{re.escape(prefix)}[0-9]+$').aggregate(
+                value=Max(Cast(Substr('value',len(prefix)+1),DecimalField(max_digits=120,decimal_places=0)))
+            )['value']
+            value=render_number(rule,counter.advance(int(highest or 0)),row.subtype)
         EntityNumberValue.objects.create(rule=rule, record=row, value=value)
         row.data = {**row.data, rule.field.code: value}
     row.save(update_fields=["data", "updated_at"])

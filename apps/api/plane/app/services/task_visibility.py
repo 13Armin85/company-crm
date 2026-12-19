@@ -2,7 +2,7 @@ from django.db.models import Exists, OuterRef, Q
 
 from .access_control import has_permission
 from .project_visibility import visible_projects
-from plane.db.models import IssueAssignee, IssueActivity, Notification, Project, TicketRoutingDecision, TicketRoleQueueEntry, WorkflowExtension, UserOrganizationRole, Workspace
+from plane.db.models import IssueAssignee, IssueActivity, Notification, Project, TicketRoutingDecision, TicketRoleQueueEntry, WorkflowExtension, WorkflowStepRun, UserOrganizationRole, Workspace
 
 
 def managed_issue_q(user, workspace, request=None):
@@ -37,9 +37,11 @@ def personal_issue_q(user, workspace):
             | Q(pk__in=notices) | Q(pk__in=referrals))
 
 
-def visible_issues(queryset, user, workspace, *, request=None):
+def visible_issues(queryset, user, workspace, *, request=None, personal_only=False):
     from .task_policy import is_workspace_administrator
 
+    if personal_only:
+        queryset = queryset.filter(personal_issue_q(user, workspace))
     if is_workspace_administrator(user, workspace):
         return queryset
     if not has_permission(user, workspace, "Issue.View", request=request):
@@ -68,6 +70,13 @@ def visible_issues(queryset, user, workspace, *, request=None):
     from .organizational_tasks import manager_ticket_q
 
     queue = Q(pk__in=[])
+    workflow = Q(pk__in=[])
+    if has_permission(user, workspace, 'Workflow.View', request=request):
+        workflow = Q(Exists(WorkflowStepRun.objects.filter(
+            instance__workspace=workspace_row, instance__entity__adapter='ticket',
+            instance__record_id=OuterRef('pk'), instance__status='running',
+            status='active', assignee=user,
+        ))) & Q(Exists(IssueAssignee.objects.filter(issue_id=OuterRef('pk'),assignee=user)))
     if has_permission(user, workspace, "Routing.Queue.View", request=request):
         roles = UserOrganizationRole.objects.filter(
             workspace=workspace_row, user=user, is_active=True,
@@ -78,7 +87,7 @@ def visible_issues(queryset, user, workspace, *, request=None):
         )))
     # Queue/approval access is explicit and scoped to that particular record.
     return queryset.filter(
-        granted | managed_issue_q(user, workspace_row, request) | manager_ticket_q(user, workspace_row, request)
+        granted | managed_issue_q(user, workspace_row, request) | manager_ticket_q(user, workspace_row, request) | workflow
         | Q(Exists(WorkflowExtension.objects.filter(issue_id=OuterRef("pk"), recipients=user, status="pending")))
-        | (project_ok & (personal_issue_q(user, workspace) | queue | participant_q(user, workspace_row)))
+        | (project_ok & (Q() if personal_only else (personal_issue_q(user, workspace) | queue | participant_q(user, workspace_row))))
     ).distinct()

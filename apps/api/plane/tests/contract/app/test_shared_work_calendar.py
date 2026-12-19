@@ -53,7 +53,18 @@ def test_shared_schedule_uses_date_boundary_and_iran_official_days(shared):
     assert not holiday.working and "انقلاب" in holiday.reason
     assert official_holidays()["years"] == [1405, 1406]
     assert duration_budget({"days": 1, "hours": 0}, workspace, user, at(D, 8)) == 510
-    assert duration_budget({"days": 1, "hours": 0}, workspace, user, at(D + timedelta(days=5), 8)) == 240
+    assert duration_budget({"days": 1, "hours": 0}, workspace, user, at(D + timedelta(days=5), 8)) == 510
+
+
+def test_thursday_consumes_four_hours_of_a_full_day_budget(shared):
+    from plane.app.services.work_calendar import add_available_time
+
+    workspace, user = ws(shared), shared["employee"]
+    thursday = at(D + timedelta(days=5), 8)
+    minutes = duration_budget({"days": 2, "hours": 0}, workspace, user, thursday)
+    assert minutes == 1020
+    assert add_available_time(user, thursday, minutes, workspace) == at(D + timedelta(days=8), 12)
+    assert duration_budget({"days": 0, "hours": 4}, workspace, user, thursday) == 240
 
 
 def test_multiday_overlapping_tickets_keep_independent_exact_daily_seconds(shared):

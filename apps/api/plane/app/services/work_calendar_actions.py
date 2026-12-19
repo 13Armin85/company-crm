@@ -391,6 +391,8 @@ def create_version(workspace, actor, data, *, scope="person", target=None, unit=
     effective_from = _date(data.get("effective_from"), "effective_from")
     effective_to = _date(data["effective_to"], "effective_to") if data.get("effective_to") else None
     from .shared_calendar import shared_from
+    if scope == "company" and active(workspace, timezone.now()) and effective_from < shared_from(workspace):
+        raise ValidationError({"effective_from": "برنامهٔ مشترک باید از تاریخ اجرای تقویم مشترک یا پس از آن شروع شود."})
     if scope != "company" and effective_from >= shared_from(workspace):
         raise ValidationError({"scope": "از تاریخ اجرای تقویم مشترک، ساعت کاری فقط برای کل شرکت تعیین می‌شود."})
     if effective_to and effective_to < effective_from:

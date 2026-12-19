@@ -3,7 +3,7 @@
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
 
-from .entity_identifiers import format_record_number
+from .entity_identifiers import allocate_record_number
 
 from plane.db.models import (
     User,
@@ -57,7 +57,6 @@ def ensure_directory_record(entity, native, subtype=None):
     from django.db import transaction
     from plane.db.models import (
         EntityRecord,
-        SystemIdentifierCounter,
         FormLayout,
         Workspace,
     )
@@ -81,14 +80,13 @@ def ensure_directory_record(entity, native, subtype=None):
                 row.revision += 1
                 row.save(update_fields=["deleted_at", "is_active", "revision", "updated_at"])
             return row
-        counter = SystemIdentifierCounter.locked(f"entity:{entity.id}", "default")
         form = FormLayout.objects.filter(entity=entity).first()
         row = EntityRecord.objects.create(
             entity=entity,
             workspace=entity.workspace,
             source_id=native.id,
             subtype=subtype,
-            number=format_record_number(entity, counter.advance()),
+            number=allocate_record_number(entity),
             data={},
             form_version=form.published if form else None,
         )

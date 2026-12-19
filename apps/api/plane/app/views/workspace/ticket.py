@@ -3,7 +3,7 @@
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from plane.app.permissions.crm import require_permission
@@ -271,7 +271,12 @@ class TicketReferEndpoint(TicketAPIView):
     def post(self, request, slug, issue_id):
         workspace = self.workspace(slug)
         core.refer(workspace, request.user, issue_id, request.data, request)
-        issue = core.visible_ticket(workspace, request.user, issue_id, request)
+        try:
+            issue = core.visible_ticket(workspace, request.user, issue_id, request)
+        except NotFound:
+            # A workflow-only recipient can lose record scope by handing the
+            # ticket on. The completed referral must still return success.
+            return Response({"id":str(issue_id),"visible":False},status=status.HTTP_201_CREATED)
         return Response(_card(workspace, request.user, issue, request), status=status.HTTP_201_CREATED)
 
 

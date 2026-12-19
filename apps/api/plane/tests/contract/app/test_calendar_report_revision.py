@@ -138,7 +138,7 @@ def test_holiday_permission_is_independent_and_closure_is_shared(shared):
 def test_three_team_tabs_follow_active_organization_roles(shared):
     workspace = ws(shared)
     role = OrganizationRole.objects.create(workspace=workspace, name="برنامه‌نویسان شهرسازی")
-    finance = OrganizationRole.objects.create(workspace=workspace, name="برنامه نویسان مالی و اداری")
+    finance = OrganizationRole.objects.create(workspace=workspace, name="برنامه نویس مالی")
     membership = UserOrganizationRole.objects.create(workspace=workspace, user=shared["employee"], role=role)
     UserOrganizationRole.objects.create(workspace=workspace, user=shared["colleague"], role=finance)
     client = client_for(shared["admin"])
@@ -152,6 +152,9 @@ def test_three_team_tabs_follow_active_organization_roles(shared):
         ]
         assert str(shared["employee"].id) in {row["id"] for row in response.data["cards"]}
         assert str(shared["colleague"].id) not in {row["id"] for row in response.data["cards"]}
+        financial = client.get(url(shared, "dashboard/team/"), {"group": "finance"})
+        assert str(shared["colleague"].id) in {row["id"] for row in financial.data["cards"]}
+        assert str(shared["employee"].id) not in {row["id"] for row in financial.data["cards"]}
         membership.is_active = False
         membership.save(update_fields=["is_active"])
         response = client.get(url(shared, "dashboard/team/"), {"group": "urban"})

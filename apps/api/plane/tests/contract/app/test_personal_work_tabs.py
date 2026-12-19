@@ -22,7 +22,7 @@ def test_simple_personal_tabs_keep_scopes_deadlines_and_referral_direction(org):
     now = timezone.now()
     Issue.objects.filter(pk=overdue.pk).update(target_date=timezone.localdate() - timedelta(days=1))
     Issue.objects.filter(pk=due_today.pk).update(target_date=timezone.localdate())
-    Issue.objects.filter(pk=timed_overdue.pk).update(target_anchor_at=now - timedelta(hours=2), target_at=now - timedelta(hours=1))
+    Issue.objects.filter(pk=timed_overdue.pk).update(status='in_progress',target_started_at=now-timedelta(hours=2),target_anchor_at=now - timedelta(hours=2), target_at=now - timedelta(hours=1))
     Issue.objects.filter(pk=closed.pk).update(status="done", completed_at=now, target_date=timezone.localdate() - timedelta(days=2))
     core.refer(org["workspace"], user, sent.id, {"user_id": str(org["manager"].id)})
     client = client_for(user)

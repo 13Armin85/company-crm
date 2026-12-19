@@ -155,6 +155,10 @@ def test_other_user_work_stream_endpoints_require_view_all(org):
 
 
 def test_unauthorized_manager_receives_no_private_ticket_notification(org):
+    # Neither the creator nor the assignee belongs below this manager. A unit
+    # manager of those people is authorized by the organization policy.
+    from plane.db.models import OrganizationUnitMember
+    OrganizationUnitMember.objects.filter(unit=org['team'],user__in=[org['employee'],org['colleague']]).update(is_active=False)
     issue = started(org, at(date(2026, 11, 14), 10))
     core.mark_overdue(now=at(date(2026, 11, 16), 12))
     assert Notification.objects.filter(receiver=org["employee"], entity_identifier=issue.id).exists()

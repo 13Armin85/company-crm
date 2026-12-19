@@ -2,7 +2,7 @@
 
 from django.db.models import F
 
-from plane.db.models import EntityRecord, Issue, IssueAssignee, User, ProjectMember, TicketRoleQueueEntry
+from plane.db.models import EntityRecord, Issue, IssueAssignee, User, WorkspaceMember, ProjectMember, TicketRoleQueueEntry
 
 
 def synchronize_ticket_assignee(instance, step, resolved, actor, now, *, explicit=False):
@@ -41,19 +41,38 @@ def synchronize_ticket_assignee(instance, step, resolved, actor, now, *, explici
         if user is not None
         else list(User.objects.filter(pk__in=resolved["candidates"], is_active=True).order_by("id"))
     )
-    if user is None and issue.project_id:
+    from .organizational_tasks import can_manage_ticket
+
+    # The organization already authorizes upstream managers to this particular
+    # ticket. A published workflow must be able to assign it to that manager
+    # without granting membership or access to the project's other records.
+    managers = {person.pk for person in users if issue.project_id and can_manage_ticket(person, issue)}
+    predetermined = (
+        not explicit
+        and (step.get('assignee') or {}).get('type') in {'user','role','direct_manager','upper_manager','record_field','subject'}
+        and instance.version.definition_id == instance.definition_id
+        and instance.version.status in {'published','retired'}
+        and instance.definition.workspace_id == issue.workspace_id
+    )
+    if predetermined:
+        active = set(WorkspaceMember.objects.filter(workspace_id=issue.workspace_id,member_id__in=[person.pk for person in users],is_active=True,member__is_active=True).values_list('member_id',flat=True))
+        if any(person.pk not in active for person in users):
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError('مسئول گردش کار باید عضو فعال همین شرکت باشد.')
+    if user is None and issue.project_id and not predetermined:
         allowed = set(
             ProjectMember.objects.filter(project_id=issue.project_id, is_active=True).values_list(
                 "member_id", flat=True
             )
         )
-        users = [person for person in users if person.pk in allowed]
+        users = [person for person in users if person.pk in allowed or person.pk in managers]
         if not users:
             from rest_framework.exceptions import ValidationError
 
             raise ValidationError("هیچ‌یک از مسئولان این نقش عضو پروژهٔ تیکت نیستند؛ اعضای پروژه و نقش را بررسی کنید.")
     for person in users:
-        _check_project_member(issue, person)
+        if person.pk not in managers and not predetermined:
+            _check_project_member(issue, person)
     if user is None:
         resolved["candidates"] = [str(person.pk) for person in users]
         if len(users) == 1:

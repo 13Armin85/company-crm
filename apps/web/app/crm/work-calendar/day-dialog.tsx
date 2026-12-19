@@ -104,8 +104,15 @@ export function WorkCalendarDayDialog({
         event.status !== "cancelled" && touchesCalendarDay(event.starts_at, event.ends_at, date, zone || "Asia/Tehran")
     ) ?? [];
   const dayPending = pending.filter((item) => zonedDateTime(item.starts_at, zone)?.date === date);
-  const scheduleVersions = company ? companyVersions : versions;
-  const latest = scheduleVersions.find((version) => !version.effective_to) ?? scheduleVersions[0];
+  const scheduleVersions = company
+    ? companyVersions.filter((version) => !calendar?.shared_from || version.effective_from >= calendar.shared_from)
+    : versions;
+  const latest = company
+    ? scheduleVersions
+        .filter((version) => version.effective_from <= date && (!version.effective_to || version.effective_to >= date))
+        // oxlint-disable-next-line unicorn/no-array-sort -- Filter creates a private copy; retain ES2022 support.
+        .sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0]
+    : (scheduleVersions.find((version) => !version.effective_to) ?? scheduleVersions[0]);
   const people = peopleData?.people ?? [];
   const participants = people.length
     ? people

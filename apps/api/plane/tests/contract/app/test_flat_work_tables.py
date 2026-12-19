@@ -127,6 +127,8 @@ def test_portal_and_waiting_customer_are_one_union_without_duplicates(org):
 
 def test_three_day_budget_is_72_hours_from_first_start_and_badges_include_days(engine):
     workspace, actor, client = engine
+    from plane.db.models import SurfaceConfiguration
+    SurfaceConfiguration.objects.update_or_create(workspace=workspace,code='work-calendar',defaults={'definition':{'shared_from':(timezone.localdate()+timedelta(days=1)).isoformat()}})
     result = client.post(endpoint(workspace, "entities/ticket/records/"), {
         "subtype": "ticket-other", "values": {"title": "Three day clock"},
         "target_duration": {"days": 3, "hours": 0},
@@ -153,6 +155,8 @@ def test_started_work_without_budget_still_exposes_an_elapsed_clock(org):
 
 def test_end_date_is_first_start_plus_day_budget_and_filters_exclude_unstarted_tickets(org):
     from zoneinfo import ZoneInfo
+    from plane.db.models import SurfaceConfiguration
+    SurfaceConfiguration.objects.update_or_create(workspace=org['workspace'],code='work-calendar',defaults={'definition':{'shared_from':(timezone.localdate()+timedelta(days=1)).isoformat()}})
     issue = ticket(org)
     issue = ticket_core.set_target(org["workspace"], org["admin"], issue.id, {
         "duration": {"days": 3, "hours": 0}, "reason": "Three calendar days",
