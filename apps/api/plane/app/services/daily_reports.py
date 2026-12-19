@@ -948,22 +948,27 @@ def history(workspace, viewer, target, day, request=None):
 
 
 def work_options(workspace, actor, query="", request=None, now=None, day=None):
-    """ "My work" picker: open or recently updated tickets the actor owns or takes part in, and projects."""
+    """Authorized historical work, using the actual date for calls entered later."""
     from django.db.models import Q
 
     from .project_visibility import visible_projects
     from .report_scope import owner_q, visible_ticket_ids
-    from .ticket_core import open_q, participant_q
+    from .ticket_core import participant_q
     from plane.db.models import EntityRecord
 
     now = now or timezone.now()
     day = day or local_today(workspace, now)
     from .ticket_work_sessions import day_seconds
     worked = day_seconds(workspace, actor, day, now=now)
+    calls_on_day = EntityRecord.objects.filter(
+        workspace=workspace, entity__code="ticket",
+        subtype__code__in=("ticket-phone", "phone-call"),
+        data__ticket_phone_date=day.isoformat(),
+    ).values("source_id")
     rows = (
         Issue.objects.filter(workspace=workspace, is_draft=False, id__in=visible_ticket_ids(actor, workspace, request))
         .filter(owner_q([actor.id]) | participant_q(actor, workspace))
-        .filter(created_at__lt=_day_bounds(day, calendar_zone(workspace))[1])
+        .filter(Q(created_at__lt=_day_bounds(day, calendar_zone(workspace))[1]) | Q(id__in=calls_on_day))
         .select_related("state", "project")
         .distinct()
     )

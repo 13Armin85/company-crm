@@ -122,3 +122,12 @@ def test_work_picker_exposes_phone_interval_without_extra_per_ticket_reads(org):
     row = next(row for row in work_options(ws(org), org["employee"], now=NOW)["tickets"] if row["id"] == str(issue.id))
     assert row["starts_at"].endswith("09:15:00+03:30")
     assert row["ends_at"].endswith("10:05:00+03:30")
+    assert row["worked_seconds"] == 50 * 60 and row["time_source"] == "phone"
+    later = at(D + timedelta(days=2), 11)
+    historical = work_options(ws(org), org["employee"], now=later, day=D)["tickets"]
+    assert next(item for item in historical if item["id"] == str(issue.id))["worked_seconds"] == 50 * 60
+    earlier = work_options(ws(org), org["employee"], now=later, day=D-timedelta(days=1))["tickets"]
+    assert str(issue.id) not in {item["id"] for item in earlier}
+    outside, _ = phone_record(org, user=org["outsider"])
+    visible = work_options(ws(org), org["employee"], now=later, day=D)["tickets"]
+    assert str(outside.id) not in {item["id"] for item in visible}
