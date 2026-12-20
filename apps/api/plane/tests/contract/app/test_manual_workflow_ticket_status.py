@@ -37,7 +37,8 @@ def test_non_status_driven_workflow_allows_manual_status_without_advancing_stage
         assert IssueAssignee.objects.get(issue=issue).assignee_id == owner.pk
 
 
-def test_manual_status_in_approval_step_does_not_approve_or_reassign(org):
+@pytest.mark.parametrize('transport',['engine','native','bulk'])
+def test_manual_status_in_approval_step_does_not_approve_or_reassign(org,transport):
     _,issue,instance,_=configured(org,'ticket-feature',False)
     graph=deepcopy(instance.version.graph)
     graph['steps'][0]['type']='approval'
@@ -45,7 +46,7 @@ def test_manual_status_in_approval_step_does_not_approve_or_reassign(org):
     graph['steps'][0]['editable_fields']=[]
     graph['transitions'][0].update(auto=True,condition={'op':'eq','field':'ticket_state','value':'done'})
     instance.version.graph=graph;instance.version.save()
-    response=update(org,issue,org['manager'],'done','engine')
+    response=update(org,issue,org['manager'],'done',transport)
     assert response.status_code==200,response.data
     issue.refresh_from_db();instance.refresh_from_db()
     assert issue.status=='done' and instance.current_step=='triage'
@@ -53,14 +54,15 @@ def test_manual_status_in_approval_step_does_not_approve_or_reassign(org):
     assert IssueAssignee.objects.get(issue=issue).assignee_id==org['manager'].pk
 
 
-def test_manual_status_does_not_advance_paused_step(org):
+@pytest.mark.parametrize('transport',['engine','native','bulk'])
+def test_manual_status_does_not_advance_paused_step(org,transport):
     _,issue,instance,_=configured(org,'ticket-feature',False)
     client_for(org['manager']).post(f'/api/workspaces/{org["workspace"].slug}/tickets/{issue.pk}/refer/',{'user_id':str(org['colleague'].pk)},format='json')
     from django.utils import timezone
     instance.refresh_from_db()
     run=instance.step_runs.filter(completed_at__isnull=True).latest('entered_at')
     run.paused_at=timezone.now();run.save(update_fields=['paused_at'])
-    response=update(org,issue,org['colleague'],'done','engine')
+    response=update(org,issue,org['colleague'],'done',transport)
     assert response.status_code==200,response.data
     issue.refresh_from_db();instance.refresh_from_db()
     assert issue.status=='done' and instance.current_step=='implement'
