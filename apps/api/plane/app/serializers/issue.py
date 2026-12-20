@@ -168,16 +168,20 @@ class IssueCreateSerializer(BaseSerializer):
 
         # Validate assignees are from project
         if attrs.get("assignee_ids", []):
-            if self.context.get("project_id") is None:
+            permitted = self.context.get("allowed_project_assignee_ids")
+            if self.context.get("project_id") is None or permitted is not None:
                 from plane.db.models import WorkspaceMember
 
                 supplied = [getattr(item, "id", item) for item in attrs["assignee_ids"]]
+                if permitted is not None and not set(map(str, supplied)) <= set(permitted):
+                    raise serializers.ValidationError("گیرندهٔ انتخاب‌شده برای این پروژه مجاز نیست.")
                 active = list(
                     WorkspaceMember.objects.filter(
                         workspace_id=self.context["workspace_id"],
                         member_id__in=supplied,
                         is_active=True,
                         member__is_active=True,
+                        member__is_bot=False,
                     ).values_list("member_id", flat=True)
                 )
                 if len(active) != len(set(supplied)):

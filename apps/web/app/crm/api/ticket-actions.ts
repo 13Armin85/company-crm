@@ -25,17 +25,37 @@ export function useBulkTickets() {
   const slug = useSlug();
   const client = useQueryClient();
   return useMutation({
+    retry: false,
     mutationFn: async (body: {
       ids: string[];
       action: "refer" | "status";
       user_id?: string;
       status?: string;
       reason?: string;
-    }) => (await api.post<{ count: number }>(`/api/workspaces/${slug}/tickets/bulk/`, body, { timeout: 120000 })).data,
-    onSuccess: (result) => {
-      toastSuccess(`${result.count.toLocaleString("fa-IR")} تیکت به‌روزرسانی شد`);
-      void client.invalidateQueries({ predicate: (query) => query.queryKey.includes(slug) });
+    }) => {
+      const result = (
+        await api.post<{ count: number; ids: string[] }>(`/api/workspaces/${slug}/tickets/bulk/`, body, {
+          timeout: 120000,
+        })
+      ).data;
+      const expected = new Set(body.ids);
+      if (
+        result.count !== expected.size ||
+        !Array.isArray(result.ids) ||
+        result.ids.length !== expected.size ||
+        new Set(result.ids).size !== expected.size ||
+        result.ids.some((id) => !expected.has(id))
+      )
+        throw new Error("پاسخ عملیات گروهی کامل نیست؛ وضعیت جدول را تازه‌سازی کنید.");
+      return result;
     },
-    onError: (error) => toastError(error, "عملیات گروهی انجام نشد؛ هیچ تغییری ثبت نشد"),
+    onSuccess: async (result) => {
+      await client.invalidateQueries({ predicate: (query) => query.queryKey.includes(slug) });
+      toastSuccess(`${result.count.toLocaleString("fa-IR")} تیکت به‌روزرسانی شد`);
+    },
+    onError: async (error) => {
+      await client.invalidateQueries({ predicate: (query) => query.queryKey.includes(slug) });
+      toastError(error, "تأیید عملیات گروهی دریافت نشد؛ وضعیت جدول را تازه‌سازی کنید.");
+    },
   });
 }

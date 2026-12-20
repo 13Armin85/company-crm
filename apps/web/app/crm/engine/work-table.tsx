@@ -138,7 +138,7 @@ export const WorkTable = memo(function WorkTable({
             <BulkTicketActions
               ids={selected}
               onBusyChange={setBulkBusy}
-              onClear={() => setSelection({ page, ids: [] })}
+              onClear={() => setSelection((current) => (current.page === page ? { page, ids: [] } : current))}
             />
           )}
           {toolbar}

@@ -25,6 +25,9 @@ STATUS_CATEGORIES = {
 
 def canonical_status(name, group=''):
     normalized = ' '.join(str(name).replace('\u200c', ' ').split()).casefold()
+    aliases = {'to do': 'todo', 'to-do': 'todo', 'in progress': 'in_progress', 'in-progress': 'in_progress'}
+    if normalized in aliases:
+        return aliases[normalized]
     for code, title, _ in WORK_STATUSES:
         if normalized in {code, ' '.join(title.replace('\u200c', ' ').split()).casefold()}:
             return code

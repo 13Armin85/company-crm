@@ -1258,12 +1258,17 @@ def _member(workspace, user_id):
 
 
 def _check_project_member(issue, user):
-    from plane.db.models import ProjectMember
+    from plane.db.models import User
+    from .project_assignment import validate_project_recipients
 
-    if issue.project_id and not ProjectMember.objects.filter(
-        project_id=issue.project_id, member=user, is_active=True, role__gte=15
-    ).exists():
-        raise ValidationError({"user_id": "گیرنده باید عضو فعال پروژهٔ این تیکت باشد."})
+    if issue.project_id:
+        subjects = set(IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True))
+        if issue.created_by_id:
+            subjects.add(issue.created_by_id)
+        try:
+            validate_project_recipients(issue.workspace, issue.project_id, [user.pk], subjects=[User(pk=uid) for uid in subjects])
+        except ValidationError as exc:
+            raise ValidationError({"user_id": "گیرنده باید عضو فعال پروژه یا مدیر سازمانی مرتبط با این تیکت باشد."}) from exc
 
 
 def can_refer_to(workspace, actor, target, request=None, *, administrator=None):

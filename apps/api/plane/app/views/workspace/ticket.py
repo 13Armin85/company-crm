@@ -53,6 +53,11 @@ def _card(workspace, user, issue, request):
         current_receivers.add(issue.assignee_id)
     if issue.project_id:
         eligible = set(map(str, ProjectMember.objects.filter(project_id=issue.project_id, is_active=True, role__gte=15).values_list("member_id", flat=True)))
+        from plane.db.models import User
+        from plane.app.services.project_assignment import organizational_recipient_ids, project_manager_recipient_ids
+        subjects = current_receivers | ({issue.created_by_id} if issue.created_by_id else set())
+        eligible.update(organizational_recipient_ids(workspace, [User(pk=uid) for uid in subjects], request))
+        eligible.update(project_manager_recipient_ids(workspace, issue.project_id, request))
         from plane.app.services.workflow_actions import configured_ticket_referral_targets
         entity = core.root_entity(workspace.id)
         if entity is not None:

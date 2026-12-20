@@ -55,11 +55,12 @@ export function BulkTicketActions({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { data: access } = useWorkspaceAccess();
-  const [action, setAction] = useState<"refer" | "status">();
+  const [action, setAction] = useState<{ kind: "refer" | "status"; ids: string[] }>();
+  const batchIds = action?.ids ?? [];
   const [recipient, setRecipient] = useState("");
   const [status, setStatus] = useState("");
   const [reason, setReason] = useState("");
-  const members = useMembers(undefined, undefined, action === "refer");
+  const members = useMembers(undefined, undefined, action?.kind === "refer");
   const mutation = useBulkTickets();
   useEffect(() => onBusyChange?.(mutation.isPending), [mutation.isPending, onBusyChange]);
   const close = () => {
@@ -73,20 +74,20 @@ export function BulkTicketActions({
         busy={mutation.isPending}
         onStatus={() => {
           mutation.reset();
-          setAction("status");
+          setAction({ kind: "status", ids: [...ids] });
         }}
         onRefer={() => {
           mutation.reset();
-          setAction("refer");
+          setAction({ kind: "refer", ids: [...ids] });
         }}
         onClear={() => {
           setAction(undefined);
           onClear();
         }}
       />
-      {action && ids.length > 0 && (
+      {action && batchIds.length > 0 && (
         <AccessModal
-          title={action === "refer" ? "ارجاع گروهی تیکت‌ها" : "تغییر وضعیت گروهی"}
+          title={action.kind === "refer" ? "ارجاع گروهی تیکت‌ها" : "تغییر وضعیت گروهی"}
           busy={mutation.isPending}
           onClose={close}
         >
@@ -94,9 +95,14 @@ export function BulkTicketActions({
             className="ticket-bulk-form"
             onSubmit={(event) => {
               event.preventDefault();
-              if (mutation.isPending || ids.length > 50 || (action === "refer" ? !recipient : !status)) return;
+              if (mutation.isPending || batchIds.length > 50 || (action.kind === "refer" ? !recipient : !status))
+                return;
               mutation.mutate(
-                { ids, action, ...(action === "refer" ? { user_id: recipient, reason } : { status }) },
+                {
+                  ids: batchIds,
+                  action: action.kind,
+                  ...(action.kind === "refer" ? { user_id: recipient, reason } : { status }),
+                },
                 {
                   onSuccess: () => {
                     setAction(undefined);
@@ -107,10 +113,10 @@ export function BulkTicketActions({
             }}
           >
             <p>
-              تغییر روی {ids.length.toLocaleString("fa-IR")} تیکت اعمال می‌شود. در صورت نامعتبر بودن حتی یک مورد، هیچ
-              تغییری ثبت نمی‌شود.
+              تغییر روی {batchIds.length.toLocaleString("fa-IR")} تیکت اعمال می‌شود. در صورت نامعتبر بودن حتی یک مورد،
+              هیچ تغییری ثبت نمی‌شود.
             </p>
-            {action === "refer" ? (
+            {action.kind === "refer" ? (
               <>
                 <SearchableSelect
                   label="گیرنده"
@@ -123,7 +129,7 @@ export function BulkTicketActions({
                   دلیل ارجاع
                   <textarea maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} />
                 </label>
-                <p>گیرنده باید برای همهٔ تیکت‌های پروژه‌ای انتخاب‌شده، عضو همان پروژه باشد.</p>
+                <p>گیرنده باید برای همهٔ تیکت‌های انتخاب‌شده مجاز باشد؛ مقصد گردش‌کار نیز بررسی می‌شود.</p>
               </>
             ) : (
               <SearchableSelect
@@ -135,7 +141,7 @@ export function BulkTicketActions({
             )}
             <ErrorNotice
               message={
-                ids.length > 50
+                batchIds.length > 50
                   ? "در هر عملیات حداکثر ۵۰ تیکت انتخاب کنید."
                   : mutation.error && errorMessage(mutation.error, "عملیات انجام نشد.")
               }
@@ -143,9 +149,11 @@ export function BulkTicketActions({
             <footer>
               <Button
                 type="submit"
-                disabled={mutation.isPending || ids.length > 50 || (action === "refer" ? !recipient : !status)}
+                disabled={
+                  mutation.isPending || batchIds.length > 50 || (action.kind === "refer" ? !recipient : !status)
+                }
               >
-                ثبت تغییرات
+                {mutation.isPending ? `در حال ثبت ${batchIds.length.toLocaleString("fa-IR")} تیکت…` : "ثبت تغییرات"}
               </Button>
               <Button variant="secondary" disabled={mutation.isPending} onClick={close}>
                 انصراف

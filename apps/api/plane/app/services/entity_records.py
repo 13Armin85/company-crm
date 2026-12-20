@@ -1117,6 +1117,7 @@ def save_native(
                 assignee_field="assignee_ids" if adapter == "ticket" else "assignee_id",
                 allow_routing=routing_rule is not None,
                 require_recipient=False,
+                request=request,
             )
     if adapter == "project":
         from plane.app.serializers.project import ProjectSerializer
@@ -1182,14 +1183,13 @@ def save_native(
         assignees = data.get("assignee_ids")
         if assignees is None:
             assignees = list(native.issue_assignee.values_list("assignee_id", flat=True)) if native else []
-        if (
-            project
-            and len(assignees)
-            != ProjectMember.objects.filter(
-                project=project, member_id__in=assignees, is_active=True, role__gte=15
-            ).count()
-        ):
-            raise ValidationError("مسئولان باید عضو فعال پروژه انتخاب‌شده باشند.")
+        if project and (creating or attaching_project):
+            from .project_assignment import validate_project_recipients
+            validate_project_recipients(entity.workspace, project.pk, assignees, subjects=[user], request=request)
+        if not creating:
+            # Unchanged assignees may have been assigned by a published workflow.
+            # A status/content edit must neither reject nor silently remove them.
+            data.pop("assignee_ids", None)
         if attaching_project:
             from django.db import connection
             from django.db.models import Max
@@ -1214,6 +1214,7 @@ def save_native(
                     None
                 ),
                 "actor_id": user.id,
+                "allowed_project_assignee_ids": list(map(str, assignees)) if project else None,
                 "phone_interval_valid": bool(subtype and subtype.code in {"ticket-phone", "phone-call"}),
             },
         )
@@ -1328,7 +1329,7 @@ def save_native(
 
 
 @transaction.atomic
-def save_record(entity, user, payload, request=None, identifier=None):
+def save_record(entity, user, payload, request=None, identifier=None, *, include_record=True):
     from .quotes import engine_write_refused
 
     if engine_write_refused(entity):
@@ -1639,6 +1640,8 @@ def save_record(entity, user, payload, request=None, identifier=None):
             row.refresh_from_db()
             if native is not None:
                 native.refresh_from_db()
+    if not include_record:
+        return {"id": str(public_id), "revision": row.revision}
     result = record_payload(entity, user, row, native, request)
     result["warnings"] = getattr(request, "_engine_unique_warnings", [])
     return result

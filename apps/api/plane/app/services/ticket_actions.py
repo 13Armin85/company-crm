@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from plane.db.models import EntityRecord, Issue, IssueAssignee, User, OrganizationUnit, OrganizationUnitMember, WorkspaceMember, WorkflowExtension
-from plane.utils.work_statuses import WORK_STATUSES
+from plane.utils.work_statuses import WORK_STATUSES, canonical_status
 from . import ticket_core as core
 
 
@@ -78,8 +78,8 @@ def bulk_update(workspace, actor, data, request):
                 status = core.status_payload(issue, actor, request)
                 if not status["can_change"]:
                     raise PermissionDenied("اجازهٔ تغییر وضعیت یک یا چند تیکت را ندارید؛ هیچ تغییری ثبت نشد.")
-                option = next((o for o in status["options"] if o["id"] == data["status"] or o["title"] == titles[data["status"]]), None)
+                option = next((o for o in status["options"] if o["id"] == data["status"] or canonical_status(o["title"]) == data["status"]), None)
                 if option is None:
                     raise ValidationError({"status": "این وضعیت برای یکی از تیکت‌ها تعریف نشده است؛ هیچ تغییری ثبت نشد."})
-                save_record(entity, actor, {"revision": row.revision if row else 0, "values": {status["field"]: option["id"]}}, request=request, identifier=issue.id)
+                save_record(entity, actor, {"revision": row.revision if row else 0, "values": {status["field"]: option["id"]}}, request=request, identifier=issue.id, include_record=False)
     return {"ids": [str(identifier) for identifier in ids], "count": len(ids)}
