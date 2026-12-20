@@ -1155,9 +1155,11 @@ def test_required_fields_and_locked_fields_are_enforced_on_the_server(org):
     with pytest.raises(PermissionDenied) as error:
         save_record(target, admin, {"revision": revision(), "values": {"title": "عنوان جدید"}}, identifier=issue.id)
     assert "در مرحلهٔ «تأیید مدیر مستقیم» قابل ویرایش نیست" in fa(error.value.detail)
-    with pytest.raises(PermissionDenied) as error:
-        save_record(target, admin, {"revision": revision(), "values": {"ticket_state": "done"}}, identifier=issue.id)
-    assert "گردش‌کار تعیین می‌کند" in fa(error.value.detail)
+    step = instance.current_step
+    save_record(target, admin, {"revision": revision(), "values": {"ticket_state": "done"}}, identifier=issue.id)
+    instance.refresh_from_db()
+    assert instance.current_step == step
+    assert not WorkflowDecision.objects.filter(instance=instance, kind="approve").exists()
     with pytest.raises(PermissionDenied) as error:
         save_record(target, admin, {"revision": revision(), "values": {"due_date": "2027-02-01"}}, identifier=issue.id)
     assert "در مرحلهٔ «تأیید مدیر مستقیم» قابل ویرایش نیست" in fa(error.value.detail)

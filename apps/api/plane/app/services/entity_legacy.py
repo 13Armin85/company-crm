@@ -435,7 +435,12 @@ def finish_native_change(request, response):
     if previous is not None:
         from .workflow_actions import record_changed
 
-        if record_changed(entity, native.id, request.user, request=request):
+        status_change = any(
+            field.get("binding", {}).get("source") in {"work_status", "state_id", "status"}
+            and old.get(code) != actual.get(code)
+            for code, field in fields.items()
+        )
+        if record_changed(entity, native.id, request.user, request=request, status_change=status_change):
             native.refresh_from_db()
             for key in ("status", "state_id", "assignee_id"):
                 if isinstance(response.data, dict) and key in response.data:

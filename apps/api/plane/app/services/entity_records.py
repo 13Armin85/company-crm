@@ -1636,7 +1636,12 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
     elif not creating:
         from .workflow_actions import record_changed
 
-        if record_changed(entity, public_id, user, request=request):
+        status_change = any(
+            field.get("binding", {}).get("source") in {"work_status", "state_id", "status"}
+            and old.get(code) != values.get(code)
+            for code, field in fields.items()
+        )
+        if record_changed(entity, public_id, user, request=request, status_change=status_change):
             row.refresh_from_db()
             if native is not None:
                 native.refresh_from_db()

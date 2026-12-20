@@ -1963,7 +1963,7 @@ def status_payload(issue, viewer, request=None):
         "category": category_of(issue),
         "options": options,
         "can_change": bool(field and can),
-        "why": "" if field and can else "وضعیت این مرحله هنگام ارجاع یا اقدام گردش‌کار تعیین می‌شود." if workflow_managed else "اجازهٔ تغییر وضعیت این تیکت را ندارید.",
+        "why": "" if field and can else "اجازهٔ تغییر وضعیت این تیکت را ندارید.",
         "workflow_managed": workflow_managed,
         "referral_routes": referral_routes,
     }

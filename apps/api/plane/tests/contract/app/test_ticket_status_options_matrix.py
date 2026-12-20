@@ -39,17 +39,17 @@ def test_all_offered_statuses_save_for_each_ticket_type(org, subtype, project_wo
         assert (str(issue.state_id) if project_work else issue.status) == option["id"]
 
 
-def test_workflow_status_menu_does_not_offer_terminal_status_that_skips_stage(org, settings):
+def test_workflow_status_menu_offers_all_ticket_statuses(org, settings):
     from .test_workflow_ticket_operations import configured
     settings.WEB_URL = "http://testserver"
     entity, issue, instance, states = configured(org, "ticket-feature", False)
     prefix = f"/api/workspaces/{org['workspace'].slug}/"
     client = client_for(org["manager"])
     response = client.get(prefix + f"tickets/{issue.id}/core/")
-    assert not response.data["status"]["can_change"]
-    assert [row["id"] for row in response.data["status"]["options"]] == [issue.status]
+    assert response.data["status"]["can_change"]
+    assert {row["id"] for row in response.data["status"]["options"]} == {code for code, _, _ in WORK_STATUSES}
     assert client.post(prefix + f"tickets/{issue.id}/refer/", {"user_id": str(org['colleague'].id)}, format="json").status_code == 201
     status = client_for(org["colleague"]).get(prefix + f"tickets/{issue.id}/core/").data["status"]
     ids = {row["id"] for row in status["options"]}
     assert status["can_change"] and {"in_progress", "done"} <= ids
-    assert "closed" not in ids
+    assert "closed" in ids

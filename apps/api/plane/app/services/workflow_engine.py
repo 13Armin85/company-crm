@@ -1157,7 +1157,7 @@ def instance_for(entity, record_id, *, active_only=False):
 
 
 def step_field_lock(entity, record_id, submitted, old):
-    """Fields a running step forbids changing: {code: message}. Status is owned by the workflow."""
+    """Enforce stage field locks; authorized ticket status edits remain independent."""
     if not submitted:
         return {}
     instance = instance_for(entity, record_id, active_only=True)
@@ -1174,6 +1174,8 @@ def step_field_lock(entity, record_id, submitted, old):
     errors = {}
     for code, value in submitted.items():
         if value == old.get(code):
+            continue
+        if code in status_codes and manual_ticket_status(entity):
             continue
         if code in status_codes and not status_input_allowed(instance, code, value):
             errors[code] = "وضعیت این رکورد را گردش‌کار تعیین می‌کند؛ از دکمه‌های اقدام گردش‌کار استفاده کنید."
@@ -1198,7 +1200,15 @@ def status_driven(instance):
     )
 
 
+def manual_ticket_status(entity):
+    """Ticket statuses follow record permissions independently of stage field locks."""
+    return entity.adapter in {"ticket", "task"} and entity.view_settings.get("internal_correspondence") is not True
+
+
 def status_input_allowed(instance, code, value):
+    # Record/field permissions and valid status values are checked by the write path.
+    if manual_ticket_status(instance.entity):
+        return True
     if not status_driven(instance):
         return False
     row, native = record_parts(instance.entity, instance.record_id)

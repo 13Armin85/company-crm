@@ -258,19 +258,21 @@ def test_plain_referral_does_not_ignore_workflow_conditions_or_fixed_receivers(o
     assert_owner(issue, org["manager"])
 
 
-def test_status_cannot_skip_a_published_stage_and_role_groups_receive_the_work(org):
+def test_manual_status_keeps_stage_and_normal_role_handoff_still_runs(org):
     entity, issue, instance, _ = configured(org, "ticket-feature", False)
     prefix = f"/api/workspaces/{org['workspace'].slug}/"
     client_for(org["manager"]).post(
         prefix + f"tickets/{issue.pk}/refer/", {"user_id": str(org["colleague"].pk)}, format="json"
     )
     sidecar = EntityRecord.objects.get(source_id=issue.pk)
-    rejected = client_for(org["colleague"]).patch(
+    changed = client_for(org["colleague"]).patch(
         prefix + f"engine/entities/ticket/records/{issue.pk}/",
         {"revision": sidecar.revision, "values": {"ticket_state": "closed"}},
         format="json",
     )
-    assert rejected.status_code == 403
+    assert changed.status_code == 200, changed.data
+    issue.refresh_from_db()
+    assert issue.status == "closed"
     instance.refresh_from_db()
     assert instance.current_step == "implement"
     role = OrganizationRole.objects.get(name="Configured release owner")

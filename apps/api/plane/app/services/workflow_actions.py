@@ -8,7 +8,7 @@ Invariants:
   record (actor, time, before/after, reason, version number);
 - nothing is overwritten silently or hard-deleted; published versions are
   never edited; a running instance changes version only through ``migrate``;
-- record statuses are written only through ``entity_records.apply_workflow_status``.
+- workflow stage entries write statuses through ``entity_records.apply_workflow_status``.
 """
 
 from datetime import datetime
@@ -698,13 +698,16 @@ def _check_forward(instance, run, row, values, now):
         raise ValidationError({"transition": "این مرحله از مهلت گذشته است؛ پیش از ادامه، گزارش دیرکرد را ثبت کنید."})
 
 
-def record_changed(entity, record_id, actor, request=None):
+def record_changed(entity, record_id, actor, request=None, *, status_change=False):
     """Resume the pinned automatic graph after an authorized form/native write."""
     instance = engine.instance_for(entity, record_id, active_only=True)
     if instance is None or instance.status != WorkflowInstance.Status.RUNNING:
         return False
     instance = _locked_instance(entity.workspace, instance.pk, instance.revision)
     values = _values(instance)
+    manual_status = status_change and engine.manual_ticket_status(entity)
+    if manual_status and (engine.current_step(instance).get("type") == "approval" or not engine.status_driven(instance)):
+        return False
     row = next(
         (
             row
@@ -716,7 +719,13 @@ def record_changed(entity, record_id, actor, request=None):
     if row is None:
         return False
     run, now = _active_run(instance), timezone.now()
-    _check_forward(instance, run, row, values, now)
+    try:
+        _check_forward(instance, run, row, values, now)
+    except ValidationError:
+        if manual_status:
+            # Saving a ticket status does not complete a paused, late or incomplete stage.
+            return False
+        raise
     _run_transition(instance, run, actor, row, "", now, data={"auto": True, "trigger": "record.changed"})
     return True
 
