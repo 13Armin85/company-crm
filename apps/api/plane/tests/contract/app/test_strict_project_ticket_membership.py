@@ -136,13 +136,15 @@ def test_notification_from_a_previous_project_does_not_reveal_a_moved_ticket(org
 
 
 def test_daily_report_does_not_display_stored_ticket_text_after_membership_removal(org, project_ticket):
-    from plane.app.services.daily_reports import day_payload
+    from plane.app.services.daily_reports import day_payload, save_day
     workspace, actor = org["workspace"], org["admin"]
     project, issue = project_ticket
     today = timezone.localdate()
     report = DailyReport.objects.create(workspace=workspace, user=actor, work_date=today)
-    DailyReportItem.objects.create(report=report, kind="in_progress", issue=issue, project=project, text=issue.name)
+    item = DailyReportItem.objects.create(report=report, kind="in_progress", issue=issue, project=project, text=issue.name)
     assert day_payload(workspace, actor, actor, today)["report"]["items"] == []
+    save_day(workspace, actor, today, {"revision": report.revision, "items": []})
+    assert DailyReportItem.objects.filter(pk=item.pk, issue=issue, text=issue.name).exists()
     ProjectMember.objects.create(project=project, member=actor, role=20)
     assert day_payload(workspace, actor, actor, today)["report"]["items"][0]["text"] == issue.name
 

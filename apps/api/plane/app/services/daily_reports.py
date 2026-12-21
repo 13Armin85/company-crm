@@ -882,7 +882,14 @@ def save_day(workspace, actor, day, data, request=None, now=None):
                     raise Conflict("این گزارش هم‌زمان در جای دیگری تغییر کرده است؛ صفحه را تازه کنید.")
             before = snapshot(None if created else report)
             was_submitted = report.status == DailyReport.Status.SUBMITTED
-            report.items.all().delete()
+            from .report_scope import visible_ticket_ids
+            from django.db.models import Q
+
+            # Rows hidden by a revoked project membership are omitted from the
+            # editor. Saving the visible rows must retain that historical data.
+            report.items.filter(
+                Q(issue_id__isnull=True) | Q(issue_id__in=visible_ticket_ids(actor, workspace, request))
+            ).delete()
             DailyReportItem.objects.bulk_create(
                 [DailyReportItem(report=report, created_by_id=actor.id, **item) for item in items]
             )
