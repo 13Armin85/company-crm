@@ -91,6 +91,23 @@ def test_metadata_and_simulation_load_real_requester_roles_and_ignore_spoofed_va
     assert simulated.data["path"][1]["step"] == "alternate"
 
 
+@pytest.mark.parametrize('matches', [True, False])
+def test_named_requester_condition_simulation_uses_selected_person_not_forged_form_value(org, matches):
+    workspace, requester = org['workspace'], org['employee']
+    role = OrganizationRole.objects.get(workspace=workspace, name='role-employee')
+    graph, manager_step = conditional_route(role)
+    graph['transitions'][0]['condition'] = {'field': 'requester', 'op': 'eq', 'value': str(requester.pk)}
+    alternate = next(edge for edge in graph['transitions'] if edge['code'] == 'without_role')
+    alternate['condition'] = {'field': 'requester', 'op': 'ne', 'value': str(requester.pk)}
+    definition = WorkflowDefinition(workspace=workspace, entity=leave.leave_entity(workspace), title='User condition')
+    subject = requester if matches else org['colleague']
+    values = {'requester': str(org['colleague'].pk) if matches else str(requester.pk)}
+    path = workflows.simulate(definition, graph, values, subject=subject, creator=org['admin'])
+    assert path[1]['step'] == (manager_step if matches else 'alternate')
+    with pytest.raises(ValidationError, match='subject'):
+        workflows.simulate(definition, graph, values, creator=requester)
+
+
 def test_roles_are_live_multiple_and_exclude_inactive_foreign_and_deleted_assignments(org):
     workspace, requester = org["workspace"], org["employee"]
     entity = leave.leave_entity(workspace)

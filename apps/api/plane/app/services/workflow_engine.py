@@ -331,7 +331,10 @@ def requester_role_values(entity, values, subject):
                 user__member_workspace__deleted_at__isnull=True,
             ).order_by("role_id").values_list("role_id", flat=True).distinct()
         )
-    return {**values, "__requester_roles": [str(role) for role in roles]}
+    context = {**values, "__requester_roles": [str(role) for role in roles]}
+    if entity.adapter == "leave_request":
+        context["requester"] = str(subject.pk) if subject else None
+    return context
 
 
 def validate_requester_role_condition(rule, workspace):
@@ -392,6 +395,10 @@ def form_graph(definition, graph):
     for step in result["steps"]:
         if not isinstance(step, dict):
             continue
+        if definition.entity.adapter in {"leave_request", "leave"} and step.get("type") in ("start", "end"):
+            # Boundary steps have fixed semantics, including drafts saved by older designers.
+            step["assignee"] = {"type": "subject" if step["type"] == "start" else "none"}
+            step["target_minutes"] = None
         for key in ("required_fields", "editable_fields"):
             if isinstance(step.get(key), list):
                 referenced.update(code for code in step[key] if isinstance(code, str))
@@ -512,22 +519,19 @@ def validate_leave_assignees(definition, graph):
             message = leave_assignee_problem(step)
             if message:
                 raise ValidationError({"graph": message})
-        if message := leave_person_condition_problem(definition, graph):
+        if message := leave_transition_problem(definition, graph):
             raise ValidationError({"graph": message})
     return graph
 
 
-def leave_person_condition_problem(definition, graph):
+def leave_transition_problem(definition, graph):
     if definition.entity.adapter not in {"leave_request", "leave"}:
         return None
-    fields = entity_fields(definition.entity, definition.subtype)
     for edge in graph.get("transitions", []):
         if not isinstance(edge, dict):
             continue
         if edge.get("kind") == "refer":
             return "ارجاع مرخصی باید به مرحله‌ای با نقش سازمانی برود؛ از دکمهٔ ادامه و مسئول نقش استفاده کنید."
-        if any(fields.get(code, {}).get("kind") == "user" for code in _safe_fields(edge.get("condition"))):
-            return "شرط مرخصی نباید به یک کاربر مشخص وابسته باشد؛ از نقش‌های سازمانی متقاضی استفاده کنید."
     return None
 
 
@@ -553,7 +557,7 @@ def validate_graph(definition, graph):
         _issue(issues, "ساختار گردش‌کار معتبر نیست؛ فهرست انتقال‌ها پیدا نشد.")
         return issues
     entity, subtype = definition.entity, definition.subtype
-    if message := leave_person_condition_problem(definition, graph):
+    if message := leave_transition_problem(definition, graph):
         _issue(issues, message)
     fields = entity_fields(entity, subtype)
     condition_codes = set().union(*(_safe_fields(row.get("condition")) for row in transitions if isinstance(row, dict)))
@@ -1420,11 +1424,11 @@ def simulate(definition, graph, values, *, subject=None, creator=None, now=None)
     workspace = definition.workspace
     values = dict(values or {})
     if creator is not None:values.setdefault('__record_creator',str(creator.pk))
-    uses_requester_roles = any(
-        "__requester_roles" in _safe_fields(edge.get("condition")) for edge in graph.get("transitions", [])
+    uses_requester_context = any(
+        {"__requester_roles", "requester"} & _safe_fields(edge.get("condition")) for edge in graph.get("transitions", [])
     )
-    if definition.entity.adapter in {"leave_request", "leave"} and uses_requester_roles and subject is None:
-        raise ValidationError({"subject": "برای بررسی شرط نقش متقاضی، شخص نمونه را انتخاب کنید."})
+    if definition.entity.adapter in {"leave_request", "leave"} and uses_requester_context and subject is None:
+        raise ValidationError({"subject": "برای بررسی شرط کاربر یا نقش متقاضی، شخص نمونه را انتخاب کنید."})
     values = requester_role_values(definition.entity, values, subject)
     fields = entity_fields(definition.entity, definition.subtype)
     try:

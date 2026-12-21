@@ -44,7 +44,7 @@
 }
 .dashboard-event-list li {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 15px auto;
+  grid-template-columns: 28px minmax(0, 1fr) 15px;
   align-items: center;
   gap: 9px;
   min-width: 0;
@@ -60,12 +60,22 @@
   background: var(--surface-soft);
 }
 .dashboard-event-details {
+  grid-column: 2 / -1;
+  justify-self: start;
+  max-width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 7px;
   color: var(--accent);
+  background: var(--surface);
+  font: inherit;
   font-size: 12px;
-  white-space: nowrap;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.dashboard-event-details:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .dashboard-event-details:hover {
   background: var(--surface-soft);
@@ -243,20 +253,6 @@
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.9;
-}
-.work-day-events li {
-  display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) auto;
-}
-.work-day-events li > .work-day-event-actions {
-  grid-column: 2 / -1;
-  flex-wrap: wrap;
-}
-.work-day-events li > div:not(.work-day-event-actions) :is(strong, small) {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 @media (max-width: 480px) {
   .dashboard-events {

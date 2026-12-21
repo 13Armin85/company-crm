@@ -31,6 +31,7 @@ import type { FieldDefinition, LookupOptionDefinition } from "../engine/api";
 import { ConditionEditor } from "../engine/rule-editors";
 import {
   STEP_TYPE_LABELS,
+  changeStepType,
   generalIssues,
   issuesForStep,
   issuesForTransition,
@@ -207,10 +208,14 @@ export function StepEditor({
           showLabel
           label="نوع مرحله"
           value={step.type}
-          onChange={(type) => set({ type: type as WorkflowStep["type"] })}
+          onChange={(type) => onChange(changeStepType(step, type as WorkflowStep["type"], meta.assignee_policy))}
           options={Object.entries(meta.step_types).map(([id, title]) => ({ id, title }))}
         />
       </div>
+      {meta.assignee_policy === "organizational_roles" && step.type === "start" && (
+        <p className="workflow-muted">ثبت و امضای شروع را خود متقاضی انجام می‌دهد؛ انتخاب مسئول جداگانه لازم نیست.</p>
+      )}
+      {step.type === "end" && <p className="workflow-muted">مرحلهٔ پایان بدون مسئول و مهلت است.</p>}
       {step.type !== "end" && !(meta.assignee_policy === "organizational_roles" && step.type === "start") && (
         <>
           <div className="workflow-row">
@@ -811,11 +816,8 @@ function DefinitionEditor({
   }, [version.id]);
   const readOnly = !version.is_editable || !canDesign;
   const conditionFields = useMemo(
-    () =>
-      workflowConditionFields(meta.fields, allFields, meta.members, meta.roles).filter(
-        (field) => meta.assignee_policy !== "organizational_roles" || field.kind !== "user"
-      ),
-    [allFields, meta.fields, meta.members, meta.roles, meta.assignee_policy]
+    () => workflowConditionFields(meta.fields, allFields, meta.members, meta.roles),
+    [allFields, meta.fields, meta.members, meta.roles]
   );
   const shown = issues ?? localIssues(graph);
   const ordered = orderedPath(graph);
@@ -1031,20 +1033,25 @@ function DefinitionEditor({
       {!readOnly && (
         <div className="workflow-add-step">
           <span>افزودن مرحله:</span>
-          {(["normal", "approval", "end"] as const).map((type) => (
+          {(["start", "normal", "approval", "end"] as const).map((type) => (
             <Button
               key={type}
               variant="secondary"
               icon={Plus}
+              disabled={type === "start" && graph.steps.some((step) => step.type === "start")}
               onClick={() => {
-                const created = newStep(graph, type, meta.statuses?.[0]?.code || "");
-                if (meta.assignee_policy === "organizational_roles" && type !== "end")
-                  created.assignee = { type: "role" };
+                const created = newStep(graph, type, meta.statuses?.[0]?.code || "", meta.assignee_policy);
                 setGraph({ ...graph, steps: [...graph.steps, created] });
                 setOpenCode(created.code);
               }}
             >
-              {type === "normal" ? "یک کار" : type === "approval" ? "یک تأیید" : "پایان کار"}
+              {type === "start"
+                ? "شروع"
+                : type === "normal"
+                  ? "یک کار"
+                  : type === "approval"
+                    ? "یک تأیید"
+                    : "پایان کار"}
             </Button>
           ))}
         </div>

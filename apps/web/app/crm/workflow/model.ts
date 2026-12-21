@@ -151,21 +151,46 @@ export function uniqueCode(prefix: string, taken: string[]) {
   return `${prefix}${index}`;
 }
 
-export function newStep(graph: WorkflowGraph, type: StepType = "normal", status = ""): WorkflowStep {
-  return {
-    code: uniqueCode(
-      "step_",
-      graph.steps.map((step) => step.code)
-    ),
-    title: type === "approval" ? "تأیید" : "مرحلهٔ جدید",
+export function changeStepType(
+  step: WorkflowStep,
+  type: StepType,
+  policy: WorkflowMeta["assignee_policy"] = "general"
+): WorkflowStep {
+  const next = { ...step, type };
+  if (type === "end") return { ...next, assignee: { type: "none" }, target_minutes: null };
+  if (policy === "organizational_roles") {
+    if (type === "start") return { ...next, assignee: { type: "subject" }, target_minutes: null };
+    return { ...next, assignee: step.assignee.type === "role" ? step.assignee : { type: "role" } };
+  }
+  if (step.assignee.type === "none")
+    return { ...next, assignee: { type: type === "approval" ? "direct_manager" : "subject" } };
+  return next;
+}
+
+export function newStep(
+  graph: WorkflowGraph,
+  type: StepType = "normal",
+  status = "",
+  policy: WorkflowMeta["assignee_policy"] = "general"
+): WorkflowStep {
+  return changeStepType(
+    {
+      code: uniqueCode(
+        "step_",
+        graph.steps.map((step) => step.code)
+      ),
+      title: type === "start" ? "شروع" : type === "end" ? "پایان" : type === "approval" ? "تأیید" : "مرحلهٔ جدید",
+      type,
+      status_code: status,
+      assignee: { type: type === "approval" ? "direct_manager" : type === "end" ? "none" : "subject" },
+      target_minutes: null,
+      required_fields: [],
+      editable_fields: [],
+      pause: {},
+    },
     type,
-    status_code: status,
-    assignee: { type: type === "approval" ? "direct_manager" : type === "end" ? "none" : "subject" },
-    target_minutes: null,
-    required_fields: [],
-    editable_fields: [],
-    pause: {},
-  };
+    policy
+  );
 }
 
 export function newTransition(graph: WorkflowGraph, from: string, to: string): WorkflowTransition {

@@ -298,16 +298,14 @@ export function WorkCalendarDayDialog({
                             <Clock3 size={14} /> {persianDate(event.starts_at, { hour: "2-digit", minute: "2-digit" })}
                           </time>
                           {!event.restricted && (
-                            <button
-                              type="button"
-                              className="work-day-event-edit"
-                              onClick={() => setDetailEventId(event.id)}
-                            >
-                              <Info size={15} /> اطلاعات بیشتر
-                            </button>
-                          )}
-                          {!event.restricted && (event.can_manage || event.can_copy || event.can_add_to_widget) && (
                             <div className="work-day-event-actions">
+                              <button
+                                type="button"
+                                className="work-day-event-edit"
+                                onClick={() => setDetailEventId(event.id)}
+                              >
+                                <Info size={15} /> اطلاعات بیشتر
+                              </button>
                               {event.can_copy && (
                                 <button
                                   type="button"

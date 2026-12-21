@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import type {
@@ -8,15 +9,17 @@ import type {
   WorkflowInstanceView,
   WorkflowMeta,
 } from "../api/workflow";
-import { DefinitionSettings, PathPreview, SimulationResult, StepEditor } from "./designer";
+import { DefinitionSettings, PathPreview, SimulationResult, StepEditor, TransitionEditor } from "./designer";
 import {
   contactErrors,
+  changeStepType,
   deadlineBadges,
   delayReportErrors,
   extensionErrors,
   formatWorkingMinutes,
   joinMinutes,
   localIssues,
+  newStep,
   orderedPath,
   removeStep,
   renameStep,
@@ -100,6 +103,49 @@ it("requires explicit manager signature confirmation for signed leave approval",
 });
 
 describe("workflow source metadata", () => {
+  it("renders a named-user leave condition alongside organizational role choices", () => {
+    const meta = {
+      assignee_policy: "organizational_roles",
+      fields: [
+        { code: "requester", title: "متقاضی مرخصی", kind: "user" },
+        {
+          code: "__requester_roles",
+          title: "نقش‌های متقاضی",
+          kind: "role",
+          config: { provider: "workflow_requester_roles", multiple: true },
+        },
+      ],
+      members: [{ id: "person", name: "کاربر انتخاب‌شده" }],
+      roles: [{ id: "role", name: "نقش سازمانی انتخابی" }],
+      transition_kinds: { advance: "ادامه" },
+    } as unknown as WorkflowMeta;
+    const fields = workflowConditionFields(meta.fields, [], meta.members, meta.roles);
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <TransitionEditor
+          row={{
+            code: "submit",
+            from: "request",
+            to: "review",
+            kind: "advance",
+            label: "ادامه",
+            condition: { field: "requester", op: "eq", value: "person" },
+          }}
+          graph={graph}
+          meta={meta}
+          fields={fields}
+          lookupValues={[]}
+          issues={[]}
+          readOnly={false}
+          onChange={noop}
+          onRemove={noop}
+        />
+      </QueryClientProvider>
+    );
+    expect(html).toContain("متقاضی مرخصی");
+    expect(html).toContain("کاربر انتخاب‌شده");
+    expect(fields[1].choices).toEqual([{ id: "role", title: "نقش سازمانی انتخابی" }]);
+  });
   it("loads requester role choices from organization metadata and keeps the field read-only and multiple", () => {
     const [field] = workflowConditionFields(
       [
@@ -230,6 +276,28 @@ const instance = (patch: Partial<WorkflowInstanceView> = {}): WorkflowInstanceVi
 });
 
 describe("designer model", () => {
+  it("creates a start stage and resets assignments and deadlines when changing leave stage types", () => {
+    const approval = newStep(graph, "approval", "pending", "organizational_roles");
+    approval.assignee = { type: "role", role_id: "configured-role" };
+    approval.target_minutes = 150;
+    const start = changeStepType(approval, "start", "organizational_roles");
+    expect(start.assignee).toEqual({ type: "subject" });
+    expect(start.target_minutes).toBeNull();
+    const end = changeStepType(approval, "end", "organizational_roles");
+    expect(end.assignee).toEqual({ type: "none" });
+    expect(end.target_minutes).toBeNull();
+    for (const type of ["normal", "approval"] as const) {
+      expect(changeStepType(end, type, "organizational_roles").assignee).toEqual({ type: "role" });
+      expect(changeStepType(approval, type, "organizational_roles").assignee).toEqual(approval.assignee);
+    }
+    expect(newStep({ steps: [], transitions: [] }, "start", "pending", "organizational_roles")).toMatchObject({
+      type: "start",
+      title: "شروع",
+      assignee: { type: "subject" },
+      target_minutes: null,
+    });
+  });
+
   it("converts working hours and minutes", () => {
     expect(splitMinutes(150)).toEqual({ hours: 2, minutes: 30 });
     expect(joinMinutes(2, 30)).toBe(150);

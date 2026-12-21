@@ -430,6 +430,7 @@ def create_definition(workspace, actor, data):
     )
     if isinstance(data.get("graph"), dict):
         graph = _clean_graph(data["graph"])
+    graph = engine.form_graph(definition, graph)
     engine.validate_leave_assignees(definition, graph)
     version = WorkflowVersion.objects.create(definition=definition, number=1, graph=engine.form_graph(definition, graph), created_by=actor)
     _audit_definition(

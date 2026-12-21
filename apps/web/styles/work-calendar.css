@@ -259,7 +259,9 @@ body:has(.work-day-dialog) .selector-single-options {
   list-style: none;
 }
 .work-day-events li {
-  display: flex;
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  min-width: 0;
   align-items: center;
   gap: 11px;
   padding: 13px 14px;
@@ -277,6 +279,12 @@ body:has(.work-day-dialog) .selector-single-options {
   display: grid;
   gap: 4px;
   min-width: 0;
+}
+.work-day-events li > div:not(.work-day-event-actions) :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .work-day-events small {
   color: var(--text-secondary);
@@ -321,10 +329,19 @@ body:has(.work-day-dialog) .selector-single-options {
   outline-offset: 2px;
 }
 .work-day-events li > .work-day-event-actions {
+  grid-column: 2 / -1;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 7px;
+}
+.work-day-event-actions > button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.work-day-event-actions > button svg {
+  flex-shrink: 0;
 }
 .work-day-event-delete {
   display: inline-flex;
@@ -468,10 +485,11 @@ body:has(.work-day-dialog) .selector-single-options {
     padding: 18px 14px 24px;
   }
   .work-day-events li {
-    flex-wrap: wrap;
+    grid-template-columns: 8px minmax(0, 1fr);
   }
   .work-day-events time {
-    margin-inline-start: 20px;
+    grid-column: 2;
+    margin-inline-start: 0;
   }
   .work-day-content .work-week-day-fields,
   .work-day-content .work-week-time-row {

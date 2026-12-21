@@ -77,12 +77,59 @@ def test_new_draft_removes_legacy_person_selection_without_rewriting_published_v
     assert original.graph == graph
 
 
-def test_leave_branch_cannot_select_a_named_requester_instead_of_an_organization_role(org):
+def test_leave_branch_can_select_requester_and_role_without_changing_role_assignment(org):
     graph, _ = configured_graph(org)
-    graph['transitions'][0]['condition'] = {'field': 'requester', 'op': 'eq', 'value': str(org['employee'].pk)}
-    result = client_for(org['admin']).post(f'/api/workspaces/{org["workspace"].slug}/workflows/definitions/',
+    requester_role = OrganizationRole.objects.get(workspace=org['workspace'], name='role-employee')
+    graph['transitions'][0]['condition'] = {'op': 'and', 'rules': [
+        {'field': 'requester', 'op': 'eq', 'value': str(org['employee'].pk)},
+        {'field': '__requester_roles', 'op': 'contains', 'value': str(requester_role.pk)},
+    ]}
+    client = client_for(org['admin'])
+    base = f'/api/workspaces/{org["workspace"].slug}/workflows/'
+    result = client.post(base + 'definitions/',
         {'entity': 'leave_request', 'title': 'Named person branch', 'graph': graph}, format='json')
-    assert result.status_code == 400, result.data
+    assert result.status_code == 201, result.data
+    version_id = result.data['versions'][0]['id']
+    assert client.put(base + f'versions/{version_id}/', {'graph': graph}, format='json').status_code == 200
+    checked = client.post(base + f'versions/{version_id}/validate/', {'graph': graph}, format='json')
+    assert checked.status_code == 200 and checked.data['valid'], checked.data
+    assert client.post(base + f'versions/{version_id}/publish/', {}, format='json').status_code == 200
+    active_template(org)
+    give_signature(org, org['employee'])
+    give_signature(org, org['manager'])
+    signed = submitted(org)
+    instance = WorkflowInstance.objects.get(record_id=signed['id'])
+    assert instance.current_step == 'manager'
+    assert wf_act(org['manager'], org['workspace'], signed['id'], 'approve', confirm_signature=True).status_code == 200
+
+
+@pytest.mark.parametrize('boundary_rule', [{'type': 'none'}, {'type': 'role', 'role_id': 'stale'}, {'type': 'user', 'user_id': 'stale'}])
+def test_boundary_assignees_are_normalized_through_create_save_validate_simulate_and_publish(org, boundary_rule):
+    graph, _ = configured_graph(org)
+    original = deepcopy(graph)
+    for step in graph['steps']:
+        if step['type'] in {'start', 'end'}:
+            step['assignee'] = boundary_rule
+            step['target_minutes'] = 60
+    client, workspace = client_for(org['admin']), org['workspace']
+    base = f'/api/workspaces/{workspace.slug}/workflows/'
+    created = client.post(base + 'definitions/', {'entity': 'leave_request', 'title': 'Boundary stages', 'graph': graph}, format='json')
+    assert created.status_code == 201, created.data
+    version = created.data['versions'][0]
+    for step in version['graph']['steps']:
+        if step['type'] in {'start', 'end'}:
+            assert step['assignee'] == {'type': 'subject' if step['type'] == 'start' else 'none'}
+            assert step['target_minutes'] is None
+    endpoint = base + f'versions/{version["id"]}/'
+    assert client.put(endpoint, {'graph': graph}, format='json').status_code == 200
+    checked = client.post(endpoint + 'validate/', {'graph': graph}, format='json')
+    assert checked.status_code == 200 and checked.data['valid'], checked.data
+    simulated = client.post(endpoint + 'simulate/', {'graph': graph, 'subject': str(org['employee'].pk)}, format='json')
+    assert simulated.status_code == 200, simulated.data
+    assert not any(step['error'] for step in simulated.data['path']), simulated.data
+    assert client.post(endpoint + 'publish/', {}, format='json').status_code == 200
+    # Publication does not mutate the caller's payload or role approval selection.
+    assert graph['steps'][1]['assignee'] == original['steps'][1]['assignee']
 
 
 def test_leave_graph_cannot_enable_manual_person_referral(org):
