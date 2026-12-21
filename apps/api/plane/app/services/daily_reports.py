@@ -527,6 +527,8 @@ REQUIREMENT_TEXT = {
 
 
 def day_payload(workspace, viewer, target, day, request=None, now=None):
+    from .work_calendar_actions import visible_events
+
     now = now or timezone.now()
     zone = calendar_zone(workspace)
     today = local_today(workspace, now)
@@ -541,6 +543,9 @@ def day_payload(workspace, viewer, target, day, request=None, now=None):
         WorkEvent.objects.filter(
             workspace=workspace,
             participant_rows__user=target,
+            pk__in=visible_events(
+                WorkEvent.objects.all(), viewer, workspace
+            ).values("pk"),
             participant_rows__deleted_at__isnull=True,
             starts_at__lt=end,
             ends_at__gt=start,

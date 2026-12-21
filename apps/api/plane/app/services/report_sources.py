@@ -1075,9 +1075,12 @@ def build_activity(ctx):
                 "_link": None,
             }
         )
+    from .work_calendar_actions import visible_events
+
     for event in ctx.cap(
         WorkEvent.objects.filter(
             workspace=ctx.workspace,
+            pk__in=visible_events(WorkEvent.objects.all(), ctx.viewer, ctx.workspace).values("pk"),
             participant_rows__user_id__in=user_ids,
             participant_rows__deleted_at__isnull=True,
             starts_at__lt=end,
@@ -1160,9 +1163,12 @@ def build_team_schedule(ctx):
     absences = report_absences.standalone_periods(ctx.workspace, user_ids, ctx.date_from, ctx.date_to)
     start, end = ctx.moment_range()
     events = defaultdict(list)
+    from .work_calendar_actions import visible_events
+
     for event in (
         WorkEvent.objects.filter(
             workspace=ctx.workspace,
+            pk__in=visible_events(WorkEvent.objects.all(), ctx.viewer, ctx.workspace).values("pk"),
             participant_rows__user_id__in=user_ids,
             participant_rows__deleted_at__isnull=True,
             starts_at__lt=end,

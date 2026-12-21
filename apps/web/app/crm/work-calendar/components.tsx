@@ -551,7 +551,7 @@ export function WorkEventForm({
       : []),
     ...(participants.length ? [] : ["دست‌کم یک فرد مرتبط انتخاب کنید."]),
   ];
-  if (initial?.personal)
+  if (initial?.personal || (initial?.all_day && initial.kind === "event"))
     return (
       <PersonalEventForm
         initialTitle={initial.title || ""}
@@ -567,11 +567,20 @@ export function WorkEventForm({
             starts_at: date,
             ends_at: date,
             all_day: true,
-            participant_ids: [],
+            participant_ids: participants,
           })
         }
         onCancel={onCancel}
-      />
+      >
+        <CompactMultiSelector
+          label="اشتراک‌گذاری با افراد"
+          options={people
+            .filter((person) => person.can_schedule)
+            .map((person) => ({ id: person.id, title: person.name }))}
+          selected={participants}
+          onChange={setParticipants}
+        />
+      </PersonalEventForm>
     );
   return (
     <ConfiguredFields code="work-event-form">
@@ -596,7 +605,7 @@ export function WorkEventForm({
         }}
       >
         {fixedDate && <p className="work-fixed-date">رویداد برای {persianDate(fixedDate)}</p>}
-        <p>رویداد فقط برای سازنده، اعضای انتخاب‌شده و مدیران بالادستی قابل مشاهده است.</p>
+        <p>رویداد فقط برای سازنده و اعضای انتخاب‌شده قابل مشاهده است.</p>
         <div className="work-form-row work-event-pair">
           <SearchableSelect
             label="نوع"
@@ -642,7 +651,7 @@ export function WorkEventForm({
         />
         <div className="work-form-row work-event-pair">
           <label className="work-field">
-            <span>توضیح (برای افراد مرتبط و مدیران مجاز)</span>
+            <span>توضیح (برای اعضای رویداد)</span>
             <textarea value={description} onChange={(event) => setDescription(event.target.value)} />
           </label>
           <label className="work-field">
@@ -650,7 +659,7 @@ export function WorkEventForm({
             <textarea value={privateNote} onChange={(event) => setPrivateNote(event.target.value)} />
           </label>
         </div>
-        <p className="work-muted">همکاران دیگر فقط بازهٔ زمانی را با عنوان «در دسترس نیست» می‌بینند.</p>
+        <p className="work-muted">افرادی که انتخاب نشده‌اند این رویداد را در تقویم نمی‌بینند.</p>
         {submitted && errors.length > 0 && (
           <ul className="work-errors" role="alert">
             {errors.map((error) => (

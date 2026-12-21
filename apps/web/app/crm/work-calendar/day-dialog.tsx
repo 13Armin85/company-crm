@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   ListPlus,
   X,
+  Info,
 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -35,12 +36,12 @@ import {
 import type { WorkEventView } from "../api/work-calendar";
 import { useAddEventWidget } from "../api/event-widget";
 import { EventCopyForm } from "./event-copy-form";
+import { EventDetailsDialog } from "./event-details-dialog";
 import { persianDate } from "../utils";
 import {
   ExceptionForm,
   LayerFilter,
   PendingConfirmations,
-  PersonPicker,
   PresenceToday,
   WeeklyScheduleEditor,
   WorkEventForm,
@@ -55,7 +56,6 @@ export function WorkCalendarDayDialog({
   initialSection = "day",
   date,
   personId,
-  onPersonChange,
   layers,
   onLayersChange,
   onClose,
@@ -96,6 +96,7 @@ export function WorkCalendarDayDialog({
   const [editingEvent, setEditingEvent] = useState<WorkEventView | null>(null);
   const [deletingEvent, setDeletingEvent] = useState<WorkEventView | null>(null);
   const [copyingEvent, setCopyingEvent] = useState<WorkEventView | null>(null);
+  const [detailEventId, setDetailEventId] = useState<string | null>(null);
   const [deleteReason, setDeleteReason] = useState("");
   const zone = calendar?.time_zone;
   const events =
@@ -167,7 +168,7 @@ export function WorkCalendarDayDialog({
             <DialogTitle>{persianDate(date, { weekday: "long", year: "numeric" })}</DialogTitle>
             <p>
               {company
-                ? "تقویم مشترک شرکت"
+                ? "رویدادهای من و ساعت کاری شرکت"
                 : calendar?.user.name
                   ? `برنامهٔ ${calendar.user.name}`
                   : "جزئیات و برنامهٔ روز انتخاب‌شده"}
@@ -296,6 +297,15 @@ export function WorkCalendarDayDialog({
                           <time dateTime={event.starts_at}>
                             <Clock3 size={14} /> {persianDate(event.starts_at, { hour: "2-digit", minute: "2-digit" })}
                           </time>
+                          {!event.restricted && (
+                            <button
+                              type="button"
+                              className="work-day-event-edit"
+                              onClick={() => setDetailEventId(event.id)}
+                            >
+                              <Info size={15} /> اطلاعات بیشتر
+                            </button>
+                          )}
                           {!event.restricted && (event.can_manage || event.can_copy || event.can_add_to_widget) && (
                             <div className="work-day-event-actions">
                               {event.can_copy && (
@@ -482,16 +492,6 @@ export function WorkCalendarDayDialog({
                     <SlidersHorizontal size={18} />
                     <strong>نمایش تقویم</strong>
                   </div>
-                  {!company && (
-                    <PersonPicker
-                      people={people}
-                      value={calendar.user.id}
-                      onChange={(id) => {
-                        onPersonChange(id);
-                        setSection("day");
-                      }}
-                    />
-                  )}
                   <LayerFilter enabled={layers} onChange={onLayersChange} />
                 </div>
               )}
@@ -499,6 +499,7 @@ export function WorkCalendarDayDialog({
           </div>
         )}
       </DialogPanel>
+      {detailEventId && <EventDetailsDialog eventId={detailEventId} onClose={() => setDetailEventId(null)} />}
     </Dialog>
   );
 }

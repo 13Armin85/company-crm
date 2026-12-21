@@ -211,7 +211,7 @@ export function StepEditor({
           options={Object.entries(meta.step_types).map(([id, title]) => ({ id, title }))}
         />
       </div>
-      {step.type !== "end" && (
+      {step.type !== "end" && !(meta.assignee_policy === "organizational_roles" && step.type === "start") && (
         <>
           <div className="workflow-row">
             <SearchableSelect
@@ -219,9 +219,11 @@ export function StepEditor({
               label="چه کسی این مرحله را انجام می‌دهد؟"
               value={step.assignee.type}
               onChange={(type) => set({ assignee: { type: type as WorkflowStep["assignee"]["type"] } })}
-              options={Object.entries(meta.assignee_types).map(([id, title]) => ({ id, title }))}
+              options={Object.entries(meta.assignee_types)
+                .filter(([id]) => meta.assignee_policy !== "organizational_roles" || id === "role")
+                .map(([id, title]) => ({ id, title }))}
             />
-            {step.assignee.type === "user" && (
+            {meta.assignee_policy !== "organizational_roles" && step.assignee.type === "user" && (
               <SearchableSelect
                 showLabel
                 label="کدام کاربر؟"
@@ -239,7 +241,7 @@ export function StepEditor({
                 options={meta.roles.map((row) => ({ id: row.id, title: row.name }))}
               />
             )}
-            {step.assignee.type === "record_field" && (
+            {meta.assignee_policy !== "organizational_roles" && step.assignee.type === "record_field" && (
               <SearchableSelect
                 showLabel
                 label="کدام فیلد فرم؟"
@@ -640,7 +642,8 @@ export function DefinitionSettings({
   const designedSteps =
     (definition.versions.find((version) => version.status === "published") || definition.versions[0])?.graph.steps ||
     [];
-  const userFields = (meta.fields || []).filter((field) => field.kind === "user");
+  const userFields =
+    meta.assignee_policy === "organizational_roles" ? [] : (meta.fields || []).filter((field) => field.kind === "user");
   const minutes = joinMinutes(total.hours, total.minutes);
   return (
     <form
@@ -806,8 +809,11 @@ function DefinitionEditor({
   }, [version.id]);
   const readOnly = !version.is_editable || !canDesign;
   const conditionFields = useMemo(
-    () => workflowConditionFields(meta.fields, allFields, meta.members, meta.roles),
-    [allFields, meta.fields, meta.members, meta.roles]
+    () =>
+      workflowConditionFields(meta.fields, allFields, meta.members, meta.roles).filter(
+        (field) => meta.assignee_policy !== "organizational_roles" || field.kind !== "user"
+      ),
+    [allFields, meta.fields, meta.members, meta.roles, meta.assignee_policy]
   );
   const shown = issues ?? localIssues(graph);
   const ordered = orderedPath(graph);
@@ -1030,6 +1036,8 @@ function DefinitionEditor({
               icon={Plus}
               onClick={() => {
                 const created = newStep(graph, type, meta.statuses?.[0]?.code || "");
+                if (meta.assignee_policy === "organizational_roles" && type !== "end")
+                  created.assignee = { type: "role" };
                 setGraph({ ...graph, steps: [...graph.steps, created] });
                 setOpenCode(created.code);
               }}

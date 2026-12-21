@@ -8,7 +8,7 @@ import type {
   WorkflowInstanceView,
   WorkflowMeta,
 } from "../api/workflow";
-import { DefinitionSettings, PathPreview, SimulationResult } from "./designer";
+import { DefinitionSettings, PathPreview, SimulationResult, StepEditor } from "./designer";
 import {
   contactErrors,
   deadlineBadges,
@@ -38,6 +38,39 @@ import {
 import { WorkflowInboxList } from "./inbox-page";
 
 const noop = () => undefined;
+
+it("offers only organizational role assignment in leave approval steps", () => {
+  const meta = {
+    assignee_policy: "organizational_roles",
+    fields: [],
+    statuses: [],
+    pause_kinds: {},
+    roles: [{ id: "role", name: "نقش سازمانی" }],
+    members: [{ id: "user", name: "نام کاربر نباید نمایش داده شود" }],
+    step_types: { approval: "تأیید" },
+    assignee_types: { user: "کاربر ثابت", role: "نقش سازمانی", subject: "متقاضی", direct_manager: "مدیر مستقیم" },
+  } as unknown as WorkflowMeta;
+  const html = renderToStaticMarkup(
+    <StepEditor
+      step={{
+        code: "review",
+        title: "تأیید مرخصی",
+        type: "approval",
+        status_code: "pending",
+        assignee: { type: "role", role_id: "role" },
+      }}
+      meta={meta}
+      issues={[]}
+      readOnly={false}
+      onChange={noop}
+      onRename={noop}
+      onRemove={noop}
+    />
+  );
+  expect(html).toContain("کدام نقش؟");
+  expect(html).not.toContain("کدام کاربر؟");
+  expect(html).not.toContain("نام کاربر نباید نمایش داده شود");
+});
 
 it("requires explicit manager signature confirmation for signed leave approval", () => {
   const value = instance();

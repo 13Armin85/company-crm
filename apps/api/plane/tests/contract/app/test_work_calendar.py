@@ -361,11 +361,11 @@ def test_schedule_access_matrix(org, workspace):
 def test_calendar_view_for_colleague_is_restricted(org, workspace):
     manager, employee, colleague = org["manager"], org["employee"], org["colleague"]
     full = client_for(manager).get(url(workspace, f"?user={employee.id}&start=2027-01-01&end=2027-01-31"))
-    assert full.status_code == 200 and full.data["restricted"] is False and len(full.data["days"]) == 31
+    assert full.status_code == 403
     limited = client_for(colleague).get(url(workspace, f"?user={employee.id}&start=2027-01-01&end=2027-01-31"))
-    assert limited.status_code == 200 and limited.data["restricted"] is True
-    assert "days" not in limited.data and "absences" not in limited.data
-    assert all(row["reason"] is None for row in limited.data["availability"])
+    assert limited.status_code == 403
+    own = client_for(employee).get(url(workspace, "?start=2027-01-01&end=2027-01-31"))
+    assert own.status_code == 200 and len(own.data["days"]) == 31
 
 
 # ------------------------------------------------------------------ events
@@ -396,17 +396,15 @@ def test_event_privacy_colleague_gets_busy_block_without_title(org, workspace):
     raw = json.dumps(seen_by_colleague.data, ensure_ascii=False)
     for secret in ("جلسهٔ محرمانهٔ بودجه", "بررسی حقوق", "یادداشت خصوصی"):
         assert secret not in raw
-    event = seen_by_colleague.data["events"][0]
-    assert event["restricted"] is True and event["label"] == "در دسترس نیست"
-    busy = [row for row in seen_by_colleague.data["availability"] if row["start"] == tehran(2027, 1, 4, 10).isoformat()]
-    assert busy and busy[0]["available"] is False and busy[0]["label"] == "در دسترس نیست"
+    assert seen_by_colleague.status_code == 403
     detail = client_for(colleague).get(url(workspace, f"events/{created.data['event']['id']}/"))
     assert "title" not in detail.data
 
-    for viewer in (employee, manager, org["upper"]):
-        data = client_for(viewer).get(query).data
+    for viewer in (employee, manager):
+        data = client_for(viewer).get(url(workspace, "?start=2027-01-04&end=2027-01-04")).data
         assert data["events"][0]["title"] == "جلسهٔ محرمانهٔ بودجه"
         assert data["events"][0]["private_note"] == "یادداشت خصوصی"
+    assert client_for(org["upper"]).get(url(workspace, f"events/{created.data['event']['id']}/")).status_code == 403
     # An event is unavailability, never an absence.
     segments = availability(employee, tehran(2027, 1, 4, 9), tehran(2027, 1, 4, 12), workspace)
     assert [row["reason"] for row in segments] == ["schedule", "event", "schedule"]
@@ -433,10 +431,11 @@ def test_event_overlap_and_outside_hours_warn_but_succeed(org):
 def test_event_participants_must_be_schedulable(org):
     colleague, employee, manager = org["colleague"], org["employee"], org["manager"]
     denied = create_meeting(colleague, [colleague, employee], tehran(2027, 1, 4, 10), tehran(2027, 1, 4, 11))
-    assert denied.status_code == 403
-    assert "اجازهٔ زمان‌بندی" in json.dumps(denied.data, ensure_ascii=False)
+    assert denied.status_code == 201
     assert create_meeting(colleague, [colleague], tehran(2027, 1, 4, 10), tehran(2027, 1, 4, 11)).status_code == 201
-    assert create_meeting(employee, [manager], tehran(2027, 1, 4, 10), tehran(2027, 1, 4, 11)).status_code == 403
+    assert create_meeting(employee, [manager], tehran(2027, 1, 4, 10), tehran(2027, 1, 4, 11)).status_code == 201
+    WorkspaceMember.objects.filter(workspace=Workspace.objects.get(slug="test-workspace"), member=employee).update(is_active=False)
+    assert create_meeting(colleague, [employee], tehran(2027, 1, 4, 10), tehran(2027, 1, 4, 11)).status_code == 404
 
 
 def test_event_cancel_and_update_are_audited(org, workspace):
@@ -513,7 +512,9 @@ def test_presence_only_on_non_working_day_once_with_cancel_history(org, workspac
     manager_view = client_for(org["manager"]).get(
         url(workspace, f"?user={employee.id}&start=2027-01-08&end=2027-01-08")
     )
-    assert manager_view.data["presence"][0]["label"] == "اعلام‌شده توسط خود فرد"
+    assert manager_view.status_code == 403
+    own = client_for(employee).get(url(workspace, "?start=2027-01-08&end=2027-01-08"))
+    assert own.data["presence"][0]["label"] == "اعلام‌شده توسط خود فرد"
 
 
 def test_negative_no_inference_from_missing_declaration_or_schedule_change(org, workspace):
@@ -583,6 +584,8 @@ def test_team_dashboard_workload_and_presence_unchanged_by_schedules(org, worksp
 
     initialize_engine(workspace)
     manager, employee = org["manager"], org["employee"]
+    programmer = OrganizationRole.objects.create(workspace=workspace, name="برنامه نویس شهرسازی")
+    UserOrganizationRole.objects.create(workspace=workspace, user=employee, role=programmer)
     role = own_role(manager)
     RolePermission.objects.create(
         role=role, permission=OrganizationPermission.objects.get(workspace=workspace, code="Dashboard.Team.View")
@@ -614,9 +617,9 @@ def test_team_dashboard_workload_and_presence_unchanged_by_schedules(org, worksp
 def test_people_list_marks_who_can_be_viewed_in_detail(org, workspace):
     people = {row["name"]: row for row in client_for(org["colleague"]).get(url(workspace, "people/")).data["people"]}
     assert people["colleague"]["can_view"] is True and people["colleague"]["relation"] == "self"
-    assert people["employee"]["can_view"] is False and people["employee"]["can_schedule"] is False
+    assert people["employee"]["can_view"] is False and people["employee"]["can_schedule"] is True
     managed = {row["name"]: row for row in client_for(org["manager"]).get(url(workspace, "people/")).data["people"]}
-    assert managed["employee"]["relation"] == "direct" and managed["employee"]["can_edit"] is True
+    assert managed["employee"]["relation"] == "direct" and managed["employee"]["can_edit"] is False
     upper = {row["name"]: row for row in client_for(org["upper"]).get(url(workspace, "people/")).data["people"]}
-    assert upper["employee"]["relation"] == "ancestor" and upper["employee"]["can_view"] is True
+    assert upper["employee"]["relation"] == "ancestor" and upper["employee"]["can_view"] is False
     assert upper["employee"]["can_edit"] is False

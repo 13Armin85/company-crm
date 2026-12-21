@@ -129,7 +129,6 @@ def test_creator_selects_peer_and_only_participants_and_upstream_see_event(share
     workspace = ws(shared)
     creator = shared["employee"]
     peer = shared["colleague"]
-    grant(creator, "WorkEvent.Create")
     with frozen(NOW):
         event, warnings = work_calendar_actions.create_event(
             workspace,
@@ -145,15 +144,15 @@ def test_creator_selects_peer_and_only_participants_and_upstream_see_event(share
             None,
         )
         assert work_calendar_actions.can_view_event_details(peer, event, workspace)
-        assert work_calendar_actions.can_view_event_details(shared["manager"], event, workspace)
-        assert work_calendar_actions.can_view_event_details(shared["upper"], event, workspace)
+        assert not work_calendar_actions.can_view_event_details(shared["manager"], event, workspace)
+        assert not work_calendar_actions.can_view_event_details(shared["upper"], event, workspace)
         assert not work_calendar_actions.can_view_event_details(shared["outsider"], event, workspace)
         path = f"/api/workspaces/{workspace.slug}/work-calendar/events/{event.id}/"
         assert client_for(shared["outsider"]).get(path).status_code == 403
         own = client_for(shared["manager"]).get(
             f"/api/workspaces/{workspace.slug}/work-calendar/", {"start": str(D), "end": str(D)}
         )
-        assert own.status_code == 200 and str(event.id) in {row["id"] for row in own.data["events"]}
+        assert own.status_code == 200 and str(event.id) not in {row["id"] for row in own.data["events"]}
 
 
 def test_report_ignores_forged_timer_and_generic_intervals(shared):
@@ -279,5 +278,5 @@ def test_leave_is_visible_to_self_and_upstream_but_not_unrelated_colleague(share
         for viewer in (user, shared["manager"], shared["upper"]):
             data = client_for(viewer).get(path, {"start": str(D), "end": str(D)}).data
             assert any(row["user_id"] == str(user.id) for row in data["absences"])
-        peer = client_for(shared["colleague"]).get(path, {"user": str(user.id), "start": str(D), "end": str(D)}).data
-    assert peer["restricted"] and "absences" not in peer
+        peer = client_for(shared["colleague"]).get(path, {"user": str(user.id), "start": str(D), "end": str(D)})
+    assert peer.status_code == 403

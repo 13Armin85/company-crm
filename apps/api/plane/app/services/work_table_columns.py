@@ -38,12 +38,27 @@ def engine_column(rows, field, request, workspace):
     code = field.removeprefix("engine:")
     definition = query.describe(code, "filterable")
     query.rows = query.rows.filter(source_id__in=rows.values("id"))
-    value = query.scalar(code)
+    value = query.display(code) if definition["kind"] == "relation" else query.scalar(code)
     label = Cast(F(value), output_field=CharField())
     if definition["kind"] == "relation":
-        child = query.relation_query(code)
-        title = child.scalar(child.entity.title_field) if child.path_allowed(child.entity.title_field) else "number"
-        label = Cast(ToJSON(ArraySubquery(child.rows.order_by("id").values(title))), output_field=CharField())
+        from .table_reference_labels import relation_label_rows
+        from .entity_query_expressions import RelationMatch
+        from django.db.models.fields.json import KeyTextTransform
+
+        scope = relation_label_rows(entity.workspace, request.user, definition, request)
+        if scope is None:
+            label = Value("بدون مقدار", output_field=CharField())
+        else:
+            target, title_field, references = scope
+            references = references.annotate(_reference=ToJSON(OuterRef(value))).filter(
+                RelationMatch(F("id"), F("_reference"), bool(definition["config"].get("multiple")))
+            )
+            source = title_field.get("binding", {}).get("source")
+            title = Cast(F(source), CharField()) if target.adapter and source else Coalesce(
+                KeyTextTransform(target.title_field, "data"), F("number"), output_field=CharField()
+            )
+            references = references.annotate(_reference_title=title)
+            label = Cast(ToJSON(ArraySubquery(references.order_by("id").values("_reference_title"))), output_field=CharField())
     elif definition.get("lookup"):
         lookup = LookupValue.objects.filter(category__workspace=entity.workspace, category__code=definition["lookup"])
         lookup = lookup.annotate(_key=F("code") if definition["config"].get("lookup_codes") else Cast("id", CharField()))

@@ -21,6 +21,9 @@ FIELD = "__requester_roles"
 
 def conditional_route(role):
     graph = leave.LeaveRequestSource().default_graph(None)
+    for step in graph["steps"]:
+        if step.get("assignee", {}).get("type") == "role":
+            step["assignee"]["role_id"] = str(OrganizationRole.objects.get(workspace=role.workspace, name="role-manager").pk)
     manager = next(step for step in graph["steps"] if step["type"] == "approval")
     alternate = {**deepcopy(manager), "code": "alternate", "title": "مسیر جایگزین"}
     graph["steps"].insert(2, alternate)

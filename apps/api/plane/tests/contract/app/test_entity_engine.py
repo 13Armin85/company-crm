@@ -75,12 +75,12 @@ def test_condition_picker_loads_project_lookup_status_and_member_values(engine):
 def test_standard_ticket_types_are_seeded_once_and_have_published_forms(engine):
     workspace, _, _ = engine
     initialize_engine(workspace)
-    expected = {"حل پشتیبانی", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر", "تماس تلفنی"}
+    expected = {"پشتیبانی نرم افزار", "خطای نرم افزار", "قابلیت نرم افزار", "به روز رسانی نرم افزار", "خدمات IT", "سایر", "تماس تلفنی"}
     native = IssueType.objects.filter(workspace=workspace, name__in=expected)
     assert set(native.values_list("name", flat=True)) == expected
     assert native.count() == 7
     assert list(native.order_by("level").values_list("name", flat=True)) == [
-        "حل پشتیبانی", "خطا", "قابلیت جدید", "به‌روزرسانی", "خدمات IT", "سایر", "تماس تلفنی"
+        "پشتیبانی نرم افزار", "خطای نرم افزار", "قابلیت نرم افزار", "به روز رسانی نرم افزار", "خدمات IT", "سایر", "تماس تلفنی"
     ]
     for ticket_type in native:
         subtype = EntityType.objects.get(

@@ -44,7 +44,7 @@
 }
 .dashboard-event-list li {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 15px;
+  grid-template-columns: 28px minmax(0, 1fr) 15px auto;
   align-items: center;
   gap: 9px;
   min-width: 0;
@@ -57,6 +57,17 @@
     background 160ms ease;
 }
 .dashboard-event-list li:hover {
+  background: var(--surface-soft);
+}
+.dashboard-event-details {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.dashboard-event-details:hover {
   background: var(--surface-soft);
 }
 .dashboard-event-list li.is-completed {

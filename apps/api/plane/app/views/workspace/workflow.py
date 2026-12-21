@@ -115,6 +115,7 @@ class WorkflowMetaEndpoint(WorkflowBase):
             from plane.app.services.entity_schema import can_field, role_ids
 
             entity = get_object_or_404(EntityType, workspace=workspace, code=code, parent__isnull=True)
+            result["assignee_policy"] = "organizational_roles" if entity.adapter in {"leave_request", "leave"} else "general"
             subtype = entity.subtypes.filter(code=request.query_params.get("subtype")).first()
             roles = role_ids(request.user, workspace)
             fields = {code: field for code, field in engine.entity_fields(entity, subtype).items()

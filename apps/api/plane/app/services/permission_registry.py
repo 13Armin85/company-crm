@@ -167,8 +167,6 @@ WORK_CALENDAR_PERMISSIONS = {
     "WorkSchedule.EditPast": "ثبت تغییر برنامه کاری با تاریخ گذشته",
     "WorkSchedule.ManageDefaults": "مدیریت برنامه کاری پیش‌فرض شرکت و واحدها",
     "WorkCalendar.Holiday.Manage": "مدیریت تعطیلات تقویم مشترک",
-    "WorkEvent.Create": "ایجاد جلسه، مأموریت و رویداد کاری",
-    "WorkEvent.Manage": "مدیریت رویدادهای کاری زیرمجموعه",
 }
 PERMISSION_REGISTRY.update(
     {
@@ -182,7 +180,7 @@ PERMISSION_REGISTRY.update(
         for code, title in WORK_CALENDAR_PERMISSIONS.items()
     }
 )
-WORK_CALENDAR_MEMBER_PERMISSIONS = {"WorkSchedule.ViewOwn", "WorkEvent.Create"}
+WORK_CALENDAR_MEMBER_PERMISSIONS = {"WorkSchedule.ViewOwn"}
 MEMBER_PERMISSIONS.update(WORK_CALENDAR_MEMBER_PERMISSIONS)
 
 WORKFLOW_PERMISSIONS = {

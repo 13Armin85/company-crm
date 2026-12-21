@@ -36,7 +36,7 @@ class OrganizationRoleSerializer(serializers.ModelSerializer):
         grants = getattr(obj, "active_permission_grants", None)
         if grants is not None:
             return [grant.permission_id for grant in grants]
-        return list(obj.role_permissions.values_list("permission_id", flat=True))
+        return list(obj.role_permissions.filter(permission__is_active=True).values_list("permission_id", flat=True))
 
     class Meta:
         model = OrganizationRole

@@ -40,6 +40,11 @@ def _range(request, workspace):
 
 
 class WorkCalendarBase(EngineAPIView):
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "private, no-store"
+        return response
+
     def target(self, request, workspace, key="user"):
         user_id = request.query_params.get(key)
         return actions.member_user(workspace, user_id) if user_id else request.user
@@ -53,6 +58,8 @@ class WorkCalendarEndpoint(WorkCalendarBase):
         company_view = request.query_params.get("scope") == "company"
         target = request.user if company_view else self.target(request, workspace)
         actions.member_user(workspace, request.user.id)
+        if target.id != request.user.id:
+            raise PermissionDenied("تقویم هر فرد فقط برای خود او در دسترس است.")
         start, end = _range(request, workspace)
         zone = calendar_zone(workspace)
         moment_start = datetime.combine(start, time.min, tzinfo=zone)
@@ -64,30 +71,20 @@ class WorkCalendarEndpoint(WorkCalendarBase):
         if not shared:
             details = actions.schedule_access(request.user, target, workspace, "view", request)
         visible_ids = managed_user_ids(request.user, workspace, request) | {request.user.id}
-        included = (
-            Q(participant_rows__user=target, participant_rows__deleted_at__isnull=True)
-            | Q(bookmarks__user=target, bookmarks__workspace=workspace, bookmarks__deleted_at__isnull=True)
-        )
-        if shared and target.id == request.user.id:
-            included = Q(participant_rows__user_id__in=visible_ids, participant_rows__deleted_at__isnull=True) | Q(created_by_id__in=visible_ids)
-        elif target.id == request.user.id:
-            included |= Q(created_by=target, participant_rows__isnull=True)
-        allowed = Q(participant_rows__user_id__in=visible_ids, participant_rows__deleted_at__isnull=True) | Q(created_by_id__in=visible_ids) if shared else Q()
         events = (
             WorkEvent.objects.filter(
                 workspace=workspace,
                 starts_at__lt=moment_end,
                 ends_at__gt=moment_start,
             )
-            .filter(included)
-            .filter(allowed).distinct()
             .order_by("starts_at")
         )
+        events = actions.visible_events(events, request.user, workspace) if target.id == request.user.id else events.none()
         if not details:
             events = events.filter(status=WorkEvent.Status.PLANNED)
         if target.id != request.user.id:
             events = events.filter(participant_rows__isnull=False)
-        events = list(events.prefetch_related('participant_rows__user'))
+        events = list(actions.event_details_rows(events))
         for event in events:
             participants = list(event.participant_rows.all())
             event._participant_ids = {row.user_id for row in participants}
@@ -96,7 +93,7 @@ class WorkCalendarEndpoint(WorkCalendarBase):
             workspace=workspace, user=request.user, event_id__in=[event.id for event in events]
         ).values_list("event_id", flat=True))
         can_widget = has_permission(request.user, workspace, "Dashboard.Personal.Manage", request=request)
-        can_copy = has_permission(request.user, workspace, "WorkEvent.Create", request=request)
+        can_copy = actions.can_schedule_for(request.user, request.user, workspace, request)
         from plane.app.services.workflow_engine import company_calendar_user
         from plane.app.services.task_policy import is_workspace_administrator
         calendar_user = company_calendar_user() if company_view else target
@@ -280,7 +277,7 @@ class WorkEventDetailEndpoint(WorkCalendarBase):
     def get(self, request, slug, event_id):
         workspace = self.workspace(slug)
         actions.member_user(workspace, request.user.id)
-        event = get_object_or_404(WorkEvent, workspace=workspace, id=event_id)
+        event = get_object_or_404(actions.event_details_rows(WorkEvent.objects.all()), workspace=workspace, id=event_id)
         if not actions.can_view_event_details(request.user, event, workspace, request):
             raise PermissionDenied("اجازهٔ مشاهدهٔ این رویداد را ندارید.")
         return Response(actions.serialize_event(event, request.user, workspace, request))

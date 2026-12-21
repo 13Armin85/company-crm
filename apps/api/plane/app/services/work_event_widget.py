@@ -48,8 +48,9 @@ def list_events(workspace, actor, page, request=None):
         WorkEventBookmark.objects.filter(
             workspace=workspace, user=actor, event__workspace=workspace,
             event__deleted_at__isnull=True, event__status=WorkEvent.Status.PLANNED,
-        ).select_related("event").prefetch_related(
-            Prefetch("event__participant_rows", queryset=WorkEventParticipant.objects.select_related("user"))
+            event_id__in=actions.visible_events(WorkEvent.objects.all(), actor, workspace).values("id"),
+        ).select_related("event__created_by", "event__updated_by").prefetch_related(
+            Prefetch("event__participant_rows", queryset=WorkEventParticipant.objects.select_related("user", "created_by"))
         ).order_by("completed", "event__starts_at", "id")[(page - 1) * size:page * size + 1]
     )
     results = []
@@ -151,7 +152,7 @@ def copy_event(workspace, actor, event_id, data, request=None):
     actions.member_user(workspace, actor.id)
     if not isinstance(data, dict):
         raise ValidationError("اطلاعات رویداد معتبر نیست.")
-    if not has_permission(actor, workspace, "WorkEvent.Create", request=request):
+    if not actions.can_schedule_for(actor, actor, workspace, request):
         raise PermissionDenied()
     source = visible_event(workspace, actor, event_id, request, lock=True)
     remove = data.get("remove_original", False)

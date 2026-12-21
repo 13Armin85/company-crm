@@ -33,8 +33,8 @@ export default function CalendarPage() {
     <div className="work-calendar-page">
       <PageHeader
         eyebrow="برنامه تیم"
-        title="تقویم مشترک شرکت"
-        description="رویدادهای شرکت، تعطیلات و ساعت کاری برای همه مشترک‌اند؛ موارد شخصی و مرخصی با دسترسی مجاز نمایش داده می‌شوند."
+        title="تقویم من"
+        description="رویدادهای شما و رویدادهایی که به آن‌ها اضافه شده‌اید؛ تعطیلات و ساعت کاری شرکت مشترک‌اند."
         actions={
           <>
             {calendar?.can_manage_holidays && (

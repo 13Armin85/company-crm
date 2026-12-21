@@ -174,6 +174,10 @@ def give_signature(org, user, consent=True, image=None):
 def publish_route(org, graph=None):
     """The admin defines the route on the workflow engine (default: requester → direct manager)."""
     admin, workspace = org["admin"], org["workspace"]
+    graph = graph or leave.LeaveRequestSource().default_graph(None)
+    for step in graph["steps"]:
+        if step.get("assignee", {}).get("type") == "role" and not step["assignee"].get("role_id"):
+            step["assignee"]["role_id"] = str(OrganizationRole.objects.get(workspace=workspace, name="role-manager").pk)
     wf = f"/api/workspaces/{workspace.slug}/workflows/"
     created = client_for(admin).post(
         f"{wf}definitions/", {"entity": "leave_request", "title": "تأیید مرخصی"}, format="json"

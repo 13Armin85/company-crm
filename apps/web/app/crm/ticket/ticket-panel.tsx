@@ -657,7 +657,8 @@ export function ContactDialog({
   const [submitted, setSubmitted] = useState(false);
   const mutation = useContactResolve(id);
   const needsActivity =
-    resolved === true && ["حل پشتیبانی", "با پشتیبانی حل شد", "تماس تلفنی"].includes(card.details.type ?? "");
+    resolved === true &&
+    ["پشتیبانی نرم افزار", "حل پشتیبانی", "با پشتیبانی حل شد", "تماس تلفنی"].includes(card.details.type ?? "");
   const startMs = Date.parse(activityStart);
   const endMs = Date.parse(activityEnd);
   const errors = [

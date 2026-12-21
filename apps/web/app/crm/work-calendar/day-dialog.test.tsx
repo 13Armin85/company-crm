@@ -76,7 +76,7 @@ describe("work calendar day dialog", () => {
         onClose={() => undefined}
       />
     );
-    expect(html).toContain("تقویم مشترک شرکت");
+    expect(html).toContain("رویدادهای من و ساعت کاری شرکت");
     expect(html).not.toContain("برنامهٔ علی");
   });
   it("shows a clear navigation and the selected day's content", () => {

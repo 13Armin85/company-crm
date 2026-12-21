@@ -56,6 +56,14 @@ export interface ScheduleException {
 }
 
 export interface WorkEventView {
+  creator?: { id: string; name: string } | null;
+  created_at?: string;
+  updated_at?: string;
+  updated_by?: { id: string; name: string } | null;
+  added_by?: { id: string; name: string } | null;
+  added_at?: string | null;
+  is_creator?: boolean;
+  cancel_reason?: string;
   visibility?: "personal" | "company";
   id: string;
   starts_at: string;
@@ -68,7 +76,7 @@ export interface WorkEventView {
   title?: string;
   description?: string;
   private_note?: string;
-  participants?: { id: string; name: string }[];
+  participants?: { id: string; name: string; added_by?: { id: string; name: string } | null; added_at?: string }[];
   can_manage?: boolean;
   personal?: boolean;
   can_copy?: boolean;
@@ -148,6 +156,18 @@ export interface PendingItem {
 }
 
 const base = (slug?: string) => `/api/workspaces/${slug ?? ""}/work-calendar/`;
+
+export const useWorkEventDetails = (eventId: string) => {
+  const slug = useSlug();
+  return useQuery({
+    queryKey: ["work-event-details", slug, eventId],
+    enabled: Boolean(slug && eventId),
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async ({ signal }): Promise<WorkEventView> =>
+      (await api.get(`${base(slug)}events/${eventId}/`, { signal })).data,
+  });
+};
 
 export const useWorkCalendar = (
   userId: string | undefined,

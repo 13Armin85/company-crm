@@ -60,7 +60,7 @@ def _validation_error(exc):
 
 
 def _role_permission_prefetch():
-    return Prefetch("role_permissions", queryset=RolePermission.objects.all(), to_attr="active_permission_grants")
+    return Prefetch("role_permissions", queryset=RolePermission.objects.filter(permission__is_active=True), to_attr="active_permission_grants")
 
 
 def _role_with_permissions(role):

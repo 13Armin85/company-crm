@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { PersianDatePicker } from "@plane/ui";
 import { Check, X } from "lucide-react";
 import "../../../styles/events.css";
@@ -10,6 +11,7 @@ export function PersonalEventForm({
   busy = false,
   onSubmit,
   onCancel,
+  children,
 }: {
   initialTitle?: string;
   initialDate?: string;
@@ -17,6 +19,7 @@ export function PersonalEventForm({
   busy?: boolean;
   onSubmit: (value: { title: string; date: string }) => void;
   onCancel?: () => void;
+  children?: ReactNode;
 }) {
   const [title, setTitle] = useState(initialTitle);
   const [date, setDate] = useState(initialDate);
@@ -42,6 +45,7 @@ export function PersonalEventForm({
           />
         </label>
         <PersianDatePicker label="تاریخ رویداد" value={date} onChange={setDate} timeZone={timeZone} required />
+        {children}
       </fieldset>
       <footer>
         <button type="submit" className="is-primary" disabled={busy || !title.trim() || !date}>

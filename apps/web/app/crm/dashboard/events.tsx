@@ -7,6 +7,7 @@ import { ErrorState } from "../error-state";
 import { errorMessage } from "../api";
 import { persianDate } from "../utils";
 import { PersonalEventForm } from "../work-calendar/personal-event-form";
+import { EventDetailsDialog } from "../work-calendar/event-details-dialog";
 import { WorkCalendarDayDialog } from "../work-calendar/day-dialog";
 import { ALL_LAYERS } from "../work-calendar/model";
 import type { LayerId } from "../work-calendar/model";
@@ -28,11 +29,13 @@ export function EventList({
   busy,
   onToggle,
   onOpen,
+  onDetails,
 }: {
   items: EventWidgetItem[];
   busy?: boolean;
   onToggle: (item: EventWidgetItem) => void;
   onOpen: (item: EventWidgetItem) => void;
+  onDetails?: (item: EventWidgetItem) => void;
 }) {
   return (
     <ol className="dashboard-event-list" aria-label="فهرست رویدادها">
@@ -61,6 +64,9 @@ export function EventList({
             <time dateTime={item.event.starts_at}>{persianDate(item.event.starts_at, { year: "numeric" })}</time>
           </button>
           <ChevronLeft size={15} className="dashboard-event-chevron" aria-hidden="true" />
+          <button type="button" className="dashboard-event-details" onClick={() => (onDetails || onOpen)(item)}>
+            اطلاعات بیشتر
+          </button>
         </li>
       ))}
     </ol>
@@ -73,6 +79,7 @@ export function EventsWidget() {
   const complete = useCompleteEventWidget();
   const [adding, setAdding] = useState(false);
   const [openDate, setOpenDate] = useState<string | null>(null);
+  const [detailEventId, setDetailEventId] = useState<string | null>(null);
   const [personId, setPersonId] = useState("");
   const [layers, setLayers] = useState<Set<LayerId>>(ALL_LAYERS);
   const pages = result.data?.pages || [];
@@ -116,6 +123,7 @@ export function EventsWidget() {
           items={items}
           busy={complete.isPending}
           onToggle={(item) => complete.mutate({ event_id: item.event.id, completed: !item.completed })}
+          onDetails={(item) => setDetailEventId(item.event.id)}
           onOpen={(item) => {
             setPersonId("");
             setOpenDate(zonedDateTime(item.event.starts_at, zone)?.date || null);
@@ -150,6 +158,7 @@ export function EventsWidget() {
           onClose={() => setOpenDate(null)}
         />
       )}
+      {detailEventId && <EventDetailsDialog eventId={detailEventId} onClose={() => setDetailEventId(null)} />}
     </section>
   );
 }

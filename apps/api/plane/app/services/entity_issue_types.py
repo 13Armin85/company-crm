@@ -21,10 +21,10 @@ from plane.db.models import (
 
 SOURCE = "crm-entity-engine"
 DEFAULT_TICKET_TYPES = (
-    ("support-solved", "حل پشتیبانی"),
-    ("bug", "خطا"),
-    ("feature", "قابلیت جدید"),
-    ("update", "به‌روزرسانی"),
+    ("support-solved", "پشتیبانی نرم افزار"),
+    ("bug", "خطای نرم افزار"),
+    ("feature", "قابلیت نرم افزار"),
+    ("update", "به روز رسانی نرم افزار"),
     ("it-service", "خدمات IT"),
     ("administrative", "اداری"),
     ("other", "سایر"),

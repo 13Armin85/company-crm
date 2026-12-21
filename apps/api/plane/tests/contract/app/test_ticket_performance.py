@@ -76,7 +76,7 @@ def test_renamed_support_type_still_requires_confirmed_support_activity(org):
     native = IssueType.objects.get(workspace=org["workspace"], external_id="ticket-support-solved")
     item = ticket(org, org["employee"])
     item.type = native
-    assert native.name == "حل پشتیبانی"
+    assert native.name == "پشتیبانی نرم افزار"
     assert is_fast_path_ticket_type(native=item)
 
 

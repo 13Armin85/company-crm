@@ -225,7 +225,7 @@ def test_idle_tab_uses_workload_not_custom_card_color_and_intersects_role(shared
     assert all(row["in_progress_count"] == 0 for row in idle.data["cards"])
 
 
-def test_company_visibility_input_cannot_broadcast_and_manager_keeps_access(shared):
+def test_company_visibility_input_cannot_broadcast_or_grant_manager_access(shared):
     from plane.app.services.work_calendar_actions import create_event, can_view_event_details
 
     user, workspace = shared["employee"], ws(shared)
@@ -236,5 +236,5 @@ def test_company_visibility_input_cannot_broadcast_and_manager_keeps_access(shar
             "participant_ids": [str(user.id)],
         })
         assert event.visibility == "personal"
-        assert can_view_event_details(shared["manager"], event, workspace)
+        assert not can_view_event_details(shared["manager"], event, workspace)
         assert not can_view_event_details(shared["outsider"], event, workspace)

@@ -88,6 +88,10 @@ def test_leave_workflow_conditions_receive_actual_request_values_and_edited_labe
     assert route.status_code == 201, route.data
     version = route.data["versions"][0]
     graph = version["graph"]
+    from plane.db.models import OrganizationRole
+    for step in graph["steps"]:
+        if step.get("assignee", {}).get("type") == "role":
+            step["assignee"]["role_id"] = str(OrganizationRole.objects.filter(workspace=workspace, is_active=True).first().pk)
     graph["transitions"][0]["condition"] = {"field": "mode", "op": "eq", "value": mode}
     graph["transitions"].append({"code": "alternative", "from": "request", "to": "approved", "kind": "advance",
         "label": "مسیر دیگر", "condition": {"field": "mode", "op": "ne", "value": mode}})

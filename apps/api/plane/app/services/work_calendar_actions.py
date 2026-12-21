@@ -84,36 +84,48 @@ def require_schedule_access(actor, target, workspace, mode, request=None):
 
 
 def can_schedule_for(actor, target, workspace, request=None):
-    if not has_permission(actor, workspace, "WorkEvent.Create", request=request):
+    from plane.db.models import WorkspaceMember
+    from .entity_schema import schema_request_cache
+
+    if not actor or not actor.is_active:
         return False
-    # Participants are validated as active members of this workspace by _participants.
-    from .shared_calendar import active
-    return active(workspace, timezone.now()) or actor.id == target.id or management_relation(actor, target, workspace, request=request) is not None
+    key = ("event-active-member", str(workspace.pk), str(actor.pk))
+    cache = schema_request_cache.get()
+    if cache is not None and key in cache:
+        return cache[key]
+    allowed = WorkspaceMember.objects.filter(
+        workspace=workspace, member=actor, is_active=True, deleted_at__isnull=True, member__is_active=True
+    ).exists()
+    if cache is not None:
+        cache[key] = allowed
+    return allowed
+
+
+def visible_events(queryset, viewer, workspace):
+    """Event sharing is explicit membership, never an administrative permission."""
+    from django.db.models import Exists, OuterRef, Q
+
+    member = WorkEventParticipant.objects.filter(event_id=OuterRef("pk"), user=viewer, deleted_at__isnull=True)
+    return queryset.filter(workspace=workspace).filter(Q(created_by=viewer) | Q(Exists(member)))
+
+
+def event_details_rows(queryset):
+    from django.db.models import Prefetch
+
+    return queryset.select_related("created_by", "updated_by").prefetch_related(Prefetch(
+        "participant_rows", queryset=WorkEventParticipant.objects.select_related("user", "created_by")
+    ))
 
 
 def can_view_event_details(viewer, event, workspace, request=None, participant_ids=None):
-    # Legacy company visibility never bypasses participant/management access.
+    if not can_schedule_for(viewer, viewer, workspace, request):
+        return False
     participant_ids = participant_ids if participant_ids is not None else event_participant_ids(event)
-    if viewer.id in participant_ids or event.created_by_id == viewer.id:
-        return True
-    from .shared_calendar import active
-    if not active(workspace, timezone.now()):
-        return any(schedule_access(viewer, User(id=uid), workspace, "view", request) for uid in participant_ids if uid != viewer.id)
-    return any(
-        management_relation(viewer, User(id=uid), workspace, request=request) is not None
-        for uid in {*participant_ids, event.created_by_id} if uid and uid != viewer.id
-    )
+    return event.workspace_id == workspace.id and (viewer.id in participant_ids or event.created_by_id == viewer.id)
 
 
 def can_manage_event(actor, event, workspace, request=None):
-    if event.created_by_id == actor.id and has_permission(actor, workspace, "WorkEvent.Create", request=request):
-        return True
-    if not has_permission(actor, workspace, "WorkEvent.Manage", request=request):
-        return False
-    return any(
-        management_relation(actor, User(id=uid), workspace, request=request) is not None
-        for uid in event_participant_ids(event)
-    )
+    return event.workspace_id == workspace.id and event.created_by_id == actor.id and can_schedule_for(actor, actor, workspace, request)
 
 
 def visible_people(actor, workspace, request=None):
@@ -131,7 +143,7 @@ def visible_people(actor, workspace, request=None):
         .distinct()
         .order_by("display_name")
     ):
-        can_view = schedule_access(actor, user, workspace, "view", request)
+        can_view = actor.id == user.id
         relation = "self" if user.id == actor.id else management_relation(actor, user, workspace, request=request)
         people.append(
             {
@@ -296,7 +308,7 @@ def event_participant_ids(event):
 
 
 def serialize_event(event, viewer, workspace, request=None, *, for_user=None):
-    """Full details for participants, the creator and authorized managers; busy-only otherwise."""
+    """Full details only for the creator and explicitly selected participants."""
     participants = event_participant_ids(event)
     zone = calendar_zone(workspace)
     base = {
@@ -311,9 +323,6 @@ def serialize_event(event, viewer, workspace, request=None, *, for_user=None):
     if not can_view_event_details(viewer, event, workspace, request, participants):
         base["restricted"] = True
         return base
-    names = getattr(event, "_participant_names", None)
-    if names is None:
-        names = dict(User.objects.filter(id__in=participants).values_list("id", "display_name"))
     base.update(
         {
             "restricted": False,
@@ -324,11 +333,26 @@ def serialize_event(event, viewer, workspace, request=None, *, for_user=None):
             "visibility": event.visibility,
             "cancel_reason": event.cancel_reason,
             "created_by": str(event.created_by_id) if event.created_by_id else None,
-            "participants": [{"id": str(uid), "name": names.get(uid, "")} for uid in sorted(participants, key=str)],
             "can_manage": can_manage_event(viewer, event, workspace, request),
             "personal": not participants and event.kind == WorkEvent.Kind.EVENT,
         }
     )
+    def person(user):
+        return {"id": str(user.id), "name": user.display_name or user.username or "کاربر"} if user else None
+    rows = list(event.participant_rows.all())
+    own = next((row for row in rows if row.user_id == viewer.id), None)
+    base.update({
+        "creator": person(event.created_by),
+        "created_at": event.created_at.astimezone(zone).isoformat(),
+        "updated_at": event.updated_at.astimezone(zone).isoformat(),
+        "updated_by": person(event.updated_by),
+        "added_by": person(own.created_by) if own else None,
+        "added_at": own.created_at.astimezone(zone).isoformat() if own else None,
+        "is_creator": event.created_by_id == viewer.id,
+        "participants": [{"id": str(row.user_id), "name": row.user.display_name or row.user.username,
+                          "added_by": person(row.created_by), "added_at": row.created_at.astimezone(zone).isoformat()}
+                         for row in rows],
+    })
     if not participants and event.kind == WorkEvent.Kind.EVENT:
         base.update(available=True, label="یادآوری شخصی")
     if for_user is not None and participants:
@@ -599,6 +623,8 @@ def _event_snapshot(event):
 
 
 def create_event(workspace, actor, data, request=None, *, personal=False):
+    if not can_schedule_for(actor, actor, workspace, request):
+        raise PermissionDenied()
     zone = calendar_zone(workspace)
     visibility = "personal" if personal else data.get("visibility", "personal")
     # Accept cached clients' old company value, but never publish to unrelated staff.
@@ -690,7 +716,14 @@ def update_event(workspace, actor, event_id, data, request=None):
             existing = set(WorkEventParticipant.objects.filter(event=event).values_list("user_id", flat=True))
             for user in participants:
                 if user.id not in existing:
-                    WorkEventParticipant(event=event, user=user).save(created_by_id=actor.id)
+                    previous = WorkEventParticipant.all_objects.filter(event=event, user=user).first()
+                    if previous is not None:
+                        previous.deleted_at = None
+                        previous.created_by_id = actor.id
+                        previous.created_at = timezone.now()
+                        previous.save(update_fields=["deleted_at", "created_by", "created_at", "updated_at"])
+                    else:
+                        WorkEventParticipant(event=event, user=user).save(created_by_id=actor.id)
             event._participant_ids = keep
         event.save()
         _audit(workspace, actor, "work_event.updated", event, before, _event_snapshot(event), reason)

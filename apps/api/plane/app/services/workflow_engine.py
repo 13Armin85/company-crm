@@ -498,6 +498,47 @@ def _issue(issues, message, step=None, transition=None):
     issues.append({"step": step, "transition": transition, "message": message})
 
 
+def leave_assignee_problem(step):
+    rule = step.get("assignee") or {}
+    expected = "subject" if step.get("type") == "start" else "none" if step.get("type") == "end" else "role"
+    if not isinstance(rule, dict) or rule.get("type") != expected or any(key in rule for key in ("user_id", "field")):
+        return "مسئول مراحل مرخصی باید نقش سازمانی باشد؛ شروع با متقاضی و پایان بدون مسئول است."
+    return None
+
+
+def validate_leave_assignees(definition, graph):
+    if definition.entity.adapter in {"leave_request", "leave"}:
+        for step in graph.get("steps", []):
+            message = leave_assignee_problem(step)
+            if message:
+                raise ValidationError({"graph": message})
+        if message := leave_person_condition_problem(definition, graph):
+            raise ValidationError({"graph": message})
+    return graph
+
+
+def leave_person_condition_problem(definition, graph):
+    if definition.entity.adapter not in {"leave_request", "leave"}:
+        return None
+    fields = entity_fields(definition.entity, definition.subtype)
+    for edge in graph.get("transitions", []):
+        if not isinstance(edge, dict):
+            continue
+        if any(fields.get(code, {}).get("kind") == "user" for code in _safe_fields(edge.get("condition"))):
+            return "شرط مرخصی نباید به یک کاربر مشخص وابسته باشد؛ از نقش‌های سازمانی متقاضی استفاده کنید."
+    return None
+
+
+def leave_role_draft(definition, graph):
+    graph = deepcopy(graph)
+    if definition.entity.adapter in {"leave_request", "leave"}:
+        for step in graph.get("steps", []):
+            if leave_assignee_problem(step):
+                kind = "subject" if step.get("type") == "start" else "none" if step.get("type") == "end" else "role"
+                step["assignee"] = {"type": kind}
+    return graph
+
+
 def validate_graph(definition, graph):
     """Pre-publish report. Each issue names the step or transition it belongs to."""
     issues = []
@@ -510,6 +551,8 @@ def validate_graph(definition, graph):
         _issue(issues, "ساختار گردش‌کار معتبر نیست؛ فهرست انتقال‌ها پیدا نشد.")
         return issues
     entity, subtype = definition.entity, definition.subtype
+    if message := leave_person_condition_problem(definition, graph):
+        _issue(issues, message)
     fields = entity_fields(entity, subtype)
     condition_codes = set().union(*(_safe_fields(row.get("condition")) for row in transitions if isinstance(row, dict)))
     removed_conditions = {code: {"code": code} for code in FieldDefinition.all_objects.filter(
@@ -587,6 +630,9 @@ def validate_graph(definition, graph):
                 else "قاعدهٔ مسئول مرحله معتبر نیست."
             )
             if message:
+                _issue(issues, message, step=code)
+        if definition.entity.adapter in {"leave_request", "leave"}:
+            if message := leave_assignee_problem(step):
                 _issue(issues, message, step=code)
     seen = set()
     outgoing = {code: [] for code in steps}
@@ -1062,6 +1108,16 @@ def actor_role(actor, step_run, workspace, now=None):
     """ "assignee", "candidate", "delegate" or None."""
     if step_run is None:
         return None
+    instance = step_run.instance
+    rule = (steps_of(instance.version.graph).get(step_run.step_code) or {}).get("assignee", {}) if instance.entity.adapter in {"leave_request", "leave"} else {}
+    if rule.get("type") == "role":
+        eligible = UserOrganizationRole.objects.filter(
+            workspace=workspace, user=actor, is_active=True, role_id=rule.get("role_id"),
+            role__workspace=workspace, role__is_active=True, role__deleted_at__isnull=True,
+            user__is_active=True, user__member_workspace__workspace=workspace,
+            user__member_workspace__is_active=True, user__member_workspace__deleted_at__isnull=True,
+        ).exists()
+        return "candidate" if eligible and not is_absent(actor, workspace, now) else None
     if step_run.assignee_id == actor.id:
         return "assignee"
     if step_run.assignee_id is None and str(actor.id) in (step_run.candidate_ids or []):
@@ -1074,6 +1130,8 @@ def actor_role(actor, step_run, workspace, now=None):
 
 
 def can_reassign(actor, instance, step_run, request=None):
+    if instance.entity.adapter in {"leave_request", "leave"}:
+        return False
     if step_run is None or not has_permission(actor, instance.workspace, "Workflow.Reassign", request=request):
         return False
     if has_permission(actor, instance.workspace, "Workflow.ViewAll", request=request):
@@ -1525,12 +1583,12 @@ def timeline(instance):
     ]
 
 
-FAST_PATH_TICKET_TITLES = {"حل پشتیبانی", "با پشتیبانی حل شد", "تماس تلفنی"}
+FAST_PATH_TICKET_TITLES = {"پشتیبانی نرم افزار", "حل پشتیبانی", "با پشتیبانی حل شد", "تماس تلفنی"}
 
 
 def is_fast_path_ticket_type(subtype=None, native=None):
     return bool(
-        (subtype and (subtype.code in {"support-solved", "phone-call"} or subtype.title in FAST_PATH_TICKET_TITLES))
+        (subtype and (subtype.code in {"support-solved", "phone-call", "ticket-support-solved", "ticket-phone"} or subtype.title in FAST_PATH_TICKET_TITLES))
         or (native and native.type_id and native.type.name in FAST_PATH_TICKET_TITLES)
     )
 
@@ -1735,7 +1793,13 @@ def inbox(actor, workspace, request=None, now=None):
     )
     steps = []
     for run in runs:
+        leave_role = run.instance.entity.adapter in {"leave_request", "leave"} and (
+            steps_of(run.instance.version.graph).get(run.step_code) or {}
+        ).get("assignee", {}).get("type") == "role"
+        if leave_role and not actor_role(actor, run, workspace, now):
+            continue
         if not (
+            leave_role or
             run.assignee_id == actor.id
             or run.assignee_id in delegated_for
             or (run.assignee_id is None and str(actor.id) in (run.candidate_ids or []))

@@ -430,6 +430,7 @@ def create_definition(workspace, actor, data):
     )
     if isinstance(data.get("graph"), dict):
         graph = _clean_graph(data["graph"])
+    engine.validate_leave_assignees(definition, graph)
     version = WorkflowVersion.objects.create(definition=definition, number=1, graph=engine.form_graph(definition, graph), created_by=actor)
     _audit_definition(
         workspace, actor, "workflow.definition.created", definition, None, engine.serialize_definition(definition)
@@ -475,7 +476,7 @@ def new_draft(workspace, actor, definition_id):
     version = WorkflowVersion.objects.create(
         definition=definition,
         number=(latest.number if latest else 0) + 1,
-        graph=latest.graph if latest else blank_graph(definition),
+        graph=engine.leave_role_draft(definition, latest.graph if latest else blank_graph(definition)),
         change_note="",
         created_by=actor,
     )
@@ -501,6 +502,7 @@ def save_draft(workspace, actor, version_id, data):
         raise ValidationError("نسخهٔ منتشرشده یا بازنشسته قابل ویرایش نیست؛ «ساخت نسخهٔ جدید» را بزنید.")
     before = version.graph
     version.graph = engine.form_graph(version.definition, _clean_graph(data.get("graph")))
+    engine.validate_leave_assignees(version.definition, version.graph)
     if isinstance(data.get("change_note"), str):
         version.change_note = data["change_note"][:2000]
     version.save()
