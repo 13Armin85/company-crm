@@ -759,7 +759,13 @@ def _working_week_with_break(workspace, user):
 
 
 def test_deadline_uses_assignee_calendar_across_break_friday_and_midnight(org):
+    from plane.db.models import SurfaceConfiguration
+
     workspace, manager, employee = org["workspace"], org["manager"], org["employee"]
+    # This contract covers historical personal schedules before the shared rollout.
+    SurfaceConfiguration.objects.update_or_create(
+        workspace=workspace, code="work-calendar", defaults={"definition": {"shared_from": "2028-01-01"}}
+    )
     _working_week_with_break(workspace, manager)
     create_workflow(org["admin"], workspace, approval_graph())
     instance = start(workspace, ticket(workspace, employee), employee)

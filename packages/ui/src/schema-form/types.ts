@@ -33,7 +33,19 @@ export type Condition =
   | { op: "and" | "or"; rules: Condition[] }
   | {
       field: string;
-      op: "eq" | "ne" | "in" | "not_in" | "empty" | "not_empty" | "contains" | "gt" | "gte" | "lt" | "lte";
+      op:
+        | "eq"
+        | "ne"
+        | "in"
+        | "not_in"
+        | "empty"
+        | "not_empty"
+        | "contains"
+        | "not_contains"
+        | "gt"
+        | "gte"
+        | "lt"
+        | "lte";
       value?: FieldValue | { dynamic: "today" };
     };
 export type Formula =

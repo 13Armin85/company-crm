@@ -48,7 +48,7 @@ export function operatorsFor(field?: ConditionField): Operator[] {
   const { kind } = field;
   if (kind === "boolean" || kind === "checkbox") return ["eq", "ne"];
   if (PRESENCE_ONLY_KINDS.has(kind)) return ["not_empty", "empty"];
-  if (isMultiValue(field)) return ["contains", "empty", "not_empty"];
+  if (isMultiValue(field)) return ["contains", "not_contains", "empty", "not_empty"];
   if (NUMBER_KINDS.has(kind) || kind === "date" || kind === "datetime")
     return ["eq", "ne", "gt", "gte", "lt", "lte", "empty", "not_empty"];
   if (kind === "select" || kind === "relation" || PEOPLE_KINDS.has(kind))
@@ -68,7 +68,8 @@ export function operatorLabel(op: Operator, field?: ConditionField): string {
     ne: date ? "در تاریخی غیر از" : "برابر نباشد با",
     in: "یکی از این‌ها باشد",
     not_in: "هیچ‌کدام از این‌ها نباشد",
-    contains: isMultiValue(field) ? "شامل این گزینه باشد" : "شامل این متن باشد",
+    contains: kind === "role" ? "دارای نقش" : isMultiValue(field) ? "شامل این گزینه باشد" : "شامل این متن باشد",
+    not_contains: kind === "role" ? "فاقد نقش" : "شامل این گزینه نباشد",
     empty: "خالی باشد",
     not_empty: "پر شده باشد",
     gt: date ? "بعد از" : "بیشتر از",

@@ -50,7 +50,7 @@ describe("operators per field kind", () => {
     expect(operatorsFor(amount)).toEqual(["eq", "ne", "gt", "gte", "lt", "lte", "empty", "not_empty"]);
     expect(operatorsFor(status)).toEqual(["eq", "ne", "in", "not_in", "empty", "not_empty"]);
     expect(operatorsFor(vip)).toEqual(["eq", "ne"]);
-    expect(operatorsFor(tags)).toEqual(["contains", "empty", "not_empty"]);
+    expect(operatorsFor(tags)).toEqual(["contains", "not_contains", "empty", "not_empty"]);
     expect(operatorsFor(attachment)).toEqual(["not_empty", "empty"]);
     expect(operatorsFor(field("name", "short_text"))).not.toContain("gt");
   });
@@ -63,6 +63,29 @@ describe("operators per field kind", () => {
     expect(valueInputFor(vip, "eq", false)).toBe("none");
     expect(valueInputFor(amount, "empty", false)).toBe("none");
   });
+});
+
+it("compares requester roles by membership, with an exclusive alternative for missing roles", () => {
+  const roles = field("__requester_roles", "role", {
+    title: "نقش‌های متقاضی",
+    config: { multiple: true },
+  });
+  const positive: Condition = { field: roles.code, op: "contains", value: "finance-role" };
+  const negative: Condition = { field: roles.code, op: "not_contains", value: "finance-role" };
+  expect(operatorsFor(roles)).toEqual(["contains", "not_contains", "empty", "not_empty"]);
+  expect(valueInputFor(roles, "contains", true)).toBe("choice");
+  expect(valueInputFor(roles, "not_contains", true)).toBe("choice");
+  expect(conditionProblems(positive, [roles])).toEqual([]);
+  expect(describeCondition(positive, [roles])).toContain("دارای نقش");
+  expect(describeCondition(negative, [roles])).toContain("فاقد نقش");
+  expect(describeCondition(positive, [roles], () => [{ id: "finance-role", title: "برنامه‌نویس مالی" }])).toContain(
+    "برنامه‌نویس مالی"
+  );
+  for (const assigned of [[], ["other-role"], ["other-role", "finance-role"]]) {
+    const values = { [roles.code]: assigned };
+    expect(matchesCondition(positive, values)).toBe(assigned.includes("finance-role"));
+    expect(matchesCondition(negative, values)).toBe(!assigned.includes("finance-role"));
+  }
 });
 
 describe("editing keeps conditions consistent", () => {

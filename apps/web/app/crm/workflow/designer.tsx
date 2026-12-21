@@ -806,8 +806,8 @@ function DefinitionEditor({
   }, [version.id]);
   const readOnly = !version.is_editable || !canDesign;
   const conditionFields = useMemo(
-    () => workflowConditionFields(meta.fields, allFields, meta.members),
-    [allFields, meta.fields, meta.members]
+    () => workflowConditionFields(meta.fields, allFields, meta.members, meta.roles),
+    [allFields, meta.fields, meta.members, meta.roles]
   );
   const shown = issues ?? localIssues(graph);
   const ordered = orderedPath(graph);

@@ -40,7 +40,7 @@ FIELD_KINDS = {
 }
 NUMBER_KINDS = {"integer", "decimal", "money", "percent", "rating"}
 MULTI_KINDS = {"multi_select", "tags", "file"}
-COMPARE_OPS = {"eq", "ne", "in", "not_in", "empty", "not_empty", "contains", "gt", "gte", "lt", "lte"}
+COMPARE_OPS = {"eq", "ne", "in", "not_in", "empty", "not_empty", "contains", "not_contains", "gt", "gte", "lt", "lte"}
 
 
 def empty(value):
@@ -119,10 +119,11 @@ def condition(rule, values, fields=None):
     if op in {"in", "not_in"}:
         found = left in right if isinstance(right, list) else False
         return found if op == "in" else not found
-    if op == "contains":
-        return (isinstance(left, str) and isinstance(right, str) and right in left) or (
+    if op in {"contains", "not_contains"}:
+        found = (isinstance(left, str) and isinstance(right, str) and right in left) or (
             isinstance(left, list) and right in left
         )
+        return found if op == "contains" else not found
     if empty(left) or empty(right):
         return False
     try:

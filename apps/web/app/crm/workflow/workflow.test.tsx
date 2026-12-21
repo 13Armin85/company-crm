@@ -67,6 +67,23 @@ it("requires explicit manager signature confirmation for signed leave approval",
 });
 
 describe("workflow source metadata", () => {
+  it("loads requester role choices from organization metadata and keeps the field read-only and multiple", () => {
+    const [field] = workflowConditionFields(
+      [
+        {
+          code: "__requester_roles",
+          title: "نقش‌های متقاضی",
+          kind: "role",
+          config: { multiple: true, readonly: true, provider: "workflow_requester_roles" },
+        },
+      ],
+      [],
+      [{ id: "person", name: "نام فرد" }],
+      [{ id: "configured-role", name: "نقش سازمانی انتخابی" }]
+    );
+    expect(field.choices).toEqual([{ id: "configured-role", title: "نقش سازمانی انتخابی" }]);
+    expect(field.config).toMatchObject({ multiple: true, readonly: true });
+  });
   it("keeps native choices, field types and configured titles without requiring global form-library entries", () => {
     const fields = workflowConditionFields(
       [

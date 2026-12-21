@@ -14,7 +14,8 @@ import type { FieldDefinition } from "../engine/api";
 export function workflowConditionFields(
   fields: WorkflowMeta["fields"],
   library: FieldDefinition[],
-  members: WorkflowMeta["members"] = []
+  members: WorkflowMeta["members"] = [],
+  roles: WorkflowMeta["roles"] = []
 ): FieldDefinition[] {
   const definitions = new Map(library.map((field) => [field.code, field]));
   return (fields || []).map((field) =>
@@ -38,7 +39,9 @@ export function workflowConditionFields(
       field,
       !definitions.has(field.code) && field.kind === "user"
         ? { choices: members.map((member) => ({ id: member.id, title: member.name })) }
-        : {}
+        : field.config?.provider === "workflow_requester_roles"
+          ? { choices: roles.map((role) => ({ id: role.id, title: role.name })) }
+          : {}
     )
   );
 }

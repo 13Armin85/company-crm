@@ -305,7 +305,54 @@ def entity_fields(entity, subtype=None):
     if source is not None and hasattr(source, "fields"):
         fields.update(source.fields(entity))
     fields['__record_creator'] = {'code':'__record_creator','title':'سازندهٔ تیکت / فرستنده','kind':'user','config':{},'binding':{},'is_active':True}
+    if entity.adapter in {"leave_request", "leave"}:
+        fields["__requester_roles"] = {
+            "code": "__requester_roles",
+            "title": "نقش‌های سازمانی متقاضی مرخصی",
+            "kind": "role",
+            "config": {"multiple": True, "readonly": True, "provider": "workflow_requester_roles"},
+            "binding": {},
+            "is_active": True,
+        }
     return fields
+
+
+def requester_role_values(entity, values, subject):
+    """Role membership is trusted context, never a submitted form value."""
+    if entity.adapter not in {"leave_request", "leave"}:
+        return values
+    roles = []
+    if subject is not None and subject.is_active and not subject.is_bot:
+        roles = list(
+            UserOrganizationRole.objects.filter(
+                workspace=entity.workspace, user=subject, is_active=True, deleted_at__isnull=True,
+                role__workspace=entity.workspace, role__is_active=True, role__deleted_at__isnull=True,
+                user__member_workspace__workspace=entity.workspace, user__member_workspace__is_active=True,
+                user__member_workspace__deleted_at__isnull=True,
+            ).order_by("role_id").values_list("role_id", flat=True).distinct()
+        )
+    return {**values, "__requester_roles": [str(role) for role in roles]}
+
+
+def validate_requester_role_condition(rule, workspace):
+    """Role selectors must reference active roles in this company's organization."""
+    if rule.get("op") in {"and", "or"}:
+        for child in rule.get("rules", []):
+            validate_requester_role_condition(child, workspace)
+    elif rule.get("field") == "__requester_roles":
+        op = rule.get("op")
+        if op in {"empty", "not_empty"}:
+            return
+        if op not in {"contains", "not_contains"}:
+            raise ValidationError("عملگر شرط نقش متقاضی معتبر نیست.")
+        try:
+            role_id = UUID(str(rule.get("value")))
+        except (ValueError, TypeError, AttributeError):
+            raise ValidationError("نقش سازمانی معتبری را انتخاب کنید.")
+        if not OrganizationRole.objects.filter(
+            workspace=workspace, pk=role_id, is_active=True, deleted_at__isnull=True
+        ).exists():
+            raise ValidationError("نقش سازمانی فعال این شرکت را انتخاب کنید.")
 
 
 def status_fields(entity, subtype=None, fields=None):
@@ -579,6 +626,7 @@ def validate_graph(definition, graph):
         if row.get("condition") is not None:
             try:
                 validate_condition(row["condition"], {**removed_conditions, **fields})
+                validate_requester_role_condition(row["condition"], definition.workspace)
             except (ValidationError, TypeError, KeyError, AttributeError):
                 missing = sorted(field for field in _safe_fields(row["condition"]) if field not in fields)
                 detail = f" (فیلد ناموجود: {'، '.join(missing)})" if missing else ""
@@ -707,7 +755,10 @@ def record_values(entity, row, native):
     source = record_source(entity)
     if source is not None:
         values = source.values(native) if native is not None else {}
-        return {**values,'__record_creator':str(getattr(native,'created_by_id','') or '')}
+        values["__record_creator"] = str(getattr(native, "created_by_id", "") or "")
+        if entity.adapter in {"leave_request", "leave"}:
+            values = requester_role_values(entity, values, source.subject(native) if native else None)
+        return values
     values = all_values(entity, row, native)
     # Form controls use project state UUIDs; workflow status options use the
     # shared status catalog. Conditions must compare the same representation.
@@ -718,6 +769,8 @@ def record_values(entity, row, native):
             if field.get("binding", {}).get("source") in {"work_status", "state_id"}:
                 values[code] = canonical_status(native.state.name, native.state.group)
     values['__record_creator'] = str(getattr(native or row,'created_by_id','') or '')
+    if entity.adapter in {"leave_request", "leave"}:
+        values = requester_role_values(entity, values, record_subject(entity, row, native))
     try:
         return compute(entity_fields(entity, row.subtype if row else None), values, strict=False)
     except ValidationError:
@@ -1303,6 +1356,12 @@ def simulate(definition, graph, values, *, subject=None, creator=None, now=None)
     workspace = definition.workspace
     values = dict(values or {})
     if creator is not None:values.setdefault('__record_creator',str(creator.pk))
+    uses_requester_roles = any(
+        "__requester_roles" in _safe_fields(edge.get("condition")) for edge in graph.get("transitions", [])
+    )
+    if definition.entity.adapter in {"leave_request", "leave"} and uses_requester_roles and subject is None:
+        raise ValidationError({"subject": "برای بررسی شرط نقش متقاضی، شخص نمونه را انتخاب کنید."})
+    values = requester_role_values(definition.entity, values, subject)
     fields = entity_fields(definition.entity, definition.subtype)
     try:
         values = compute(fields, dict(values or {}), strict=False)

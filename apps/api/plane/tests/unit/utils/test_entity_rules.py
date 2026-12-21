@@ -6,6 +6,16 @@ from plane.app.services.entity_rules import normalize, compute, condition, valid
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("roles,expected", [([], False), (["other"], False), (["other", "finance"], True)])
+def test_role_membership_and_its_complement_support_nested_conditions(roles, expected):
+    positive = {"field": "roles", "op": "contains", "value": "finance"}
+    negative = {"field": "roles", "op": "not_contains", "value": "finance"}
+    assert condition(positive, {"roles": roles}) is expected
+    assert condition(negative, {"roles": roles}) is not expected
+    assert condition({"op": "or", "rules": [positive, negative]}, {"roles": roles})
+    assert not condition({"op": "and", "rules": [positive, negative]}, {"roles": roles})
+
+
 def test_email_accepts_pasted_whitespace_and_explains_invalid_addresses():
     field = {"kind": "email", "config": {}}
     assert normalize(field, "  User@example.com \n") == "User@example.com"

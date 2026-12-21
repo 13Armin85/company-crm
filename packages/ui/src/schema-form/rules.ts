@@ -108,6 +108,10 @@ export function matchesCondition(
       return typeof left === "string"
         ? left.includes(String(right))
         : Array.isArray(left) && left.includes(String(right));
+    case "not_contains":
+      return typeof left === "string"
+        ? !left.includes(String(right))
+        : !Array.isArray(left) || !left.includes(String(right));
     default: {
       if (emptyFieldValue(left) || emptyFieldValue(right)) return false;
       if (
