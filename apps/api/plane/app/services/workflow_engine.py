@@ -1176,7 +1176,11 @@ def is_participant(entity, record_id, actor, request=None, now=None):
     """
     if actor is None or not getattr(actor, "is_authenticated", False):
         return False
+    from .project_visibility import workflow_project_visible
+
     try:
+        if not workflow_project_visible(entity, record_id, actor):
+            return False
         instance = instance_for(entity, record_id)
     except (ValueError, DjangoValidationError):
         return False
@@ -1691,6 +1695,10 @@ def contact_channels(workspace):
 
 
 def can_view_instance(actor, instance, request=None):
+    from .project_visibility import workflow_project_visible
+
+    if not workflow_project_visible(instance.entity, instance.record_id, actor):
+        return False
     workspace = instance.workspace
     if not has_permission(actor, workspace, "Workflow.View", request=request):
         return False
@@ -1710,6 +1718,8 @@ def can_view_instance(actor, instance, request=None):
 
 def inbox(actor, workspace, request=None, now=None):
     """Steps waiting for me and extension requests I must decide."""
+    from .project_visibility import workflow_project_visible
+
     now = now or timezone.now()
     delegated_for = [
         item["manager_id"] for item in delegation_context(workspace, now).values() if item["user_id"] == actor.id
@@ -1731,12 +1741,14 @@ def inbox(actor, workspace, request=None, now=None):
             or (run.assignee_id is None and str(actor.id) in (run.candidate_ids or []))
         ):
             continue
+        if not workflow_project_visible(run.instance.entity, run.instance.record_id, actor):
+            continue
         steps.append(_inbox_item(run, workspace, now))
     extensions = []
     for row in WorkflowExtension.objects.filter(
         step_run__instance__workspace=workspace, status=WorkflowExtension.Status.PENDING
     ).exclude(step_run__instance__entity__adapter__in=["ticket", "task"]).select_related("step_run__instance__entity", "step_run__assignee", "requested_by"):
-        if extension_approver_ok(actor, row, workspace, request, now):
+        if workflow_project_visible(row.step_run.instance.entity, row.step_run.instance.record_id, actor) and extension_approver_ok(actor, row, workspace, request, now):
             extensions.append({**serialize_extension(row, workspace), **_inbox_item(row.step_run, workspace, now)})
     return {"steps": steps, "extensions": extensions}
 

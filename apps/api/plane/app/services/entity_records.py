@@ -1141,9 +1141,6 @@ def save_native(
                     for state in DEFAULT_STATES
                 ]
             )
-        if creating:
-            from .project_visibility import ensure_administrator_projects
-            ensure_administrator_projects(entity.workspace, project=native)
     elif adapter == "ticket":
         from plane.app.serializers.issue import (
             IssueCreateSerializer,

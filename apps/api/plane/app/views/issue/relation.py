@@ -153,6 +153,9 @@ class IssueRelationViewSet(BaseViewSet):
             )
         ).distinct()
 
+        from plane.app.services.task_visibility import visible_issues
+
+        queryset = visible_issues(queryset, request.user, slug, request=request)
         # Fields
         fields = [
             "id",

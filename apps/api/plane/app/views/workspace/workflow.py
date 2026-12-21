@@ -50,11 +50,16 @@ class WorkflowBase(EngineAPIView):
         )
 
     def instance(self, workspace, instance_id):
-        return get_object_or_404(
+        instance = get_object_or_404(
             WorkflowInstance.objects.select_related("version", "definition", "entity", "workspace", "subject"),
             workspace=workspace,
             id=instance_id,
         )
+        from plane.app.services.project_visibility import workflow_project_visible
+
+        if not workflow_project_visible(instance.entity, instance.record_id, self.request.user):
+            raise NotFound()
+        return instance
 
     def payload(self, request, instance):
         instance = self.instance(instance.workspace, instance.id)
@@ -266,6 +271,7 @@ class WorkflowInstanceActionEndpoint(WorkflowBase):
         workspace = self.base(request, slug)
         if action not in ACTIONS:
             raise NotFound("این اقدام وجود ندارد.")
+        self.instance(workspace, instance_id)
         ACTIONS[action](workspace, request, instance_id)
         instance = self.instance(workspace, instance_id)
         return Response({"instance": engine.instance_payload(instance, request.user, request)})

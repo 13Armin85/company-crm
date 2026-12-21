@@ -55,6 +55,14 @@ def notification_entity_title():
 
 
 def visible_assistant_notifications(rows, request, slug):
+    from plane.app.services.project_visibility import project_scoped_rows
+
+    rows = project_scoped_rows(rows, request.user, slug)
+    for model, entity_name in ((Issue, "issue"), (WorkspaceTask, "workspace_task")):
+        hidden = model.objects.filter(workspace__slug=slug, project_id__isnull=False).exclude(
+            pk__in=project_scoped_rows(model.objects.filter(workspace__slug=slug), request.user, slug).values("pk")
+        )
+        rows = rows.exclude(entity_name=entity_name, entity_identifier__in=hidden.values("pk"))
     from django.conf import settings
     from plane.app.services.assistant_insights import allowed
     from plane.db.models import Workspace
@@ -122,6 +130,7 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
             .select_related("workspace", "project", "triggered_by", "receiver")
             .order_by("snoozed_till", "-created_at")
         )
+        notifications = visible_assistant_notifications(notifications, request, slug)
         if not all_notifications:
             notifications = notifications.filter(entity_name="issue")
         else:
@@ -208,7 +217,7 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
 
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def partial_update(self, request, slug, pk):
-        notification = Notification.objects.get(workspace__slug=slug, pk=pk, receiver=request.user)
+        notification = get_object_or_404(self.get_queryset(), pk=pk)
         # Only read_at and snoozed_till can be updated
         notification_data = {"snoozed_till": request.data.get("snoozed_till", None)}
         serializer = NotificationSerializer(notification, data=notification_data, partial=True)
@@ -220,7 +229,7 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
 
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def mark_read(self, request, slug, pk):
-        notification = get_object_or_404(Notification, receiver=request.user, workspace__slug=slug, pk=pk)
+        notification = get_object_or_404(self.get_queryset(), pk=pk)
         notification.read_at = timezone.now()
         notification.save()
         serializer = NotificationSerializer(notification)
@@ -228,7 +237,7 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
 
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def mark_unread(self, request, slug, pk):
-        notification = Notification.objects.get(receiver=request.user, workspace__slug=slug, pk=pk)
+        notification = get_object_or_404(self.get_queryset(), pk=pk)
         notification.read_at = None
         notification.save()
         serializer = NotificationSerializer(notification)
@@ -236,7 +245,7 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
 
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def archive(self, request, slug, pk):
-        notification = Notification.objects.get(receiver=request.user, workspace__slug=slug, pk=pk)
+        notification = get_object_or_404(self.get_queryset(), pk=pk)
         notification.archived_at = timezone.now()
         notification.save()
         serializer = NotificationSerializer(notification)
@@ -244,7 +253,7 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
 
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def unarchive(self, request, slug, pk):
-        notification = Notification.objects.get(receiver=request.user, workspace__slug=slug, pk=pk)
+        notification = get_object_or_404(self.get_queryset(), pk=pk)
         notification.archived_at = None
         notification.save()
         serializer = NotificationSerializer(notification)
@@ -276,7 +285,8 @@ class UnreadNotificationEndpoint(BaseAPIView):
             archived_at__isnull=True,
             snoozed_till__isnull=True,
             sender__icontains="mentioned",
-        ).count()
+        )
+        mention_notifications_count = visible_assistant_notifications(mention_notifications_count, request, slug).count()
 
         return Response(
             {

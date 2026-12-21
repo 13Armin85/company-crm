@@ -858,6 +858,10 @@ def approver_ok(actor, extension, workspace, request=None, now=None):
     issue = extension_ticket(extension, workspace)
     if issue is None:
         return False
+    from .project_visibility import project_scoped_rows
+
+    if not project_scoped_rows(Issue.objects.filter(pk=issue.pk), actor, workspace).exists():
+        return False
     owner_ids = {extension.requested_by_id}
     primary = primary_assignee(issue)
     if primary:

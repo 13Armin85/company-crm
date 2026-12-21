@@ -1165,6 +1165,10 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
     except (WorkflowExtension.DoesNotExist, ValueError, ValidationError):
         raise NotFound("درخواست تمدید پیدا نشد.")
     instance = _locked_instance(workspace, extension.step_run.instance_id, data.get("revision"))
+    from .project_visibility import workflow_project_visible
+
+    if not workflow_project_visible(instance.entity, instance.record_id, actor):
+        raise NotFound("درخواست تمدید پیدا نشد.")
     extension = WorkflowExtension.objects.select_for_update().get(id=extension.id)
     if extension.status != WorkflowExtension.Status.PENDING:
         raise ValidationError("این درخواست تمدید قبلاً بررسی شده است.")

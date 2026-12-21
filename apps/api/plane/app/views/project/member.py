@@ -27,6 +27,7 @@ from plane.app.permissions.base import allow_permission, ROLE
 
 
 class ProjectMemberViewSet(BaseViewSet):
+    project_membership_management = True
     permission_classes = [ProjectScopePermission]
     serializer_class = ProjectMemberAdminSerializer
     model = ProjectMember

@@ -20,6 +20,18 @@ def allow_permission(allowed_roles, level="PROJECT", creator=False, model=None):
     def decorator(view_func):
         @wraps(view_func)
         def _wrapped_view(instance, request, *args, **kwargs):
+            if level == "PROJECT" and kwargs.get("project_id"):
+                from plane.app.services.project_visibility import visible_projects
+                from plane.app.services.access_control import has_permission
+                from plane.db.models import Project
+
+                manages_members = getattr(instance, "project_membership_management", False) and has_permission(
+                    request.user, kwargs["slug"], "Project.Member.Manage", request=request
+                )
+                if not manages_members and not visible_projects(
+                    Project.objects.filter(pk=kwargs["project_id"]), request.user, kwargs["slug"]
+                ).exists():
+                    return Response({"error": "شما عضو فعال این پروژه نیستید"}, status=status.HTTP_403_FORBIDDEN)
             # Check for creator if required
             if creator and model:
                 # check if the user is part of the workspace or not

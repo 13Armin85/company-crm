@@ -89,10 +89,14 @@ def test_project_appears_only_after_admin_adds_member_and_disappears_after_remov
         assert session_client.get(path).status_code == 403
 
 
-def test_administrator_can_see_private_projects_without_membership(session_client, workspace, create_user, mocker):
+def test_administrator_needs_active_membership_to_see_private_projects(session_client, workspace, create_user, mocker):
     mocker.patch("plane.app.views.project.base.recent_visited_task.delay")
     project = Project.objects.create(workspace=workspace, name="Admin visibility", identifier="ALL", network=0)
     assert not ProjectMember.objects.filter(project=project, member=create_user).exists()
+    assert str(project.id) not in identifiers(session_client.get(f"/api/workspaces/{workspace.slug}/projects/details/"))
+    assert public_get(ProjectDetailAPIEndpoint, create_user, workspace, pk=project.id).status_code == 403
+    assert session_client.get(f"/api/workspaces/{workspace.slug}/projects/{project.id}/").status_code == 403
+    ProjectMember.objects.create(project=project, member=create_user, role=20)
     assert str(project.id) in identifiers(session_client.get(f"/api/workspaces/{workspace.slug}/projects/details/"))
     assert str(project.id) in identifiers(public_get(ProjectListCreateAPIEndpoint, create_user, workspace))
     assert str(project.id) in identifiers(public_get(ProjectListLiteAPIEndpoint, create_user, workspace))

@@ -2322,6 +2322,7 @@ class IssueSearchEndpoint(BaseAPIView):
             q,
             project__project_projectmember__member=self.request.user,
             project__project_projectmember__is_active=True,
+            project__project_projectmember__deleted_at__isnull=True,
             project__archived_at__isnull=True,
             workspace__slug=slug,
         )
@@ -2420,6 +2421,8 @@ class IssueRelationListCreateAPIEndpoint(BaseAPIView):
         relations = IssueRelation.objects.filter(
             Q(issue_id=issue_id) | Q(related_issue_id=issue_id),
             workspace__slug=slug,
+            issue_id__in=visible_issues(Issue.objects.filter(workspace__slug=slug), request.user, slug, request=request).values("id"),
+            related_issue_id__in=visible_issues(Issue.objects.filter(workspace__slug=slug), request.user, slug, request=request).values("id"),
         ).values(
             "relation_type",
             "issue_id",

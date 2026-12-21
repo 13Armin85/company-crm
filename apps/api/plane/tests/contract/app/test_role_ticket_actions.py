@@ -51,6 +51,9 @@ def test_manager_scope_includes_team_tickets_and_their_projects_without_opening_
     hidden = ticket(org, assignee=org["outsider"], creator=org["outsider"])
     from plane.app.services.task_visibility import visible_issues
     from plane.app.services.project_visibility import visible_projects
+    assert own_team.id not in visible_issues(Issue.objects.filter(workspace=workspace), org["manager"], workspace.slug).values_list("id", flat=True)
+    assert not visible_projects(Project.objects.filter(pk=p.pk), org["manager"], workspace).exists()
+    ProjectMember.objects.create(workspace=workspace, project=p, member=org["manager"], is_active=True)
     assert own_team.id in visible_issues(Issue.objects.filter(workspace=workspace), org["manager"], workspace.slug).values_list("id", flat=True)
     assert hidden.id not in visible_issues(Issue.objects.filter(workspace=workspace), org["manager"], workspace.slug).values_list("id", flat=True)
     assert list(visible_projects(Project.objects.filter(workspace=workspace), org["manager"], workspace.slug)) == [p]

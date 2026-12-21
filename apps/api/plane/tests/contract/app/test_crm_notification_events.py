@@ -222,6 +222,7 @@ def test_automatic_routing_notifies_once_and_subscribes_assignee(workspace, crea
 def test_role_queue_notifies_eligible_role_members_once(session_client, workspace, create_user):
     eligible, denied, unrelated = [member(workspace, f"event-queue-{suffix}") for suffix in ("yes", "deny", "other")]
     issue = create_issue(workspace)
+    ProjectMember.objects.create(project=issue.project, member=create_user, workspace=workspace, role=20)
     issue.created_by = create_user
     issue.save(disable_auto_set_user=True)
     rule = routing_rule(workspace)

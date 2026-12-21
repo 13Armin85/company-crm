@@ -1,39 +1,53 @@
-"""Project visibility follows active membership, with a CRM administrator override."""
+"""Active personal project membership is a mandatory visibility boundary."""
 
 from django.db.models import Exists, OuterRef
 
 from plane.db.models import ProjectMember
-from .task_policy import is_workspace_administrator
 
 
 def visible_projects(queryset, user, workspace):
-    from .access_control import has_permission
-
     workspace = getattr(workspace, "slug", workspace)
-
-    if is_workspace_administrator(user, workspace) or has_permission(user, workspace, "Issue.ViewAll"):
-        return queryset
+    if not getattr(user, "is_authenticated", False) or not user.is_active:
+        return queryset.none()
     memberships = ProjectMember.objects.filter(
         project_id=OuterRef("pk"), is_active=True,
-        workspace__slug=workspace,
+        workspace__slug=workspace, member=user, deleted_at__isnull=True,
+        workspace__workspace_member__member=user,
+        workspace__workspace_member__is_active=True,
+        workspace__workspace_member__deleted_at__isnull=True,
     )
+    return queryset.filter(workspace__slug=workspace, deleted_at__isnull=True).filter(Exists(memberships)).distinct()
+
+
+def project_scoped_rows(queryset, user, workspace):
+    """Apply before any administrator, participation, queue or manager grant."""
     from django.db.models import Q
-    from .leave_requests import managed_user_ids
-    from plane.db.models import Workspace
-    workspace_row = Workspace.objects.get(slug=workspace) if isinstance(workspace, str) else workspace
-    team = managed_user_ids(user, workspace_row)
-    memberships = memberships.filter(Q(member=user) | Q(member_id__in=team))
-    return queryset.filter(Exists(memberships)).distinct()
+    from plane.db.models import Project
+
+    projects = visible_projects(Project.objects.all(), user, workspace).values("id")
+    return queryset.filter(workspace__slug=getattr(workspace, "slug", workspace)).filter(
+        Q(project_id__isnull=True) | Q(project_id__in=projects)
+    )
+
+
+def workflow_project_visible(entity, record_id, user):
+    """Workflow participation cannot reveal records outside project membership."""
+    from plane.db.models import EntityRecord
+    from .entity_records import base_native_rows
+
+    if entity.adapter in {"ticket", "task"}:
+        return project_scoped_rows(base_native_rows(entity).filter(pk=record_id), user, entity.workspace).exists()
+    if not entity.adapter:
+        return visible_project_records(
+            EntityRecord.objects.filter(entity=entity, pk=record_id), entity, user
+        ).exists()
+    return True
 
 
 def visible_project_records(queryset, entity, user, request=None):
     """Apply native project membership to custom pages linked to projects."""
     from django.db.models import Q
     from plane.db.models import EntityRelation, EntityRelationLink, Project
-    from .access_control import has_permission
-
-    if is_workspace_administrator(user, entity.workspace) or has_permission(user, entity.workspace, "Issue.ViewAll", request=request):
-        return queryset
     relations = EntityRelation.objects.filter(left_entity__workspace=entity.workspace, right_entity__workspace=entity.workspace).filter(
         Q(left_entity=entity, right_entity__adapter="project") | Q(right_entity=entity, left_entity__adapter="project")
     ).select_related("left_entity")
@@ -56,32 +70,3 @@ def visible_project_records(queryset, entity, user, request=None):
             queryset = queryset.filter(Q(**{f"{key}__isnull": True}) | Q(**{key: None}) | Q(**{key: ""})
                 | Q(**{f"{key}__in": allowed_ids}) | Q(**{f"{key}__contained_by": allowed_ids}))
     return queryset
-
-
-def ensure_administrator_projects(workspace, *, user=None, project=None):
-    """Keep administrative membership in existing and newly created projects."""
-    from django.db import transaction
-    from plane.db.models import Project, ProjectUserProperty, UserOrganizationRole, WorkspaceMember
-
-    admins = UserOrganizationRole.objects.filter(workspace=workspace, is_active=True,
-        role__system_key="admin", role__is_active=True, role__deleted_at__isnull=True, user__is_active=True,
-        user_id__in=WorkspaceMember.objects.filter(workspace=workspace, is_active=True).values("member_id"))
-    if user is not None:
-        admins = admins.filter(user=user)
-    admin_ids = list(admins.values_list("user_id", flat=True).distinct())
-    if not admin_ids:
-        return
-    projects = Project.objects.filter(workspace=workspace)
-    if project is not None:
-        projects = projects.filter(pk=project.pk)
-    with transaction.atomic():
-        for project_row in projects:
-            existing = ProjectMember.objects.filter(workspace=workspace, project=project_row, member_id__in=admin_ids)
-            existing.update(role=20, is_active=True)
-            present = set(existing.values_list("member_id", flat=True))
-            ProjectMember.objects.bulk_create([
-                ProjectMember(workspace=workspace, project=project_row, member_id=uid, role=20, is_active=True)
-                for uid in admin_ids if uid not in present
-            ], ignore_conflicts=True)
-            for user_id in admin_ids:
-                ProjectUserProperty.objects.get_or_create(workspace=workspace, project=project_row, user_id=user_id)

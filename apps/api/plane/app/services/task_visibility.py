@@ -1,7 +1,7 @@
 from django.db.models import Exists, OuterRef, Q
 
 from .access_control import has_permission
-from .project_visibility import visible_projects
+from .project_visibility import project_scoped_rows, visible_projects
 from plane.db.models import IssueAssignee, IssueActivity, Notification, Project, TicketRoutingDecision, TicketRoleQueueEntry, WorkflowExtension, WorkflowStepRun, UserOrganizationRole, Workspace
 
 
@@ -40,6 +40,7 @@ def personal_issue_q(user, workspace):
 def visible_issues(queryset, user, workspace, *, request=None, personal_only=False):
     from .task_policy import is_workspace_administrator
 
+    queryset = project_scoped_rows(queryset, user, workspace)
     if personal_only:
         queryset = queryset.filter(personal_issue_q(user, workspace))
     if is_workspace_administrator(user, workspace):

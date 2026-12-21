@@ -5,7 +5,6 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import BasePermission
 
 from plane.app.services.access_control import has_permission
-from plane.app.services.task_policy import is_workspace_administrator
 from plane.authentication.session import BaseSessionAuthentication
 from plane.db.models import WorkspaceMember, ProjectMember, Project
 
@@ -41,7 +40,9 @@ class ProjectScopePermission(WorkspaceScopePermission):
                 return False
         if not project_id:
             return True
-        if is_workspace_administrator(request.user, slug) or (request.method in {"GET", "HEAD", "OPTIONS"} and has_permission(request.user, slug, "Issue.ViewAll", request=request)):
+        if getattr(view, "project_membership_management", False) and has_permission(
+            request.user, slug, "Project.Member.Manage", request=request
+        ):
             return Project.objects.filter(workspace__slug=slug, id=project_id).exists()
         if ProjectMember.objects.filter(
             workspace__slug=slug, project_id=project_id, member=request.user, is_active=True,

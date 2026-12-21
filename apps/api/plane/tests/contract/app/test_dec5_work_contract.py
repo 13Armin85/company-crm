@@ -4,7 +4,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from plane.db.models import EntityRecord, Issue, ProjectMember
 from plane.app.services.project_visibility import visible_project_records
-from plane.app.services.project_visibility import ensure_administrator_projects
+from plane.app.services.access_control import sync_plane_membership
 from plane.app.services.ticket_duration import duration_minutes
 from plane.app.services import ticket_core
 from .test_project_scoped_relations import scoped
@@ -22,14 +22,13 @@ def test_duration_rejects_non_whole_day_hour_values(data):
 
 def test_project_children_cannot_leak_through_custom_page_visibility(scoped, monkeypatch):
     workspace, actor, _, _, child, _, projects, children = scoped
-    monkeypatch.setattr("plane.app.services.project_visibility.is_workspace_administrator", lambda *a: False)
     monkeypatch.setattr("plane.app.services.access_control.has_permission", lambda *a, **k: False)
     ProjectMember.objects.filter(project=projects[1], member=actor).delete()
     rows = visible_project_records(EntityRecord.objects.filter(entity=child), child, actor)
     assert str(children[0]["id"]) in {str(v) for v in rows.values_list("id", flat=True)}
     assert str(children[1]["id"]) not in {str(v) for v in rows.values_list("id", flat=True)}
     monkeypatch.setattr("plane.app.services.access_control.has_permission", lambda *a, **k: True)
-    assert visible_project_records(EntityRecord.objects.filter(entity=child), child, actor).count() == 2
+    assert visible_project_records(EntityRecord.objects.filter(entity=child), child, actor).count() == 1
 
 
 def test_create_budget_starts_on_work_and_freezes_at_completion(engine):
@@ -59,15 +58,15 @@ def test_create_budget_starts_on_work_and_freezes_at_completion(engine):
     assert issue.target_anchor_minutes == -60
 
 
-def test_administrator_memberships_are_complete_and_idempotent(scoped):
+def test_administrator_permission_sync_does_not_restore_removed_membership(scoped):
     workspace, actor, _, _, _, _, projects, _ = scoped
     ProjectMember.objects.filter(project=projects[1], member=actor).delete()
-    ensure_administrator_projects(workspace, user=actor)
-    ensure_administrator_projects(workspace, user=actor)
-    assert ProjectMember.objects.filter(project__in=projects, member=actor, is_active=True, role=20).count() == 3
+    sync_plane_membership(workspace, actor)
+    sync_plane_membership(workspace, actor)
+    assert not ProjectMember.objects.filter(project=projects[1], member=actor, is_active=True).exists()
 
 
-def test_personal_participation_requires_project_membership_unless_view_all_is_granted(org):
+def test_personal_participation_and_view_all_still_require_project_membership(org):
     from plane.db.models import Project, State
     from plane.app.services.task_visibility import visible_issues
     workspace, member = org["workspace"], org["employee"]
@@ -80,6 +79,9 @@ def test_personal_participation_requires_project_membership_unless_view_all_is_g
     core_path = f"/api/workspaces/{workspace.slug}/tickets/{issue.id}/core/"
     assert client.get(core_path).status_code == 404
     grant(member, "Issue.ViewAll")
+    assert not visible_issues(rows, member, workspace.slug).exists()
+    assert client.get(core_path).status_code == 404
+    ProjectMember.objects.create(project=project, member=member, role=15)
     assert visible_issues(rows, member, workspace.slug).exists()
     assert client.get(core_path).status_code == 200
 

@@ -10,7 +10,11 @@ pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
 def test_organizational_manager_widget_loads_and_preserves_role_grant_without_project_responsibility(org):
+    from plane.db.models import UserOrganizationRole
+
     workspace, manager = org['workspace'], org['manager']
+    programmer = OrganizationRole.objects.create(workspace=workspace, name='برنامه نویسان شهرسازی')
+    UserOrganizationRole.objects.create(workspace=workspace, user=org['employee'], role=programmer)
     grant(manager, 'Dashboard.Team.View', 'Dashboard.Personal.Manage')
     result = team_cards(workspace, manager)
     ids = {card['id'] for card in result['cards']}

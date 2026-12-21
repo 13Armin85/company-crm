@@ -617,7 +617,7 @@ def day_payload(workspace, viewer, target, day, request=None, now=None):
                     report.first_submitted_at.astimezone(zone).isoformat() if report.first_submitted_at else None
                 ),
                 "is_late": report.is_late,
-                "items": [item_payload(item, labels) for item in items],
+                "items": [item_payload(item, labels) for item in items if not item.issue_id or item.issue_id in labels],
             }
             if report
             else None
@@ -1198,8 +1198,8 @@ def team_day(workspace, viewer, day, request=None, now=None):
                 "absences": [
                     absence_payload(r, p, workspace, row["schedule"], can_open_absence) for r, p in row["absences"]
                 ],
-                "blockers": [item_payload(i, labels) for i in blockers if not i.needs_help],
-                "help": [item_payload(i, labels) for i in blockers if i.needs_help],
+                "blockers": [item_payload(i, labels) for i in blockers if not i.needs_help and (not i.issue_id or i.issue_id in labels)],
+                "help": [item_payload(i, labels) for i in blockers if i.needs_help and (not i.issue_id or i.issue_id in labels)],
                 "counts": {kind: sum(1 for i in row["items"] if item_kind(i) == kind) for kind in KIND_TITLES},
             }
         )

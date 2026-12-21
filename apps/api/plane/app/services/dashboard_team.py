@@ -200,7 +200,7 @@ def company_administrators(workspace):
     ]
 
 
-def company_workload(workspace, *, now=None, project_ids=None, user_ids=None):
+def company_workload(workspace, *, now=None, project_ids=None, user_ids=None, viewer=None):
     """Count current assignments in bulk, using the same deadlines as work lists."""
     from .ticket_core import open_q, overdue_q
 
@@ -212,6 +212,10 @@ def company_workload(workspace, *, now=None, project_ids=None, user_ids=None):
         project__archived_at__isnull=True,
         project__deleted_at__isnull=True,
     ).filter(open_q())
+    if viewer is not None:
+        from .project_visibility import project_scoped_rows
+
+        queryset = project_scoped_rows(queryset, viewer, workspace)
     if project_ids is not None:
         queryset = queryset.filter(project_id__in=project_ids)
     doing = Q(project__isnull=False, state__name="در حال انجام") | Q(project__isnull=True, status="in_progress")
@@ -303,7 +307,7 @@ def organization_people(workspace, memberships, *, project_ids=None, user_ids=No
     return people
 
 
-def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None, organization=None, role_roster_ids=(), include_busy=False):
+def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None, organization=None, role_roster_ids=(), include_busy=False, viewer=None):
     """Availability for active chart members within the existing read scope."""
 
     now = now or timezone.now()
@@ -314,7 +318,7 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None,
     member_rows = organization_people(workspace, memberships, project_ids=project_ids, user_ids=user_ids, role_roster_ids=role_roster_ids).exclude(
         member_id__in=set(admins) - set(role_roster_ids)
     )
-    workloads = company_workload(workspace, now=now, project_ids=project_ids, user_ids=member_rows.values("member_id"))
+    workloads = company_workload(workspace, now=now, project_ids=project_ids, user_ids=member_rows.values("member_id"), viewer=viewer)
     busy = {uid for uid, counts in workloads.items() if counts["in_progress_count"]}
     if not include_busy:
         member_rows = member_rows.exclude(member_id__in=busy - set(role_roster_ids))
@@ -330,6 +334,13 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None,
     ).select_related("role"):
         roles[row.user_id].append({"id": str(row.role_id), "name": row.role.name})
     events = EntityEvent.objects.filter(workspace=workspace, created_by_id__in=ids)
+    if viewer is not None:
+        from .project_visibility import project_scoped_rows
+
+        hidden = Issue.objects.filter(workspace=workspace).exclude(
+            pk__in=project_scoped_rows(Issue.objects.filter(workspace=workspace), viewer, workspace).values("pk")
+        )
+        events = events.exclude(record_id__in=hidden.values("pk"))
     if project_ids is not None:
         events = events.filter(
             record_id__in=Issue.objects.filter(workspace=workspace, project_id__in=project_ids).values("id")
@@ -386,9 +397,13 @@ def team_scope(workspace, manager, request=None):
     from plane.db.models import Project, ProjectMember
 
     projects = Project.objects.filter(workspace=workspace, archived_at__isnull=True)
+    from .project_visibility import visible_projects
+
+    projects = visible_projects(projects, manager, workspace)
+    visible_ids = list(projects.values_list("id", flat=True))
     if is_workspace_administrator(manager, workspace):
         return projects, None, None
-    responsible = responsible_projects(manager, workspace)
+    responsible = responsible_projects(manager, workspace).filter(id__in=visible_ids)
     ids = list(responsible.values_list("id", flat=True))
     if ids:
         return projects.filter(id__in=ids), ids, None
@@ -396,7 +411,8 @@ def team_scope(workspace, manager, request=None):
     if not people:
         return projects.none(), [], []
     memberships = ProjectMember.objects.filter(workspace=workspace, member_id__in=people, is_active=True)
-    return projects.filter(id__in=memberships.values("project_id")), None, people
+    projects = projects.filter(id__in=memberships.values("project_id"))
+    return projects, None, people
 
 
 def team_cards(workspace, manager, request=None, options=None):
@@ -416,7 +432,7 @@ def team_cards(workspace, manager, request=None, options=None):
     role_roster_ids = set(UserOrganizationRole.objects.filter(workspace=workspace, is_active=True, role_id__in=programming_role_ids).values_list("user_id", flat=True))
     user_ids = role_roster_ids if user_ids is None else role_roster_ids.intersection(user_ids)
     cards = idle_company_cards(
-        workspace, project_ids=project_ids, user_ids=user_ids, organization=(units, memberships, paths), role_roster_ids=role_roster_ids, include_busy=True,
+        workspace, project_ids=project_ids, viewer=manager, user_ids=user_ids, organization=(units, memberships, paths), role_roster_ids=role_roster_ids, include_busy=True,
     )
     people = organization_people(workspace, memberships, project_ids=project_ids, user_ids=user_ids, role_roster_ids=role_roster_ids)
     people_ids = set(people.values_list("member_id", flat=True))

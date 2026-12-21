@@ -42,6 +42,7 @@ from plane.db.models import (
     IssueVersion,
     IssueDescriptionVersion,
     ProjectMember,
+    Project,
     EstimatePoint,
 )
 from plane.utils.content_validator import (
@@ -944,12 +945,21 @@ class IssueListDetailSerializer(serializers.Serializer):
 
         # Handle expanded fields only when requested - using direct field access
         if self.expand:
+            from plane.app.services.project_visibility import visible_projects
+
+            request = self.context.get("request")
+            key = ("visible_relation_projects", instance.workspace_id)
+            if key not in self.context:
+                self.context[key] = set(visible_projects(
+                    Project.objects.filter(workspace_id=instance.workspace_id), request.user, instance.workspace
+                ).values_list("id", flat=True)) if request is not None else set()
+            allowed_projects = self.context[key]
             if "issue_relation" in self.expand:
                 relations = []
                 for relation in instance.issue_relation.all():
                     related_issue = relation.related_issue
                     # If the related issue is deleted, skip it
-                    if not related_issue:
+                    if not related_issue or related_issue.project_id and related_issue.project_id not in allowed_projects:
                         continue
                     # Add the related issue to the relations list
                     relations.append(
@@ -974,7 +984,7 @@ class IssueListDetailSerializer(serializers.Serializer):
                 for relation in instance.issue_related.all():
                     issue = relation.issue
                     # If the related issue is deleted, skip it
-                    if not issue:
+                    if not issue or issue.project_id and issue.project_id not in allowed_projects:
                         continue
                     # Add the related issue to the related list
                     related.append(

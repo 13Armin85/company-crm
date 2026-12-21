@@ -98,6 +98,7 @@ class GlobalSearchEndpoint(BaseAPIView):
             q,
             project__project_projectmember__member=self.request.user,
             project__project_projectmember__is_active=True,
+            project__project_projectmember__deleted_at__isnull=True,
             project__archived_at__isnull=True,
             workspace__slug=slug,
         )
@@ -404,6 +405,7 @@ class SearchEndpoint(BaseAPIView):
                             q,
                             project__project_projectmember__member=self.request.user,
                             project__project_projectmember__is_active=True,
+                            project__project_projectmember__deleted_at__isnull=True,
                             workspace__slug=slug,
                             project_id=project_id,
                         )

@@ -16,6 +16,7 @@ pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 def test_candidate_must_be_added_first_even_when_actor_is_admin(scope, org):
     w, owner, lead, user, project, other, *_ = scope
     candidate = org['delegate']
+    ProjectMember.objects.create(workspace=w, project=project, member=org['admin'], role=20)
     ProjectMember.objects.create(workspace=w, project=other, member=candidate, role=15)
     client = client_for(org['admin'])
     url = endpoint(w, project)
@@ -75,12 +76,14 @@ def test_project_creation_does_not_enrol_selected_manager(scope, serializer_clas
 
 def test_form_manager_options_use_the_record_membership_even_without_entity_record(scope, org):
     w, owner, lead, user, project, other, *_ = scope
+    for row in (project, other):
+        ProjectMember.objects.create(workspace=w, project=row, member=org['admin'], role=20)
     # Native projects can predate the dynamic form engine and have no EntityRecord.
     client = client_for(org['admin'])
     url = f'/api/workspaces/{w.slug}/engine/entities/project/options/project_lead/'
     response = client.get(url, {'record': str(project.pk)})
     assert response.status_code == 200, response.data
-    assert {row['id'] for row in response.data['results']} == {str(owner.pk), str(lead.pk), str(user.pk)}
+    assert {row['id'] for row in response.data['results']} == {str(owner.pk), str(lead.pk), str(user.pk), str(org['admin'].pk)}
     for params in [{}, {'parent': str(project.pk)}, {'resolve': 'true', 'selected': str(lead.pk)},
                    {'record': str(other.pk), 'resolve': 'true', 'selected': str(lead.pk), 'parent': str(project.pk)}]:
         result = client.get(url, params)

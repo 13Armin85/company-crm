@@ -1184,7 +1184,7 @@ class IssueDetailEndpoint(BaseAPIView):
             queryset=issue,
             total_count_queryset=total_issue_queryset,
             on_results=lambda issue: IssueListDetailSerializer(
-                issue, many=True, fields=self.fields, expand=self.expand
+                issue, many=True, fields=self.fields, expand=self.expand, context={"request": request}
             ).data,
         )
 
