@@ -58,11 +58,12 @@ def visible_assistant_notifications(rows, request, slug):
     from plane.app.services.project_visibility import project_scoped_rows
 
     rows = project_scoped_rows(rows, request.user, slug)
-    for model, entity_name in ((Issue, "issue"), (WorkspaceTask, "workspace_task")):
-        hidden = model.objects.filter(workspace__slug=slug, project_id__isnull=False).exclude(
-            pk__in=project_scoped_rows(model.objects.filter(workspace__slug=slug), request.user, slug).values("pk")
-        )
-        rows = rows.exclude(entity_name=entity_name, entity_identifier__in=hidden.values("pk"))
+    # Historical workflow/standalone notices may lack a project FK, or retain
+    # the previous project after a ticket moves. Check the current ticket too.
+    hidden = Issue.objects.filter(workspace__slug=slug, project_id__isnull=False).exclude(
+        pk__in=project_scoped_rows(Issue.objects.filter(workspace__slug=slug), request.user, slug).values("pk")
+    )
+    rows = rows.exclude(entity_name__in=["issue", "workspace_task", "workflow"], entity_identifier__in=hidden.values("pk"))
     from django.conf import settings
     from plane.app.services.assistant_insights import allowed
     from plane.db.models import Workspace

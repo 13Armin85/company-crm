@@ -93,11 +93,12 @@ def test_workflow_participation_and_view_all_cannot_reveal_hidden_ticket(org, pr
 
 
 @pytest.mark.parametrize("project_link", [True, False])
-def test_old_notification_titles_are_hidden_on_list_detail_and_mutations(org, project_ticket, project_link):
+@pytest.mark.parametrize("entity_name", ["issue", "workspace_task", "workflow"])
+def test_old_notification_titles_are_hidden_on_list_detail_and_mutations(org, project_ticket, project_link, entity_name):
     workspace, actor = org["workspace"], org["admin"]
     project, issue = project_ticket
     notification = Notification.objects.create(workspace=workspace, receiver=actor, project=project if project_link else None,
-        entity_name="issue", entity_identifier=issue.pk, sender="crm:ticket:test", title=issue.name)
+        entity_name=entity_name, entity_identifier=issue.pk, sender="crm:ticket:test", title=issue.name)
     client = client_for(actor)
     base = f"/api/workspaces/{workspace.slug}/users/notifications/"
     listing = client.get(base, {"all_notifications": "true"})
@@ -118,6 +119,20 @@ def test_admin_access_sync_does_not_create_or_reactivate_project_membership(org,
     sync_plane_membership(workspace, actor)
     membership.refresh_from_db()
     assert not membership.is_active
+
+
+def test_notification_from_a_previous_project_does_not_reveal_a_moved_ticket(org, project_ticket):
+    workspace, actor = org["workspace"], org["admin"]
+    current, issue = project_ticket
+    previous = Project.objects.create(workspace=workspace, name="Previous project", identifier="PREV")
+    ProjectMember.objects.create(project=previous, member=actor, role=20)
+    notice = Notification.objects.create(workspace=workspace, receiver=actor, project=previous,
+        entity_name="workflow", entity_identifier=issue.pk, sender="crm:workflow", title=issue.name)
+    client = client_for(actor)
+    url = f"/api/workspaces/{workspace.slug}/users/notifications/{notice.pk}/"
+    assert client.get(url).status_code == 404
+    ProjectMember.objects.create(project=current, member=actor, role=20)
+    assert client.get(url).status_code == 200
 
 
 def test_daily_report_does_not_display_stored_ticket_text_after_membership_removal(org, project_ticket):
