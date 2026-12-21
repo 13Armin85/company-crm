@@ -83,3 +83,11 @@ def test_leave_branch_cannot_select_a_named_requester_instead_of_an_organization
     result = client_for(org['admin']).post(f'/api/workspaces/{org["workspace"].slug}/workflows/definitions/',
         {'entity': 'leave_request', 'title': 'Named person branch', 'graph': graph}, format='json')
     assert result.status_code == 400, result.data
+
+
+def test_leave_graph_cannot_enable_manual_person_referral(org):
+    graph, _ = configured_graph(org)
+    graph['transitions'][0]['kind'] = 'refer'
+    result = client_for(org['admin']).post(f'/api/workspaces/{org["workspace"].slug}/workflows/definitions/',
+        {'entity': 'leave_request', 'title': 'Manual person referral', 'graph': graph}, format='json')
+    assert result.status_code == 400, result.data

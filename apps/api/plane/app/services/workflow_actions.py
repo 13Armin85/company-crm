@@ -883,6 +883,8 @@ def transition(workspace, actor, instance_id, data, request=None, now=None, *, v
             )
     explicit = None
     if row.get("kind") == "refer":
+        if instance.entity.adapter in {"leave_request", "leave"}:
+            raise ValidationError({"transition": "ارجاع مرخصی به شخص مجاز نیست؛ مرحلهٔ مقصد باید با نقش سازمانی تعریف شود."})
         explicit = _referral(instance, data)
     prepare_signature = getattr(source, "prepare_transition_signature", None)
     prepared = prepare_signature(instance, actor, row, data, now) if prepare_signature else None

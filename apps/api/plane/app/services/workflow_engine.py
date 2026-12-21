@@ -524,6 +524,8 @@ def leave_person_condition_problem(definition, graph):
     for edge in graph.get("transitions", []):
         if not isinstance(edge, dict):
             continue
+        if edge.get("kind") == "refer":
+            return "ارجاع مرخصی باید به مرحله‌ای با نقش سازمانی برود؛ از دکمهٔ ادامه و مسئول نقش استفاده کنید."
         if any(fields.get(code, {}).get("kind") == "user" for code in _safe_fields(edge.get("condition"))):
             return "شرط مرخصی نباید به یک کاربر مشخص وابسته باشد؛ از نقش‌های سازمانی متقاضی استفاده کنید."
     return None

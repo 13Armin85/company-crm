@@ -448,7 +448,9 @@ export function TransitionEditor({
           label="معنی این دکمه"
           value={row.kind}
           onChange={(kind) => set({ kind: kind as WorkflowTransition["kind"] })}
-          options={Object.entries(meta.transition_kinds).map(([id, title]) => ({ id, title }))}
+          options={Object.entries(meta.transition_kinds)
+            .filter(([id]) => meta.assignee_policy !== "organizational_roles" || id !== "refer")
+            .map(([id, title]) => ({ id, title }))}
         />
         {!readOnly && (
           <button
