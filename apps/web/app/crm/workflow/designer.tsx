@@ -1,6 +1,6 @@
 import { ScrollableTable } from "@plane/ui";
 /** Workflow designer of one record type: ordered steps and transitions, check, dry run and publish. */
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { CompactMultiSelector, SearchableSelect } from "@plane/ui";
 import { CheckCircle2, FlaskConical, Plus, Send, Trash2 } from "lucide-react";
@@ -25,7 +25,7 @@ import type {
   WorkflowTransition,
 } from "../api/workflow";
 import { Button, EmptyState, Skeleton } from "../components";
-import { useWorkspaceAccess } from "../api";
+import { errorMessage, useWorkspaceAccess } from "../api";
 import { useEngineDefinitions } from "../engine/api";
 import type { FieldDefinition, LookupOptionDefinition } from "../engine/api";
 import { ConditionEditor } from "../engine/rule-editors";
@@ -970,8 +970,13 @@ function DefinitionEditor({
   const [versionId, setVersionId] = useState((draft || published || versions[0]).id);
   const version = versions.find((row) => row.id === versionId) || versions[0];
   const [graph, setGraph] = useState<WorkflowGraph>(version.graph);
+  const latestGraph = useRef(graph);
+  useEffect(() => {
+    latestGraph.current = graph;
+  }, [graph]);
   const [issues, setIssues] = useState<ValidationIssue[] | null>(null);
   const [checkedGraph, setCheckedGraph] = useState<WorkflowGraph | null>(null);
+  const [runError, setRunError] = useState("");
   const [path, setPath] = useState<SimulatedStep[] | null>(null);
   const [pendingStep, setPendingStep] = useState<WorkflowStep | null>(null);
   const [pendingTransitionIndex, setPendingTransitionIndex] = useState<number | null>(null);
@@ -989,6 +994,7 @@ function DefinitionEditor({
     setGraph(version.graph);
     setIssues(null);
     setCheckedGraph(null);
+    setRunError("");
     setPendingStep(null);
     setPendingTransitionIndex(null);
     setPath(null);
@@ -1008,27 +1014,37 @@ function DefinitionEditor({
   const statusLabel = { draft: "پیش‌نویس", published: "منتشرشده", retired: "بازنشسته" }[version.status];
   const titleOf = (code: string) => graph.steps.find((row) => row.code === code)?.title || code;
   const run = async (kind: "validate" | "simulate" | "publish") => {
-    if (!readOnly) await save.mutateAsync({ id: version.id, graph });
-    if (kind === "validate") {
-      setIssues((await validate.mutateAsync({ id: version.id, graph })).issues);
-      setCheckedGraph(graph);
-    }
-    if (kind === "simulate") {
-      const result = await simulate.mutateAsync({
-        id: version.id,
-        graph,
-        values: {},
-        subject: sampleSubject || undefined,
-      });
-      setIssues(result.issues);
-      setPath(result.path);
-      setCheckedGraph(graph);
-    }
-    if (kind === "publish") {
+    setRunError("");
+    try {
+      if (kind === "simulate") {
+        const result = await simulate.mutateAsync({
+          id: version.id,
+          graph,
+          values: {},
+          subject: sampleSubject || undefined,
+        });
+        setIssues(result.issues);
+        setPath(result.path);
+        setCheckedGraph(graph);
+        return;
+      }
       const report = await validate.mutateAsync({ id: version.id, graph });
       setIssues(report.issues);
       setCheckedGraph(graph);
-      if (report.valid) await publish.mutateAsync({ id: version.id });
+      if (kind === "publish" && report.valid) {
+        if (latestGraph.current !== graph) {
+          setRunError("مسیر هنگام بررسی تغییر کرد؛ دوباره انتشار را بزنید.");
+          return;
+        }
+        if (!readOnly) await save.mutateAsync({ id: version.id, graph });
+        if (latestGraph.current !== graph) {
+          setRunError("مسیر هنگام ذخیره تغییر کرد؛ دوباره بررسی و منتشر کنید.");
+          return;
+        }
+        await publish.mutateAsync({ id: version.id });
+      }
+    } catch (error) {
+      setRunError(errorMessage(error, "عملیات گردش‌کار انجام نشد؛ دوباره تلاش کنید."));
     }
   };
   const renderTransition = ({ row, index }: { row: WorkflowTransition; index: number }) => (
@@ -1102,6 +1118,11 @@ function DefinitionEditor({
         </p>
       )}
       <IssueList issues={generalIssues(shown)} />
+      {runError && (
+        <p role="alert" className="workflow-error-text">
+          {runError}
+        </p>
+      )}
       {!readOnly && duplicateCodes.length > 0 && (
         <div className="workflow-settings">
           <p>
