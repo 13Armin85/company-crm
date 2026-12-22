@@ -234,3 +234,25 @@ def test_publish_rejects_invalid_named_members_without_a_server_error(org, value
     version = WorkflowVersion.objects.create(definition=definition, graph=graph, number=1)
     response = client_for(org['admin']).post(f'/api/workspaces/{org["workspace"].slug}/workflows/versions/{version.pk}/publish/', {}, format='json')
     assert response.status_code == 400, response.data
+
+
+@pytest.mark.parametrize('code', ['Approval1', 'review', 'custom_case'])
+def test_duplicate_step_codes_are_reported_once_and_cannot_overwrite_a_valid_draft(org, code):
+    from plane.db.models import WorkflowVersion
+    graph, _ = configured_graph(org)
+    client, workspace = client_for(org['admin']), org['workspace']
+    base = f'/api/workspaces/{workspace.slug}/workflows/'
+    created = client.post(base + 'definitions/', {'entity': 'leave_request', 'title': 'Draft identity', 'graph': graph}, format='json')
+    assert created.status_code == 201, created.data
+    version_id = created.data['versions'][0]['id']
+    previous = WorkflowVersion.objects.get(pk=version_id).graph
+    broken = deepcopy(graph)
+    for step in broken['steps'][:3]:
+        step['code'] = code
+    checked = client.post(base + f'versions/{version_id}/validate/', {'graph': broken}, format='json')
+    assert checked.status_code == 200 and not checked.data['valid'], checked.data
+    duplicates = [issue for issue in checked.data['issues'] if 'تکراری' in issue['message']]
+    assert len(duplicates) == 1
+    saved = client.put(base + f'versions/{version_id}/', {'graph': broken}, format='json')
+    assert saved.status_code == 400, saved.data
+    assert WorkflowVersion.objects.get(pk=version_id).graph == previous

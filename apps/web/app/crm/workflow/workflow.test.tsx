@@ -12,12 +12,16 @@ import type {
 import { DefinitionSettings, PathPreview, SimulationResult, StepEditor, TransitionEditor } from "./designer";
 import {
   contactErrors,
+  availableStepCode,
   changeStepType,
+  deduplicateStepCodes,
+  duplicateStepCodes,
   deadlineBadges,
   delayReportErrors,
   extensionErrors,
   formatWorkingMinutes,
   joinMinutes,
+  insertStepOnTransition,
   localIssues,
   newStep,
   orderedPath,
@@ -277,6 +281,51 @@ const instance = (patch: Partial<WorkflowInstanceView> = {}): WorkflowInstanceVi
 });
 
 describe("designer model", () => {
+  it.each(["Approval1", "review", "custom_case"])("generates unique draft codes for arbitrary repeated %s", (code) => {
+    expect(availableStepCode(code, [code, `${code}_2`])).toBe(`${code}_3`);
+    const legacy = {
+      ...graph,
+      steps: [
+        { ...graph.steps[0], code },
+        { ...graph.steps[1], code },
+        { ...graph.steps[2], code: `${code}_2` },
+      ],
+    };
+    const fixed = deduplicateStepCodes(legacy);
+    expect(fixed.steps.map((step) => step.code)).toEqual([code, `${code}_3`, `${code}_2`]);
+    expect(duplicateStepCodes(fixed)).toEqual([]);
+    expect(fixed.transitions).toBe(legacy.transitions);
+    expect(fixed.steps[1].assignee).toEqual(legacy.steps[1].assignee);
+    expect(deduplicateStepCodes(fixed)).toBe(fixed);
+    expect(localIssues(legacy).filter((issue) => issue.message.includes("تکراری"))).toHaveLength(1);
+  });
+
+  it.each(["approval", "normal"] as const)(
+    "inserts a %s on the selected route with incoming and outgoing links",
+    (type) => {
+      const original = {
+        ...graph,
+        transitions: graph.transitions.map((edge, index) =>
+          index === 1 ? { ...edge, condition: { field: "requester", op: "eq" as const, value: "person" } } : edge
+        ),
+      };
+      const step = newStep(original, type, "review", "organizational_roles_or_users");
+      const inserted = insertStepOnTransition(original, step, 1);
+      expect(inserted.steps).toHaveLength(4);
+      expect(inserted.transitions[1]).toEqual({ ...original.transitions[1], to: step.code });
+      const outgoing = inserted.transitions.at(-1)!;
+      expect(outgoing.from).toBe(step.code);
+      expect(outgoing.to).toBe("done");
+      expect(outgoing.kind).toBe(type === "approval" ? "approve" : "advance");
+      expect(outgoing.auto).not.toBe(true);
+      expect(localIssues(inserted)).toEqual([]);
+      expect(orderedPath(inserted).map((row) => row.code)).toEqual(["request", "review", step.code, "done"]);
+      expect(insertStepOnTransition(original, step, 999)).toBe(original);
+      const loop = { ...original, transitions: [{ ...original.transitions[0], to: original.transitions[0].from }] };
+      expect(insertStepOnTransition(loop, step, 0)).toBe(loop);
+      expect(insertStepOnTransition(original, step, 2)).toBe(original); // A return branch is not an insertion point.
+    }
+  );
   it("keeps every step and transition when pasting a duplicate or empty code", () => {
     for (const code of ["request", "done", "", "invalid code"]) {
       expect(renameStep(graph, "review", code)).toBe(graph);

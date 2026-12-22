@@ -31,11 +31,15 @@ import type { FieldDefinition, LookupOptionDefinition } from "../engine/api";
 import { ConditionEditor } from "../engine/rule-editors";
 import {
   STEP_TYPE_LABELS,
+  availableStepCode,
   changeStepType,
+  deduplicateStepCodes,
+  duplicateStepCodes,
   generalIssues,
   issuesForStep,
   issuesForTransition,
   isLeaveAssignmentPolicy,
+  insertStepOnTransition,
   joinMinutes,
   localIssues,
   newStep,
@@ -192,7 +196,8 @@ export function StepCodeInput({
   const [value, setValue] = useState(code);
   const messageId = useId();
   useEffect(() => setValue(code), [code]);
-  const problem = stepCodeProblem(value, otherCodes);
+  const problem = stepCodeProblem(value);
+  const resolvedCode = availableStepCode(value, otherCodes);
   return (
     <label className="workflow-field">
       <span>کد مرحله (انگلیسی)</span>
@@ -203,7 +208,10 @@ export function StepCodeInput({
         aria-describedby={problem ? messageId : undefined}
         onChange={(event) => setValue(event.target.value)}
         onBlur={() => {
-          if (!problem && value !== code) onRename(value);
+          if (!problem) {
+            setValue(resolvedCode);
+            if (resolvedCode !== code) onRename(resolvedCode);
+          }
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
@@ -221,7 +229,126 @@ export function StepCodeInput({
           {problem}
         </small>
       )}
+      {!problem && value !== resolvedCode && (
+        <small role="status">این کد استفاده شده است؛ کد یکتای «{resolvedCode}» برای این مرحله ثبت می‌شود.</small>
+      )}
     </label>
+  );
+}
+
+export function StepInsertionForm({
+  graph,
+  step,
+  onInsert,
+  onCancel,
+}: {
+  graph: WorkflowGraph;
+  step: WorkflowStep;
+  onInsert: (index: number) => void;
+  onCancel: () => void;
+}) {
+  const [selected, setSelected] = useState("");
+  const choices = graph.transitions.flatMap((edge, index) => {
+    const source = graph.steps.find((row) => row.code === edge.from && row.type !== "end");
+    const target = graph.steps.find((row) => row.code === edge.to);
+    return source && target && edge.from !== edge.to && ["advance", "approve", "end"].includes(edge.kind)
+      ? [
+          {
+            id: String(index),
+            title: `${source.title} (${source.code}) ← ${edge.label || edge.code} [${edge.code}] ← ${target.title} (${target.code})`,
+          },
+        ]
+      : [];
+  });
+  const valid = choices.some((choice) => choice.id === selected) && !duplicateStepCodes(graph).length;
+  return (
+    <form
+      className="workflow-settings"
+      aria-label="جای مرحلهٔ جدید"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) onInsert(Number(selected));
+      }}
+    >
+      <strong>جای «{step.title}» در مسیر</strong>
+      <p className="workflow-muted">
+        مرحله داخل مسیر انتخابی قرار می‌گیرد؛ شرط مسیر قبلی حفظ می‌شود و مرحلهٔ جدید دکمهٔ ادامه خواهد داشت.
+      </p>
+      <SearchableSelect
+        showLabel
+        label="مرحله بین کدام دو مرحله قرار بگیرد؟"
+        value={selected}
+        onChange={setSelected}
+        options={choices}
+      />
+      {!choices.length && (
+        <p role="status">ابتدا یک مسیر بین مراحل موجود تعریف کنید؛ سپس مرحله را داخل آن قرار دهید.</p>
+      )}
+      <div className="workflow-toolbar">
+        <Button type="submit" disabled={!valid}>
+          درج مرحله در مسیر
+        </Button>
+        <Button type="button" variant="secondary" onClick={onCancel}>
+          انصراف
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function TransitionCreationForm({
+  graph,
+  step,
+  meta,
+  onCreate,
+  onCancel,
+}: {
+  graph: WorkflowGraph;
+  step: WorkflowStep;
+  meta: WorkflowMeta;
+  onCreate: (row: WorkflowTransition) => void;
+  onCancel: () => void;
+}) {
+  const [target, setTarget] = useState("");
+  const [kind, setKind] = useState<WorkflowTransition["kind"]>(step.type === "approval" ? "approve" : "advance");
+  const options = graph.steps
+    .filter((row) => row.code !== step.code)
+    .map((row) => ({ id: row.code, title: `${row.title} (${row.code})` }));
+  const valid = options.some((row) => row.id === target) && !duplicateStepCodes(graph).length;
+  return (
+    <form
+      className="workflow-settings"
+      aria-label="مسیر خروجی جدید"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) onCreate({ ...newTransition(graph, step.code, target), kind, label: meta.transition_kinds[kind] });
+      }}
+    >
+      <SearchableSelect
+        showLabel
+        label="بعد از این مرحله به کجا برود؟"
+        value={target}
+        onChange={setTarget}
+        options={options}
+      />
+      <SearchableSelect
+        showLabel
+        label="عمل این مسیر چیست؟"
+        value={kind}
+        onChange={(value) => setKind(value as WorkflowTransition["kind"])}
+        options={Object.entries(meta.transition_kinds)
+          .filter(([id]) => !isLeaveAssignmentPolicy(meta.assignee_policy) || id !== "refer")
+          .map(([id, title]) => ({ id, title }))}
+      />
+      <div className="workflow-toolbar">
+        <Button type="submit" disabled={!valid}>
+          ثبت مسیر خروجی
+        </Button>
+        <Button type="button" variant="secondary" onClick={onCancel}>
+          انصراف
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -468,7 +595,7 @@ export function TransitionEditor({
   onChange: (next: WorkflowTransition) => void;
   onRemove: () => void;
 }) {
-  const steps = graph.steps.map((step) => ({ id: step.code, title: step.title || step.code }));
+  const steps = graph.steps.map((step) => ({ id: step.code, title: `${step.title || step.code} (${step.code})` }));
   const set = (patch: Partial<WorkflowTransition>) => onChange({ ...row, ...patch });
   const reasonForced = row.kind === "reject" || row.kind === "return";
   return (
@@ -844,7 +971,10 @@ function DefinitionEditor({
   const version = versions.find((row) => row.id === versionId) || versions[0];
   const [graph, setGraph] = useState<WorkflowGraph>(version.graph);
   const [issues, setIssues] = useState<ValidationIssue[] | null>(null);
+  const [checkedGraph, setCheckedGraph] = useState<WorkflowGraph | null>(null);
   const [path, setPath] = useState<SimulatedStep[] | null>(null);
+  const [pendingStep, setPendingStep] = useState<WorkflowStep | null>(null);
+  const [pendingTransitionIndex, setPendingTransitionIndex] = useState<number | null>(null);
   const [sampleSubject, setSampleSubject] = useState("");
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const save = useSaveWorkflowDraft();
@@ -858,6 +988,9 @@ function DefinitionEditor({
   useEffect(() => {
     setGraph(version.graph);
     setIssues(null);
+    setCheckedGraph(null);
+    setPendingStep(null);
+    setPendingTransitionIndex(null);
     setPath(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Only switching version identity should reset the local graph; a refetch of this version must preserve edits.
   }, [version.id]);
@@ -866,7 +999,9 @@ function DefinitionEditor({
     () => workflowConditionFields(meta.fields, allFields, meta.members, meta.roles),
     [allFields, meta.fields, meta.members, meta.roles]
   );
-  const shown = issues ?? localIssues(graph);
+  const reportCurrent = checkedGraph === graph;
+  const shown = reportCurrent && issues ? issues : localIssues(graph);
+  const duplicateCodes = duplicateStepCodes(graph);
   const ordered = orderedPath(graph);
   const stepCodes = new Set(graph.steps.map((row) => row.code));
   const orphans = graph.transitions.map((row, index) => ({ row, index })).filter(({ row }) => !stepCodes.has(row.from));
@@ -874,7 +1009,10 @@ function DefinitionEditor({
   const titleOf = (code: string) => graph.steps.find((row) => row.code === code)?.title || code;
   const run = async (kind: "validate" | "simulate" | "publish") => {
     if (!readOnly) await save.mutateAsync({ id: version.id, graph });
-    if (kind === "validate") setIssues((await validate.mutateAsync({ id: version.id, graph })).issues);
+    if (kind === "validate") {
+      setIssues((await validate.mutateAsync({ id: version.id, graph })).issues);
+      setCheckedGraph(graph);
+    }
     if (kind === "simulate") {
       const result = await simulate.mutateAsync({
         id: version.id,
@@ -884,10 +1022,12 @@ function DefinitionEditor({
       });
       setIssues(result.issues);
       setPath(result.path);
+      setCheckedGraph(graph);
     }
     if (kind === "publish") {
       const report = await validate.mutateAsync({ id: version.id, graph });
       setIssues(report.issues);
+      setCheckedGraph(graph);
       if (report.valid) await publish.mutateAsync({ id: version.id });
     }
   };
@@ -962,7 +1102,17 @@ function DefinitionEditor({
         </p>
       )}
       <IssueList issues={generalIssues(shown)} />
-      {issues && issues.length === 0 && (
+      {!readOnly && duplicateCodes.length > 0 && (
+        <div className="workflow-settings">
+          <p>
+            این پیش‌نویس کدهای تکراری دارد. همهٔ مراحل حفظ می‌شوند؛ پس از یکتا کردن کدها، مسیر مراحلِ جداشده را مشخص کنید.
+          </p>
+          <Button variant="secondary" onClick={() => setGraph(deduplicateStepCodes(graph))}>
+            یکتا کردن کدهای تکراری
+          </Button>
+        </div>
+      )}
+      {reportCurrent && issues && issues.length === 0 && (
         <p className="workflow-ok" role="status">
           همه‌چیز درست است؛ مشکلی پیدا نشد.
         </p>
@@ -989,6 +1139,9 @@ function DefinitionEditor({
                   <h4>
                     {step.title || step.code}
                     <span className={`workflow-type-chip is-${step.type}`}>{STEP_TYPE_LABELS[step.type]}</span>
+                    <code className="workflow-version-chip" dir="ltr">
+                      {step.code}
+                    </code>
                     {problems.length > 0 && (
                       <span className="workflow-card-problem">{problems.length.toLocaleString("fa-IR")} مشکل</span>
                     )}
@@ -1057,20 +1210,21 @@ function DefinitionEditor({
                       </p>
                       {outgoing.map(renderTransition)}
                       {!readOnly && graph.steps.length > 1 && (
-                        <Button
-                          variant="secondary"
-                          icon={Plus}
-                          onClick={() => {
-                            const next = ordered[position + 1] || graph.steps.find((row) => row.code !== step.code);
-                            if (next)
-                              setGraph({
-                                ...graph,
-                                transitions: [...graph.transitions, newTransition(graph, step.code, next.code)],
-                              });
-                          }}
-                        >
+                        <Button variant="secondary" icon={Plus} onClick={() => setPendingTransitionIndex(stepIndex)}>
                           افزودن دکمه
                         </Button>
+                      )}
+                      {!readOnly && pendingTransitionIndex === stepIndex && (
+                        <TransitionCreationForm
+                          graph={graph}
+                          step={step}
+                          meta={meta}
+                          onCreate={(row) => {
+                            setGraph({ ...graph, transitions: [...graph.transitions, row] });
+                            setPendingTransitionIndex(null);
+                          }}
+                          onCancel={() => setPendingTransitionIndex(null)}
+                        />
                       )}
                     </section>
                   )}
@@ -1091,6 +1245,10 @@ function DefinitionEditor({
               disabled={type === "start" && graph.steps.some((step) => step.type === "start")}
               onClick={() => {
                 const created = newStep(graph, type, meta.statuses?.[0]?.code || "", meta.assignee_policy);
+                if (type === "normal" || type === "approval") {
+                  setPendingStep(created);
+                  return;
+                }
                 setGraph({ ...graph, steps: [...graph.steps, created] });
                 setOpenIndex(graph.steps.length);
               }}
@@ -1105,6 +1263,21 @@ function DefinitionEditor({
             </Button>
           ))}
         </div>
+      )}
+      {!readOnly && pendingStep && (
+        <StepInsertionForm
+          key={pendingStep.code}
+          graph={graph}
+          step={pendingStep}
+          onInsert={(index) => {
+            const next = insertStepOnTransition(graph, pendingStep, index);
+            if (next === graph) return;
+            setGraph(next);
+            setOpenIndex(graph.steps.length);
+            setPendingStep(null);
+          }}
+          onCancel={() => setPendingStep(null)}
+        />
       )}
       {orphans.length > 0 && (
         <section className="workflow-buttons-editor workflow-orphans" aria-label="دکمه‌های بدون مرحله">
@@ -1152,7 +1325,7 @@ function DefinitionEditor({
               امتحان مسیر
             </Button>
           </div>
-          {path && <SimulationResult path={path} />}
+          {reportCurrent && path && <SimulationResult path={path} />}
         </div>
       </details>
       <details className="workflow-versions">

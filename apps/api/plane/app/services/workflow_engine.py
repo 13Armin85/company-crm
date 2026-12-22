@@ -568,7 +568,7 @@ def validate_graph(definition, graph):
         workspace=definition.workspace, code__in=condition_codes - set(fields),
     ).values_list("code", flat=True)}
     statuses = {row["code"] for row in status_options(entity, definition.settings, subtype)}
-    steps, codes = {}, []
+    steps, codes, duplicate_codes = {}, [], set()
     for step in graph["steps"]:
         if not isinstance(step, dict):
             _issue(issues, "هر مرحله باید یک شیء باشد.")
@@ -577,8 +577,9 @@ def validate_graph(definition, graph):
         if not code or not isinstance(code, str):
             _issue(issues, "هر مرحله باید کد داشته باشد.")
             continue
-        if code in steps:
-            _issue(issues, f"کد مرحلهٔ «{code}» تکراری است.", step=code)
+        if code in steps and code not in duplicate_codes:
+            _issue(issues, f"کد مرحلهٔ «{code}» تکراری است.")
+            duplicate_codes.add(code)
         steps[code] = step
         codes.append(code)
     starts = [code for code, step in steps.items() if step.get("type") == "start"]

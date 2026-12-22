@@ -362,6 +362,13 @@ def _clean_graph(graph):
         raise ValidationError({"graph": "تعداد مرحله‌ها یا انتقال‌ها بیش از حد مجاز است."})
     if any(not isinstance(row, dict) for row in steps + transitions):
         raise ValidationError({"graph": "هر مرحله و انتقال باید یک شیء باشد."})
+    codes = set()
+    for step in steps:
+        code = step.get("code")
+        if isinstance(code, str) and code:
+            if code in codes:
+                raise ValidationError({"graph": f"کد مرحلهٔ «{code}» تکراری است؛ کدهای مراحل را یکتا کنید."})
+            codes.add(code)
     return {"steps": steps, "transitions": transitions}
 
 

@@ -151,6 +151,40 @@ export function uniqueCode(prefix: string, taken: string[]) {
   return `${prefix}${index}`;
 }
 
+export function availableStepCode(requested: string, taken: string[]) {
+  const used = new Set(taken);
+  if (!used.has(requested)) return requested;
+  let suffix = 2;
+  while (used.has(`${requested}_${suffix}`)) suffix += 1;
+  return `${requested}_${suffix}`;
+}
+
+export function duplicateStepCodes(graph: WorkflowGraph) {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const step of graph.steps) {
+    if (seen.has(step.code)) repeated.add(step.code);
+    seen.add(step.code);
+  }
+  return [...repeated];
+}
+
+/** Repair draft identities without guessing which extra approval an existing edge meant. */
+export function deduplicateStepCodes(graph: WorkflowGraph): WorkflowGraph {
+  if (!duplicateStepCodes(graph).length) return graph;
+  const reserved = graph.steps.map((step) => step.code);
+  const seen = new Set<string>();
+  return {
+    ...graph,
+    steps: graph.steps.map((step) => {
+      const code = seen.has(step.code) ? availableStepCode(step.code, reserved) : step.code;
+      seen.add(step.code);
+      reserved.push(code);
+      return code === step.code ? step : { ...step, code };
+    }),
+  };
+}
+
 export const isLeaveAssignmentPolicy = (policy: WorkflowMeta["assignee_policy"]) =>
   policy === "organizational_roles" || policy === "organizational_roles_or_users";
 
@@ -212,6 +246,41 @@ export function newTransition(graph: WorkflowGraph, from: string, to: string): W
   };
 }
 
+/** Insert on an explicitly selected edge, preserving its condition and decision. */
+export function insertStepOnTransition(
+  graph: WorkflowGraph,
+  step: WorkflowStep,
+  transitionIndex: number
+): WorkflowGraph {
+  const edge = graph.transitions[transitionIndex];
+  if (
+    !edge ||
+    edge.from === edge.to ||
+    !["advance", "approve", "end"].includes(edge.kind) ||
+    !["normal", "approval"].includes(step.type) ||
+    duplicateStepCodes(graph).length ||
+    stepCodeProblem(
+      step.code,
+      graph.steps.map((row) => row.code)
+    ) ||
+    !graph.steps.some((row) => row.code === edge.from && row.type !== "end") ||
+    !graph.steps.some((row) => row.code === edge.to)
+  )
+    return graph;
+  const next = newTransition(graph, step.code, edge.to);
+  if (step.type === "approval") {
+    next.kind = "approve";
+    next.label = "تأیید";
+  }
+  return {
+    steps: [...graph.steps, step],
+    transitions: [
+      ...graph.transitions.map((row, index) => (index === transitionIndex ? { ...row, to: step.code } : row)),
+      next,
+    ],
+  };
+}
+
 /** Rename a step code everywhere it is referenced. */
 export function stepCodeProblem(code: string, otherCodes: string[] = []) {
   if (!code) return "کد مرحله را وارد کنید.";
@@ -269,16 +338,16 @@ export function removeStep(
  */
 export function localIssues(graph: WorkflowGraph): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  const codes = graph.steps.map((step) => step.code);
+  const codes = new Set(graph.steps.map((step) => step.code));
   const starts = graph.steps.filter((step) => step.type === "start");
+  for (const code of duplicateStepCodes(graph))
+    issues.push({ step: null, transition: null, message: `کد مرحلهٔ «${code}» تکراری است.` });
   if (starts.length !== 1)
     issues.push({ step: null, transition: null, message: "گردش‌کار باید دقیقاً یک مرحلهٔ شروع داشته باشد." });
   if (!graph.steps.some((step) => step.type === "end"))
     issues.push({ step: null, transition: null, message: "گردش‌کار دست‌کم یک مرحلهٔ پایان لازم دارد." });
   for (const step of graph.steps) {
     if (!step.code.trim()) issues.push({ step: step.code, transition: null, message: "هر مرحله باید کد داشته باشد." });
-    if (codes.filter((code) => code === step.code).length > 1)
-      issues.push({ step: step.code, transition: null, message: `کد مرحلهٔ «${step.code}» تکراری است.` });
     if (step.type !== "end" && !graph.transitions.some((row) => row.from === step.code))
       issues.push({
         step: step.code,
@@ -289,7 +358,7 @@ export function localIssues(graph: WorkflowGraph): ValidationIssue[] {
       issues.push({ step: step.code, transition: null, message: `مدت هدف مرحلهٔ «${step.title}» باید مثبت باشد.` });
   }
   for (const row of graph.transitions) {
-    if (!codes.includes(row.from) || !codes.includes(row.to))
+    if (!codes.has(row.from) || !codes.has(row.to))
       issues.push({
         step: null,
         transition: row.code,
