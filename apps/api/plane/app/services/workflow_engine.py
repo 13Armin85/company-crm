@@ -507,9 +507,12 @@ def _issue(issues, message, step=None, transition=None):
 
 def leave_assignee_problem(step):
     rule = step.get("assignee") or {}
-    expected = "subject" if step.get("type") == "start" else "none" if step.get("type") == "end" else "role"
-    if not isinstance(rule, dict) or rule.get("type") != expected or any(key in rule for key in ("user_id", "field")):
-        return "مسئول مراحل مرخصی باید نقش سازمانی باشد؛ شروع با متقاضی و پایان بدون مسئول است."
+    allowed = {"subject"} if step.get("type") == "start" else {"none"} if step.get("type") == "end" else {"role", "user"}
+    if not isinstance(rule, dict):
+        return "مسئول مرحلهٔ مرخصی را از کاربر مشخص یا نقش سازمانی انتخاب کنید."
+    kind = rule.get("type")
+    if not isinstance(kind, str) or kind not in allowed or "field" in rule or (kind != "user" and "user_id" in rule) or (kind != "role" and "role_id" in rule):
+        return "مسئول مراحل مرخصی باید کاربر مشخص یا نقش سازمانی باشد؛ شروع با متقاضی و پایان بدون مسئول است."
     return None
 
 
@@ -531,7 +534,7 @@ def leave_transition_problem(definition, graph):
         if not isinstance(edge, dict):
             continue
         if edge.get("kind") == "refer":
-            return "ارجاع مرخصی باید به مرحله‌ای با نقش سازمانی برود؛ از دکمهٔ ادامه و مسئول نقش استفاده کنید."
+            return "ارجاع مرخصی باید به مرحله‌ای با مسئول مشخص (کاربر یا نقش سازمانی) برود؛ از دکمهٔ ادامه استفاده کنید."
     return None
 
 

@@ -24,6 +24,7 @@ import {
   removeStep,
   renameStep,
   splitMinutes,
+  stepCodeProblem,
   visibleActions,
   workflowConditionFields,
 } from "./model";
@@ -42,37 +43,37 @@ import { WorkflowInboxList } from "./inbox-page";
 
 const noop = () => undefined;
 
-it("offers only organizational role assignment in leave approval steps", () => {
+it.each(["normal", "approval"] as const)("offers named people and roles in leave %s steps", (type) => {
   const meta = {
-    assignee_policy: "organizational_roles",
+    assignee_policy: "organizational_roles_or_users",
     fields: [],
     statuses: [],
     pause_kinds: {},
     roles: [{ id: "role", name: "نقش سازمانی" }],
-    members: [{ id: "user", name: "نام کاربر نباید نمایش داده شود" }],
+    members: [{ id: "user", name: "کاربر انتخاب‌شده" }],
     step_types: { approval: "تأیید" },
     assignee_types: { user: "کاربر ثابت", role: "نقش سازمانی", subject: "متقاضی", direct_manager: "مدیر مستقیم" },
   } as unknown as WorkflowMeta;
-  const html = renderToStaticMarkup(
-    <StepEditor
-      step={{
-        code: "review",
-        title: "تأیید مرخصی",
-        type: "approval",
-        status_code: "pending",
-        assignee: { type: "role", role_id: "role" },
-      }}
-      meta={meta}
-      issues={[]}
-      readOnly={false}
-      onChange={noop}
-      onRename={noop}
-      onRemove={noop}
-    />
-  );
-  expect(html).toContain("کدام نقش؟");
-  expect(html).not.toContain("کدام کاربر؟");
-  expect(html).not.toContain("نام کاربر نباید نمایش داده شود");
+  for (const assignment of ["role", "user"] as const) {
+    const html = renderToStaticMarkup(
+      <StepEditor
+        step={{
+          code: "review",
+          title: "تأیید مرخصی",
+          type,
+          status_code: "pending",
+          assignee: assignment === "role" ? { type: "role", role_id: "role" } : { type: "user", user_id: "user" },
+        }}
+        meta={meta}
+        issues={[]}
+        readOnly={false}
+        onChange={noop}
+        onRename={noop}
+        onRemove={noop}
+      />
+    );
+    expect(html).toContain(assignment === "role" ? "کدام نقش؟" : "کدام کاربر؟");
+  }
 });
 
 it("requires explicit manager signature confirmation for signed leave approval", () => {
@@ -276,6 +277,39 @@ const instance = (patch: Partial<WorkflowInstanceView> = {}): WorkflowInstanceVi
 });
 
 describe("designer model", () => {
+  it("keeps every step and transition when pasting a duplicate or empty code", () => {
+    for (const code of ["request", "done", "", "invalid code"]) {
+      expect(renameStep(graph, "review", code)).toBe(graph);
+      expect(orderedPath(renameStep(graph, "review", code))).toHaveLength(3);
+    }
+    const renamed = renameStep(graph, "review", "approval");
+    expect(renamed.steps).toHaveLength(3);
+    expect(renamed.steps[1].code).toBe("approval");
+    expect(renamed.transitions[0].to).toBe("approval");
+    expect(stepCodeProblem("approval", ["approval"])).toContain("کد یکتا");
+  });
+
+  it("shows and repairs one legacy duplicate without changing or deleting its sibling", () => {
+    const duplicate = { ...graph.steps[1], title: "تأیید تکراری" };
+    const legacy = { ...graph, steps: [...graph.steps, duplicate] };
+    expect(orderedPath(legacy)).toHaveLength(4);
+    const fixed = renameStep(legacy, "review", "approval_2", 3);
+    expect(fixed.steps[1]).toBe(graph.steps[1]);
+    expect(fixed.steps[3].code).toBe("approval_2");
+    expect(fixed.transitions).toBe(legacy.transitions);
+    const removed = removeStep(legacy, "review", 3);
+    expect(removed.steps).toHaveLength(3);
+    expect(removed.steps[1]).toBe(graph.steps[1]);
+    expect(removed.transitions).toBe(legacy.transitions);
+  });
+
+  it("preserves a named person across normal and approval stage changes", () => {
+    const step = { ...graph.steps[1], assignee: { type: "user" as const, user_id: "selected-person" } };
+    for (const type of ["normal", "approval"] as const)
+      expect(changeStepType(step, type, "organizational_roles_or_users").assignee).toEqual(step.assignee);
+    expect(changeStepType(step, "start", "organizational_roles_or_users").assignee).toEqual({ type: "subject" });
+    expect(changeStepType(step, "end", "organizational_roles_or_users").assignee).toEqual({ type: "none" });
+  });
   it("creates a start stage and resets assignments and deadlines when changing leave stage types", () => {
     const approval = newStep(graph, "approval", "pending", "organizational_roles");
     approval.assignee = { type: "role", role_id: "configured-role" };

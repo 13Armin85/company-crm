@@ -151,6 +151,9 @@ export function uniqueCode(prefix: string, taken: string[]) {
   return `${prefix}${index}`;
 }
 
+export const isLeaveAssignmentPolicy = (policy: WorkflowMeta["assignee_policy"]) =>
+  policy === "organizational_roles" || policy === "organizational_roles_or_users";
+
 export function changeStepType(
   step: WorkflowStep,
   type: StepType,
@@ -158,9 +161,12 @@ export function changeStepType(
 ): WorkflowStep {
   const next = { ...step, type };
   if (type === "end") return { ...next, assignee: { type: "none" }, target_minutes: null };
-  if (policy === "organizational_roles") {
+  if (isLeaveAssignmentPolicy(policy)) {
     if (type === "start") return { ...next, assignee: { type: "subject" }, target_minutes: null };
-    return { ...next, assignee: step.assignee.type === "role" ? step.assignee : { type: "role" } };
+    return {
+      ...next,
+      assignee: step.assignee.type === "role" || step.assignee.type === "user" ? step.assignee : { type: "role" },
+    };
   }
   if (step.assignee.type === "none")
     return { ...next, assignee: { type: type === "approval" ? "direct_manager" : "subject" } };
@@ -207,21 +213,53 @@ export function newTransition(graph: WorkflowGraph, from: string, to: string): W
 }
 
 /** Rename a step code everywhere it is referenced. */
-export function renameStep(graph: WorkflowGraph, from: string, to: string): WorkflowGraph {
+export function stepCodeProblem(code: string, otherCodes: string[] = []) {
+  if (!code) return "کد مرحله را وارد کنید.";
+  if (!/^[\w-]+$/.test(code)) return "کد مرحله فقط شامل حروف انگلیسی، عدد، خط تیره و زیرخط است.";
+  if (otherCodes.includes(code)) return "این کد برای مرحلهٔ دیگری ثبت شده است؛ کد یکتا انتخاب کنید.";
+  return "";
+}
+
+export function renameStep(
+  graph: WorkflowGraph,
+  from: string,
+  to: string,
+  index = graph.steps.findIndex((step) => step.code === from)
+): WorkflowGraph {
+  if (
+    graph.steps[index]?.code !== from ||
+    stepCodeProblem(
+      to,
+      graph.steps.filter((_, i) => i !== index).map((step) => step.code)
+    )
+  )
+    return graph;
+  const sharedCode = graph.steps.some((step, i) => i !== index && step.code === from);
   return {
-    steps: graph.steps.map((step) => (step.code === from ? { ...step, code: to } : step)),
-    transitions: graph.transitions.map((row) => ({
-      ...row,
-      from: row.from === from ? to : row.from,
-      to: row.to === from ? to : row.to,
-    })),
+    steps: graph.steps.map((step, i) => (i === index ? { ...step, code: to } : step)),
+    // A legacy duplicate has ambiguous links. Keep those links on the original code for explicit review.
+    transitions: sharedCode
+      ? graph.transitions
+      : graph.transitions.map((row) => ({
+          ...row,
+          from: row.from === from ? to : row.from,
+          to: row.to === from ? to : row.to,
+        })),
   };
 }
 
-export function removeStep(graph: WorkflowGraph, code: string): WorkflowGraph {
+export function removeStep(
+  graph: WorkflowGraph,
+  code: string,
+  index = graph.steps.findIndex((step) => step.code === code)
+): WorkflowGraph {
+  if (graph.steps[index]?.code !== code) return graph;
+  const steps = graph.steps.filter((_, i) => i !== index);
   return {
-    steps: graph.steps.filter((step) => step.code !== code),
-    transitions: graph.transitions.filter((row) => row.from !== code && row.to !== code),
+    steps,
+    transitions: steps.some((step) => step.code === code)
+      ? graph.transitions
+      : graph.transitions.filter((row) => row.from !== code && row.to !== code),
   };
 }
 
@@ -285,7 +323,7 @@ export function orderedPath(graph: WorkflowGraph) {
       if (row.from === code && row.kind !== "return" && !seen.includes(row.to)) queue.push(row.to);
   }
   return [
-    ...seen.map((code) => graph.steps.find((step) => step.code === code)!).filter(Boolean),
+    ...seen.flatMap((code) => graph.steps.filter((step) => step.code === code)),
     ...graph.steps.filter((step) => !seen.includes(step.code)),
   ];
 }

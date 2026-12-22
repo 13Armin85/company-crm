@@ -104,7 +104,7 @@ export interface SimulatedStep {
 }
 
 export interface WorkflowMeta {
-  assignee_policy?: "organizational_roles" | "general";
+  assignee_policy?: "organizational_roles" | "organizational_roles_or_users" | "general";
   status_field?: string;
   status_fields?: { code: string; title: string }[];
   projects?: { id: string; name: string }[];

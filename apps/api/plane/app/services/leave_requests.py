@@ -1262,7 +1262,7 @@ class LeaveRequestSource:
         return True
 
     def default_graph(self, definition):
-        """The administrator selects an organization role for the approval stage."""
+        """The administrator selects a person or organization role for approval."""
         return {
             "steps": [
                 {
@@ -1274,7 +1274,7 @@ class LeaveRequestSource:
                 },
                 {
                     "code": "manager",
-                    "title": "تأیید نقش سازمانی",
+                    "title": "تأیید درخواست",
                     "type": "approval",
                     "status_code": STATUS.PENDING,
                     "assignee": {"type": "role"},

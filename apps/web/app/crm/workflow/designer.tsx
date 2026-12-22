@@ -1,6 +1,6 @@
 import { ScrollableTable } from "@plane/ui";
 /** Workflow designer of one record type: ordered steps and transitions, check, dry run and publish. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { CompactMultiSelector, SearchableSelect } from "@plane/ui";
 import { CheckCircle2, FlaskConical, Plus, Send, Trash2 } from "lucide-react";
@@ -35,6 +35,7 @@ import {
   generalIssues,
   issuesForStep,
   issuesForTransition,
+  isLeaveAssignmentPolicy,
   joinMinutes,
   localIssues,
   newStep,
@@ -43,6 +44,7 @@ import {
   removeStep,
   renameStep,
   splitMinutes,
+  stepCodeProblem,
   versionLabel,
   workflowConditionFields,
 } from "./model";
@@ -97,7 +99,10 @@ export function PathPreview({
           </>
         );
         return (
-          <li key={step.code} className={`workflow-path-${step.type}${selected === step.code ? " is-selected" : ""}`}>
+          <li
+            key={`step-${graph.steps.indexOf(step)}`}
+            className={`workflow-path-${step.type}${selected === step.code ? " is-selected" : ""}`}
+          >
             {onSelect ? (
               <button type="button" aria-pressed={selected === step.code} onClick={() => onSelect(step.code)}>
                 {body}
@@ -175,6 +180,51 @@ function Advanced({ summary, children }: { summary: string; children: ReactNode 
   );
 }
 
+export function StepCodeInput({
+  code,
+  otherCodes = [],
+  onRename,
+}: {
+  code: string;
+  otherCodes?: string[];
+  onRename: (code: string) => void;
+}) {
+  const [value, setValue] = useState(code);
+  const messageId = useId();
+  useEffect(() => setValue(code), [code]);
+  const problem = stepCodeProblem(value, otherCodes);
+  return (
+    <label className="workflow-field">
+      <span>کد مرحله (انگلیسی)</span>
+      <input
+        value={value}
+        dir="ltr"
+        aria-invalid={Boolean(problem)}
+        aria-describedby={problem ? messageId : undefined}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={() => {
+          if (!problem && value !== code) onRename(value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            setValue(code);
+          }
+        }}
+      />
+      {problem && (
+        <small id={messageId} role="alert" className="workflow-error-text">
+          {problem}
+        </small>
+      )}
+    </label>
+  );
+}
+
 export function StepEditor({
   step,
   meta,
@@ -183,6 +233,7 @@ export function StepEditor({
   onChange,
   onRename,
   onRemove,
+  otherStepCodes = [],
 }: {
   step: WorkflowStep;
   meta: WorkflowMeta;
@@ -191,10 +242,12 @@ export function StepEditor({
   onChange: (next: WorkflowStep) => void;
   onRename: (code: string) => void;
   onRemove: () => void;
+  otherStepCodes?: string[];
 }) {
   const fields = (meta.fields || []).map((field) => ({ id: field.code, title: field.title }));
   const duration = splitMinutes(step.target_minutes);
   const set = (patch: Partial<WorkflowStep>) => onChange({ ...step, ...patch });
+  const leaveAssignment = isLeaveAssignmentPolicy(meta.assignee_policy);
   return (
     <fieldset className="workflow-step-editor" disabled={readOnly} aria-label={`مرحلهٔ ${step.title}`}>
       <legend className="sr-only">ویرایش مرحلهٔ {step.title || step.code}</legend>
@@ -212,11 +265,11 @@ export function StepEditor({
           options={Object.entries(meta.step_types).map(([id, title]) => ({ id, title }))}
         />
       </div>
-      {meta.assignee_policy === "organizational_roles" && step.type === "start" && (
+      {leaveAssignment && step.type === "start" && (
         <p className="workflow-muted">ثبت و امضای شروع را خود متقاضی انجام می‌دهد؛ انتخاب مسئول جداگانه لازم نیست.</p>
       )}
       {step.type === "end" && <p className="workflow-muted">مرحلهٔ پایان بدون مسئول و مهلت است.</p>}
-      {step.type !== "end" && !(meta.assignee_policy === "organizational_roles" && step.type === "start") && (
+      {step.type !== "end" && !(leaveAssignment && step.type === "start") && (
         <>
           <div className="workflow-row">
             <SearchableSelect
@@ -225,10 +278,10 @@ export function StepEditor({
               value={step.assignee.type}
               onChange={(type) => set({ assignee: { type: type as WorkflowStep["assignee"]["type"] } })}
               options={Object.entries(meta.assignee_types)
-                .filter(([id]) => meta.assignee_policy !== "organizational_roles" || id === "role")
+                .filter(([id]) => !leaveAssignment || id === "role" || id === "user")
                 .map(([id, title]) => ({ id, title }))}
             />
-            {meta.assignee_policy !== "organizational_roles" && step.assignee.type === "user" && (
+            {step.assignee.type === "user" && (
               <SearchableSelect
                 showLabel
                 label="کدام کاربر؟"
@@ -246,7 +299,7 @@ export function StepEditor({
                 options={meta.roles.map((row) => ({ id: row.id, title: row.name }))}
               />
             )}
-            {meta.assignee_policy !== "organizational_roles" && step.assignee.type === "record_field" && (
+            {!leaveAssignment && step.assignee.type === "record_field" && (
               <SearchableSelect
                 showLabel
                 label="کدام فیلد فرم؟"
@@ -295,14 +348,7 @@ export function StepEditor({
       </label>
       <Advanced summary="تنظیمات بیشتر این مرحله">
         <div className="workflow-row">
-          <label className="workflow-field">
-            <span>کد مرحله (انگلیسی)</span>
-            <input
-              value={step.code}
-              dir="ltr"
-              onChange={(event) => onRename(event.target.value.replace(/[^\w-]/g, ""))}
-            />
-          </label>
+          <StepCodeInput code={step.code} otherCodes={otherStepCodes} onRename={onRename} />
           <SearchableSelect
             showLabel
             label="وضعیت رکورد در این مرحله"
@@ -454,7 +500,7 @@ export function TransitionEditor({
           value={row.kind}
           onChange={(kind) => set({ kind: kind as WorkflowTransition["kind"] })}
           options={Object.entries(meta.transition_kinds)
-            .filter(([id]) => meta.assignee_policy !== "organizational_roles" || id !== "refer")
+            .filter(([id]) => !isLeaveAssignmentPolicy(meta.assignee_policy) || id !== "refer")
             .map(([id, title]) => ({ id, title }))}
         />
         {!readOnly && (
@@ -649,8 +695,9 @@ export function DefinitionSettings({
   const designedSteps =
     (definition.versions.find((version) => version.status === "published") || definition.versions[0])?.graph.steps ||
     [];
-  const userFields =
-    meta.assignee_policy === "organizational_roles" ? [] : (meta.fields || []).filter((field) => field.kind === "user");
+  const userFields = isLeaveAssignmentPolicy(meta.assignee_policy)
+    ? []
+    : (meta.fields || []).filter((field) => field.kind === "user");
   const minutes = joinMinutes(total.hours, total.minutes);
   return (
     <form
@@ -799,7 +846,7 @@ function DefinitionEditor({
   const [issues, setIssues] = useState<ValidationIssue[] | null>(null);
   const [path, setPath] = useState<SimulatedStep[] | null>(null);
   const [sampleSubject, setSampleSubject] = useState("");
-  const [openCode, setOpenCode] = useState("");
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
   const save = useSaveWorkflowDraft();
   const validate = useValidateWorkflow();
   const simulate = useSimulateWorkflow();
@@ -923,7 +970,8 @@ function DefinitionEditor({
 
       <ol className="workflow-flow" aria-label="مرحله‌های کار">
         {ordered.map((step, position) => {
-          const open = openCode === step.code;
+          const stepIndex = graph.steps.indexOf(step);
+          const open = openIndex === stepIndex;
           const problems = issuesForStep(shown, step.code);
           const outgoing = graph.transitions
             .map((row, index) => ({ row, index }))
@@ -974,7 +1022,7 @@ function DefinitionEditor({
                   type="button"
                   className="workflow-card-toggle"
                   aria-expanded={open}
-                  onClick={() => setOpenCode(open ? "" : step.code)}
+                  onClick={() => setOpenIndex(open ? null : stepIndex)}
                 >
                   {open ? "بستن" : readOnly ? "جزئیات" : "ویرایش"}
                 </button>
@@ -986,17 +1034,19 @@ function DefinitionEditor({
                     meta={meta}
                     readOnly={readOnly}
                     issues={problems}
+                    otherStepCodes={graph.steps.filter((_, i) => i !== stepIndex).map((row) => row.code)}
                     onChange={(next) =>
-                      setGraph({ ...graph, steps: graph.steps.map((row) => (row.code === step.code ? next : row)) })
+                      setGraph({ ...graph, steps: graph.steps.map((row, i) => (i === stepIndex ? next : row)) })
                     }
                     onRename={(code) => {
-                      if (!code) return;
-                      setGraph(renameStep(graph, step.code, code));
-                      setOpenCode(code);
+                      const next = renameStep(graph, step.code, code, stepIndex);
+                      if (next === graph) return;
+                      setGraph(next);
+                      setOpenIndex(stepIndex);
                     }}
                     onRemove={() => {
-                      setGraph(removeStep(graph, step.code));
-                      setOpenCode("");
+                      setGraph(removeStep(graph, step.code, stepIndex));
+                      setOpenIndex(null);
                     }}
                   />
                   {step.type !== "end" && (
@@ -1042,7 +1092,7 @@ function DefinitionEditor({
               onClick={() => {
                 const created = newStep(graph, type, meta.statuses?.[0]?.code || "", meta.assignee_policy);
                 setGraph({ ...graph, steps: [...graph.steps, created] });
-                setOpenCode(created.code);
+                setOpenIndex(graph.steps.length);
               }}
             >
               {type === "start"
