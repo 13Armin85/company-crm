@@ -21,6 +21,7 @@ describe("complete work table CSV", () => {
   it("retains the exact server filters and search while excluding pagination", () => {
     const table = taskTableParams({
       view: "mine",
+      ticketTypes: ["ticket-phone", "ticket-administrative"],
       tab: "in_progress",
       q: "متن جستجو",
       today: "2026-12-07",
@@ -35,6 +36,7 @@ describe("complete work table CSV", () => {
       q: "متن جستجو",
       tabs: "unified",
       project_ids: "project-one",
+      ticket_types: "ticket-phone,ticket-administrative",
       column_filters: JSON.stringify({ priority: ["high"] }),
       export: "csv",
       include_counts: "false",

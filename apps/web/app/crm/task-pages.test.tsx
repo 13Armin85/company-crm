@@ -14,7 +14,14 @@ const state = vi.hoisted(() => ({
   viewUnprojected: false,
   manageRoles: false,
   tableCalls: [] as { view: string; tab: string }[],
-  tableRequests: [] as { countsOnly?: boolean; enabled?: boolean; dashboardFilter?: string; dashboardView?: string }[],
+  tableRequests: [] as {
+    countsOnly?: boolean;
+    enabled?: boolean;
+    dashboardFilter?: string;
+    dashboardView?: string;
+    ticketTypes?: string[];
+    workGroup?: string;
+  }[],
   placeholder: false,
 }));
 const user: Member = {
@@ -51,6 +58,20 @@ vi.mock("./api", async (importOriginal) => ({
   useUpdateIssueStatus: () => ({ isPending: false, mutate: vi.fn() }),
   useReassignIssue: () => ({ isPending: false, mutate: vi.fn() }),
   useDeleteIssue: () => ({ isPending: false, mutate: vi.fn() }),
+}));
+vi.mock("./engine/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./engine/api")>()),
+  useEngineCatalog: () => ({
+    data: {
+      entities: [
+        { id: "root", code: "ticket", parent: null, is_active: true },
+        { id: "phone", code: "ticket-phone", title: "تماس تلفنی", parent: "root", is_active: true },
+        { id: "admin", code: "ticket-administrative", title: "اداری", parent: "root", is_active: true },
+      ],
+    },
+    isLoading: false,
+    isError: false,
+  }),
 }));
 vi.mock("./table-hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./table-hooks")>();
@@ -149,6 +170,23 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it("uses configured checkboxes and carries multi-selection to rows, counts and preview in both pages", () => {
+    state.admin = true;
+    for (const element of [<IssuesPage key="all" />, <MyWorkPage key="mine" />]) {
+      state.tableRequests = [];
+      const html = renderPage(element, "/?ticket_types=ticket-phone,ticket-administrative");
+      expect(html).toContain("نوع تیکت");
+      expect(html).toContain('type="checkbox"');
+      expect(html).not.toContain("work-group-tabs");
+      expect(state.tableRequests).toHaveLength(3);
+      for (const request of state.tableRequests)
+        expect(request).toMatchObject({ ticketTypes: ["ticket-phone", "ticket-administrative"], workGroup: undefined });
+    }
+  });
+  it("does not silently restore all work after deselecting every ticket type", () => {
+    renderPage(<MyWorkPage />, "/?ticket_types=__none__");
+    for (const request of state.tableRequests) expect(request.ticketTypes).toEqual([]);
+  });
   it("shows ticket subtype labels in both work tables", () => {
     state.admin = true;
     state.issues = [task("telephone", { ticketType: { id: "phone-type", title: "تماس تلفنی" } })];

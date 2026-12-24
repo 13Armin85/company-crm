@@ -24,7 +24,7 @@ from plane.app.services.task_policy import is_workspace_administrator
 from plane.app.services.task_visibility import visible_issues, personal_issue_q
 from plane.app.views.base import BaseAPIView
 from plane.app.services.work_table_serialization import serialize_work_rows
-from plane.app.services.work_groups import filter_work_group
+from plane.app.services.work_groups import filter_work_group, filter_ticket_types
 from plane.middleware.performance import performance_call, performance_stage
 from plane.db.models import Issue, IssueActivity, IssueAssignee, Notification, Project, Workspace, TicketRoutingDecision
 
@@ -151,6 +151,7 @@ class TaskTableEndpoint(BaseAPIView):
             user, slug, request=request, personal_only=flat_tabs and view == "mine",
         )
         rows = performance_call(request, "filtering", filter_work_group, rows, request.query_params.get("work_group"), slug)
+        rows = performance_call(request, "filtering", filter_ticket_types, rows, list_values(request, "ticket_types"), slug)
         raw_drilldown = request.query_params.get("dashboard_filter")
         dashboard_view = request.query_params.get("dashboard_view")
         if raw_drilldown or dashboard_view:

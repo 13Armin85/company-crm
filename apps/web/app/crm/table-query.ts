@@ -75,14 +75,16 @@ export function canKeepTablePage(
   slug: string,
   view?: unknown,
   workGroup?: unknown,
-  projectIds?: unknown
+  projectIds?: unknown,
+  ticketTypes?: unknown
 ) {
   if (previousKey?.[0] !== key || previousKey[1] !== slug) return false;
   const previousParams = previousKey[3] as Params | undefined;
   return (
     previousParams?.view === view &&
     previousParams?.work_group === workGroup &&
-    previousParams?.project_ids === projectIds
+    previousParams?.project_ids === projectIds &&
+    previousParams?.ticket_types === ticketTypes
   );
 }
 
@@ -115,7 +117,15 @@ export function usePagedTable<Row, Mapped = Row, Extra extends object = object>(
     refetchInterval: options.refetchInterval ?? false,
     refetchIntervalInBackground: false,
     placeholderData: (previous, previousQuery) =>
-      canKeepTablePage(previousQuery?.queryKey, options.key, slug, query.view, query.work_group, query.project_ids)
+      canKeepTablePage(
+        previousQuery?.queryKey,
+        options.key,
+        slug,
+        query.view,
+        query.work_group,
+        query.project_ids,
+        query.ticket_types
+      )
         ? previous
         : undefined,
     queryFn: async ({ signal }) => {

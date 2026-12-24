@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { canKeepTablePage } from "./table-query";
 
 describe("table page continuity", () => {
+  it("clears old rows when ticket type selection changes", () => {
+    const typed = ["issues", "workspace-a", "page", { view: "mine", ticket_types: "phone,bug" }, 2, 25];
+    expect(canKeepTablePage(typed, "issues", "workspace-a", "mine", undefined, undefined, "phone,bug")).toBe(true);
+    expect(canKeepTablePage(typed, "issues", "workspace-a", "mine", undefined, undefined, "phone")).toBe(false);
+    expect(canKeepTablePage(typed, "issues", "workspace-a", "mine")).toBe(false);
+  });
   const key = ["issues", "workspace-a", "page", { view: "mine", q: "old" }, 1, 25];
 
   it("keeps the existing page while searching or paging within the same scope", () => {

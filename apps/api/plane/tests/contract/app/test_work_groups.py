@@ -31,6 +31,7 @@ def test_categories_filter_rows_counters_options_and_csv_in_both_visibility_scop
     extra = {"project": Project.objects.create(workspace=org["workspace"], name="Group project", identifier="GRP")} if project_work else {}
     if project_work:
         ProjectMember.objects.create(workspace=org["workspace"], project=extra["project"], member=org["employee"], role=15)
+        ProjectMember.objects.create(workspace=org["workspace"], project=extra["project"], member=org["admin"], role=20)
     mine_ticket = ticket(org, org["employee"], name="Regular ticket", **extra)
     mine_admin = administrative(org, org["employee"], **extra)
     secret_admin = administrative(org, org["outsider"])

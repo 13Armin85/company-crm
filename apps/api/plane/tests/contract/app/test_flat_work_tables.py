@@ -33,6 +33,8 @@ def test_flat_tabs_use_the_exact_five_terminal_statuses(org):
 def test_waiting_customer_includes_project_triage_and_options_cover_all_pages(org):
     workspace = org["workspace"]
     projects = [Project.objects.create(workspace=workspace, name=f"Scope {i}", identifier=f"SC{i}") for i in range(2)]
+    for project in projects:
+        ProjectMember.objects.create(workspace=workspace, project=project, member=org["admin"], role=20)
     waiting = State.objects.create(workspace=workspace, project=projects[0], name="منتظر مشتری", group="triage")
     item = ticket(org, project=projects[0], state=waiting)
     other = ticket(org, project=projects[1])

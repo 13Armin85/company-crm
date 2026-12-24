@@ -1,10 +1,13 @@
 import { selectedDeskTab } from "../desk-shortcut-paths";
 import type { ContextType } from "react";
 import { useMemo, useState } from "react";
-import { LayoutDashboard, List, Plus } from "lucide-react";
+import { ClipboardList, LayoutDashboard, List, Plus, RotateCcw } from "lucide-react";
 import { Navigate, useSearchParams } from "react-router";
 import { WORK_LIST_TABS } from "../work-list-tabs";
-import { WorkGroupTabs, selectedWorkGroup } from "../work-group-tabs";
+import { selectedWorkGroup } from "../work-group-tabs";
+import { WorkTypeFilters } from "../work-type-filters";
+import { selectedTicketTypes, ticketTypeFilterParams, ticketTypeOptions, ticketTypeQueryValue } from "../ticket-types";
+import { useEngineCatalog } from "../engine/api";
 import { TableTabPicker, useHiddenTabs } from "../engine/table-tab-picker";
 import { TableColumnFilterContext } from "../engine/table-column-filter";
 import type { ColumnSelections } from "../engine/table-column-filter";
@@ -19,7 +22,7 @@ import {
   useWorkspaceAccess,
   useReassignIssue,
 } from "../api";
-import { Button, PageHeader, SearchBox, Skeleton, TabBar } from "../components";
+import { Button, SearchBox, Skeleton, TabBar } from "../components";
 import { WorkTable } from "../engine/work-table";
 import { useSurface } from "../engine/surface";
 import { DataFilterButton, IssueFilterDialog } from "../filter-controls";
@@ -38,7 +41,20 @@ export default function IssuesPage() {
 
 export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const workGroup = selectedWorkGroup(searchParams);
+  const selectedTypes = useMemo(() => selectedTicketTypes(searchParams), [searchParams]);
+  const legacyGroup = searchParams.get("work_group");
+  const workGroup =
+    !searchParams.has("ticket_types") && (legacyGroup === "tickets" || legacyGroup === "administrative")
+      ? selectedWorkGroup(searchParams)
+      : undefined;
+  const catalog = useEngineCatalog();
+  const ticketTypes = useMemo(() => ticketTypeOptions(catalog.data?.entities ?? []), [catalog.data?.entities]);
+  const shownTypes =
+    workGroup === "administrative"
+      ? ["ticket-administrative"]
+      : workGroup === "tickets"
+        ? ticketTypes.filter((type) => type.code !== "ticket-administrative").map((type) => type.code)
+        : selectedTypes;
   const workGroupPanelId = personal ? "personal-work-group-results" : "all-work-group-results";
   const dashboardFilter = searchParams.get("dashboard_filter") || undefined;
   const dashboardView = searchParams.get("view") || undefined;
@@ -90,6 +106,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
     ? tab
     : (shownTabs.find((item) => item.id === defaultTab) || shownTabs[0]).id;
   const paging = useTablePaging("issues", [
+    selectedTypes,
     workGroup,
     search,
     activeTab,
@@ -99,6 +116,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
     dashboardView,
   ]);
   const table = useTasksTable({
+    ticketTypes: selectedTypes ?? undefined,
     workGroup,
     ...drilldown,
     view: scope,
@@ -113,6 +131,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
     includeCounts: false,
   });
   const counters = useTasksTable({
+    ticketTypes: selectedTypes ?? undefined,
     workGroup,
     ...drilldown,
     view: scope,
@@ -130,6 +149,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   });
   // The filter dialog previews how many tasks its draft would match.
   const preview = useTasksTable({
+    ticketTypes: selectedTypes ?? undefined,
     workGroup,
     ...drilldown,
     view: scope,
@@ -166,6 +186,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
         currentUser?.id,
         scope,
         workGroup,
+        selectedTypes,
         activeTab,
         search,
         filters,
@@ -182,6 +203,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
             params: {
               view: scope,
               work_group: workGroup,
+              ticket_types: ticketTypeQueryValue(selectedTypes),
               tab: activeTab,
               tabs: "unified",
               q: search,
@@ -209,6 +231,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
       currentUser?.id,
       scope,
       workGroup,
+      selectedTypes,
       activeTab,
       search,
       filters,
@@ -218,125 +241,135 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
       dashboardView,
     ]
   );
-  const searchToolbar = useMemo(
-    () => (
-      <div className="work-table-query-row">
-        <span role="status">{toFa(table.data?.count ?? 0)} کار</span>
-        <SearchBox value={query} onChange={setQuery} placeholder="جستجوی عنوان، شناسه یا فرستنده…" />
-        {(dashboardFilter || dashboardView) && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              const next = new URLSearchParams(searchParams);
-              next.delete("dashboard_filter");
-              next.delete("view");
-              setSearchParams(next);
-            }}
-          >
-            حذف فیلتر نمودار ×
-          </Button>
-        )}
-        <DataFilterButton
-          count={issueFilterCount(filters) + Object.values(columnFilters).filter((values) => values.length).length}
-          open={filterOpen}
+  const activeFilterCount =
+    issueFilterCount(filters) +
+    Object.values(columnFilters).filter((values) => values.length).length +
+    (selectedTypes !== null || workGroup ? 1 : 0) +
+    (dashboardFilter || dashboardView ? 1 : 0);
+  const searchToolbar = (
+    <div className="work-list-search-tools">
+      <SearchBox value={query} onChange={setQuery} placeholder="جستجوی عنوان، شناسه یا فرستنده…" />
+      {(dashboardFilter || dashboardView) && (
+        <Button
+          variant="ghost"
           onClick={() => {
-            setDraft(filters);
-            setFilterOpen(true);
+            const next = new URLSearchParams(searchParams);
+            next.delete("dashboard_filter");
+            next.delete("view");
+            setSearchParams(next);
           }}
-        />
-      </div>
-    ),
-    [
-      table.data?.count,
-      query,
-      filters,
-      columnFilters,
-      filterOpen,
-      dashboardFilter,
-      dashboardView,
-      searchParams,
-      setSearchParams,
-    ]
+        >
+          حذف فیلتر نمودار ×
+        </Button>
+      )}
+      <DataFilterButton
+        count={activeFilterCount}
+        open={filterOpen}
+        onClick={() => {
+          setDraft(filters);
+          setFilterOpen(true);
+        }}
+      />
+      {(activeFilterCount > 0 || query) && (
+        <Button
+          variant="ghost"
+          icon={RotateCcw}
+          onClick={() => {
+            setFilters(emptyIssueFilters());
+            setColumnFilters({});
+            setQuery("");
+            const next = ticketTypeFilterParams(searchParams, null);
+            next.delete("dashboard_filter");
+            next.delete("view");
+            setSearchParams(next);
+          }}
+        >
+          پاک کردن فیلترها
+        </Button>
+      )}
+    </div>
   );
   if (accessLoading) return <Skeleton rows={7} />;
   if (!personal && !canViewAll) return <Navigate to="/my-work" replace />;
   return (
     <div className={personal ? "my-work-page" : "issues-page"}>
-      <PageHeader
-        eyebrow="مرکز کارها"
-        title={personal ? "کارهای من" : "کارها"}
-        description="کارهای خود و کارهایی که به دیگران فرستاده‌اید را مدیریت کنید"
-        actions={
-          canCreate ? (
-            <Button icon={Plus} onClick={() => setCreate(true, "issue")}>
-              کار جدید
-            </Button>
-          ) : undefined
-        }
-      />
       <section className="panel work-list-panel" aria-label={personal ? "فهرست کارهای من" : "فهرست کارها"}>
-        <div className="work-list-heading">
-          <div>
-            <h2>فهرست کارها</h2>
-            <p>عنوان کار را برای ویرایش انتخاب کنید؛ سایر اقدامها در منوی عملیات هر ردیف قرار دارند.</p>
+        <div className="work-list-top">
+          <div className="work-list-title">
+            <span className="work-list-title-icon">
+              <ClipboardList size={23} aria-hidden="true" />
+            </span>
+            <div>
+              <span className="work-list-eyebrow">میز کار</span>
+              <h1>{personal ? "کارهای من" : "همه کارها"}</h1>
+            </div>
+            <span className="work-list-result-count" role="status">
+              {toFa(table.data?.count ?? 0)} کار
+            </span>
           </div>
-          <div className="view-switcher" aria-label="نمای کارها">
-            <button
-              type="button"
-              aria-pressed={view === "list"}
-              className={view === "list" ? "active" : ""}
-              onClick={() => setView("list")}
-            >
-              <List size={17} /> لیست
-            </button>
-            <button
-              type="button"
-              aria-pressed={view === "board"}
-              className={view === "board" ? "active" : ""}
-              onClick={() => setView("board")}
-            >
-              <LayoutDashboard size={17} /> برد کانبان
-            </button>
+          <div className="work-list-main-actions">
+            <div className="view-switcher" aria-label="نمای کارها">
+              <button
+                type="button"
+                aria-pressed={view === "list"}
+                className={view === "list" ? "active" : ""}
+                onClick={() => setView("list")}
+              >
+                <List size={16} /> جدول
+              </button>
+              <button
+                type="button"
+                aria-pressed={view === "board"}
+                className={view === "board" ? "active" : ""}
+                onClick={() => setView("board")}
+              >
+                <LayoutDashboard size={16} /> کانبان
+              </button>
+            </div>
+            {canCreate && (
+              <Button icon={Plus} onClick={() => setCreate(true, "issue")}>
+                کار جدید
+              </Button>
+            )}
           </div>
         </div>
-        <WorkGroupTabs
-          value={workGroup}
-          panelId={workGroupPanelId}
-          onChange={(nextGroup) => {
-            const next = new URLSearchParams(searchParams);
-            next.set("work_group", nextGroup);
-            setSearchParams(next);
-          }}
-        />
-        <div
-          className="work-group-panel"
-          id={workGroupPanelId}
-          role="tabpanel"
-          aria-labelledby={`${workGroupPanelId}-${workGroup}`}
-        >
+        <div className="work-list-filter-area">
+          {searchToolbar}
+          <WorkTypeFilters
+            options={ticketTypes}
+            selected={shownTypes}
+            loading={catalog.isLoading}
+            error={Boolean(catalog.error)}
+            onRetry={() => void catalog.refetch()}
+            onChange={(next) => setSearchParams(ticketTypeFilterParams(searchParams, next))}
+          />
+        </div>
+        <div className="work-group-panel" id={workGroupPanelId} role="region" aria-label="نتایج کارها">
           <div className="work-list-controls">
+            <div className="work-status-heading">
+              <span>وضعیت پیگیری</span>
+              <TableTabPicker
+                label="نمایش تب‌ها"
+                includeMain={false}
+                tabs={WORK_LIST_TABS.map((item) => ({ id: item.id, title: item.label }))}
+                hidden={hiddenTabs.filter((id) => !shownTabs.some((item) => item.id === id))}
+                onChange={(next) => {
+                  setHiddenTabs(next);
+                  const nextTabs = WORK_LIST_TABS.filter((item) => !next.includes(item.id));
+                  setTab(
+                    nextTabs.some((item) => item.id === activeTab)
+                      ? activeTab
+                      : (nextTabs.find((item) => item.id === defaultTab) || nextTabs[0] || WORK_LIST_TABS[0]).id
+                  );
+                }}
+              />
+            </div>
             <TabBar
               active={activeTab}
               onChange={setTab}
               items={shownTabs.map((item) => ({ id: item.id, label: item.label, count: counts[item.id] }))}
             />
-            <TableTabPicker
-              label="نمایش تب‌ها"
-              includeMain={false}
-              tabs={WORK_LIST_TABS.map((item) => ({ id: item.id, title: item.label }))}
-              hidden={hiddenTabs.filter((id) => !shownTabs.some((item) => item.id === id))}
-              onChange={(next) => {
-                setHiddenTabs(next);
-                const nextTabs = WORK_LIST_TABS.filter((item) => !next.includes(item.id));
-                setTab(
-                  nextTabs.some((item) => item.id === activeTab)
-                    ? activeTab
-                    : (nextTabs.find((item) => item.id === defaultTab) || nextTabs[0] || WORK_LIST_TABS[0]).id
-                );
-              }}
-            />
           </div>
-          {view === "board" && searchToolbar}
           {filterOpen && (
             <IssueFilterDialog
               filters={filters}
@@ -364,11 +397,11 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
             <div className="table-card issue-list-card">
               <TableColumnFilterContext.Provider value={columnFilterContext}>
                 <WorkTable
-                  toolbar={searchToolbar}
                   issues={filtered}
                   code={personal ? "task" : "ticket"}
                   personal={personal}
                   exportParams={taskTableParams({
+                    ticketTypes: selectedTypes ?? undefined,
                     workGroup,
                     ...drilldown,
                     view: scope,

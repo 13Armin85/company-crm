@@ -11,6 +11,7 @@ import type { Absence, PermissionException } from "./access/types";
 import type { IssueFilters, ProjectFilters, ProjectTab } from "./filter-rules";
 import { usePagedTable } from "./table-query";
 import type { Issue } from "./types";
+import { ticketTypeQueryValue } from "./ticket-types";
 
 type Paging = { page: number; pageSize: number; enabled?: boolean };
 type Raw = Record<string, unknown>;
@@ -86,6 +87,7 @@ export const useProjectsTable = ({
   });
 
 export type TaskTableOptions = {
+  ticketTypes?: string[];
   workGroup?: "tickets" | "administrative";
   view: "all" | "mine";
   tab: string;
@@ -102,6 +104,7 @@ export type TaskTableOptions = {
 };
 
 export function taskTableParams({
+  ticketTypes,
   workGroup,
   view,
   tab,
@@ -117,6 +120,7 @@ export function taskTableParams({
   dashboardView,
 }: TaskTableOptions) {
   return {
+    ticket_types: ticketTypeQueryValue(ticketTypes),
     work_group: workGroup,
     view,
     tab,
@@ -140,6 +144,7 @@ export function taskTableParams({
 }
 
 export function useTasksTable({
+  ticketTypes,
   workGroup,
   view,
   tab,
@@ -175,6 +180,7 @@ export function useTasksTable({
     refetchInterval: countsOnly ? undefined : 60_000,
     path: (slug) => `/api/workspaces/${slug}/tasks/table/`,
     params: taskTableParams({
+      ticketTypes,
       workGroup,
       view,
       tab,
