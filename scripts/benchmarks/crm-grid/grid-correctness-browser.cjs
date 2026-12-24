@@ -58,6 +58,24 @@ const artifacts = path.resolve(process.env.CRM_GRID_ARTIFACTS || "tmp/crm-grid-b
       });
       await page.waitForFunction(() => !!document.querySelector('tbody tr[data-entry-key$="row-0"]'));
       assert.equal(await page.locator(`tbody tr[data-entry-key="${firstId}"] input[type=checkbox]`).isChecked(), true);
+      const focused = page.locator(`tbody tr[data-entry-key="${firstId}"] input[type=checkbox]`);
+      await focused.focus();
+      await scroller.evaluate((node) => {
+        node.scrollTop = node.scrollHeight;
+        node.scrollLeft = -node.scrollWidth;
+      });
+      await page.waitForFunction(() => !!document.querySelector('tbody tr[data-entry-key$="row-99"]'));
+      assert.equal(
+        await focused.evaluate((node) => document.activeElement === node),
+        true,
+        "Scroll lost focused record"
+      );
+      await focused.evaluate((node) => node.blur());
+      await scroller.evaluate((node) => {
+        node.scrollTop = 0;
+        node.scrollLeft = 0;
+      });
+      await page.waitForFunction(() => !!document.querySelector('tbody tr[data-entry-key$="row-0"]'));
       if (!schema) {
         await page.getByRole("button", { name: "تغییر عرض ستون 0", exact: true }).press("ArrowLeft");
         await page.waitForFunction(() =>

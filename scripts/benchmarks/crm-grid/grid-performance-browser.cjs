@@ -36,8 +36,8 @@ const variant = process.argv[2] || "baseline";
         body: '<!doctype html><html lang="fa"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/web.css"></head><body><div id="root"></div><script>window.process={env:{NODE_ENV:"production"}}</script><script src="/fixture.js"></script></body></html>',
       });
     });
-    for (const rows of [25, 50, 100])
-      for (const cols of [10, 20, 50, 100]) {
+    for (const rows of (process.env.CRM_GRID_ROWS || "25,50,100").split(",").map(Number))
+      for (const cols of (process.env.CRM_GRID_COLUMNS || "10,20,50,100").split(",").map(Number)) {
         const samples = [];
         for (let repeat = 0; repeat < 3; repeat++) {
           await page.goto(`https://work-fixture.test/?rows=${rows}&cols=${cols}`, { waitUntil: "networkidle" });

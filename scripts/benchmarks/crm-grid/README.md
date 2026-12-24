@@ -20,6 +20,8 @@ node scripts/benchmarks/crm-grid/work-status-browser.cjs
 
 On Linux/macOS, set the corresponding environment variables with the shell's native syntax. Without `CRM_BROWSER_EXECUTABLE`, Playwright uses its installed Chromium. `CRM_GRID_ARTIFACTS` optionally overrides the ignored default `tmp/crm-grid-browser` output directory. Builders clear only their own output subdirectory. Run builds before timing and run benchmarks serially on an idle machine.
 
+For focused comparisons, `CRM_GRID_ROWS=100` and `CRM_GRID_COLUMNS=20,100` restrict the performance matrix without changing the fixtures or timing method. Omit them to run the complete matrix.
+
 The performance runner executes three first-paint samples for each of 25/50/100 rows × 10/20/50/100 columns and 60 scripted scroll frames per case. It records mounted rows/cells, DOM count, render/text-access counts, first-row delay, long-task blocking, frame P95 and Chromium's approximate JS heap. This is received-data rendering time, not network/API latency. Heap snapshots are not a leak test. Frame times under a headless, rapid jump workload are not a hardware-independent FPS guarantee.
 
 For a before/after comparison, build the old revision's matching grid fixture and UI package in a separate checkout and retain that bundle as `grid-performance-baseline` under the same artifacts directory. The performance runner accepts `baseline` as its argument. Use identical browser, dimensions, data, CSS and timing method. The December 24 report's original baseline was captured before editing revision `9420a4b`.

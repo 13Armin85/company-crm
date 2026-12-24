@@ -25,6 +25,7 @@ from plane.app.services.task_visibility import visible_issues, personal_issue_q
 from plane.app.views.base import BaseAPIView
 from plane.app.services.work_table_serialization import serialize_work_rows
 from plane.app.services.work_groups import filter_work_group, filter_ticket_types
+from plane.app.services.work_table_query import unique_work_rows
 from plane.middleware.performance import performance_call, performance_stage
 from plane.db.models import Issue, IssueActivity, IssueAssignee, Notification, Project, Workspace, TicketRoutingDecision
 
@@ -254,6 +255,7 @@ class TaskTableEndpoint(BaseAPIView):
         if search:
             rows = rows.filter(pk__in=rows.filter(_search(search)).values("pk"))
         rows = performance_call(request, "filtering", apply_filters, rows, column_filters, exclude=options_for, request=request, workspace=slug)
+        rows = unique_work_rows(rows)
         if flat_tabs:
             if include_counts and not options_for:
                 extra["tab_counts"] = performance_call(request, "counts", count_by_filters, rows, tab_filters)

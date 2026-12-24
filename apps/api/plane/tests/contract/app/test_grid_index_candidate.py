@@ -39,7 +39,7 @@ def test_ordered_partial_index_candidate_preserves_the_authorized_page(org):
             data=(result.data["count"],[row["item"]["id"] for row in result.data["results"]])
             if actor not in expected:expected[actor]=data
             assert data==expected[actor]
-            sql=next(q["sql"] for q in queries if q["sql"].startswith("SELECT DISTINCT") and '"issues"' in q["sql"] and "LIMIT 25" in q["sql"])
+            sql=next(q["sql"] for q in queries if q["sql"].startswith("SELECT") and '"issues"' in q["sql"] and "LIMIT 25" in q["sql"])
             with connection.cursor() as cursor:
                 cursor.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+sql)
                 plan=cursor.fetchone()[0][0]

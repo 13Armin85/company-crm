@@ -147,7 +147,7 @@ def test_work_table_scale_and_concurrency_before_after(org):
                     sql = next(
                         q["sql"]
                         for q in captured
-                        if q["sql"].startswith("SELECT DISTINCT") and '"issues"' in q["sql"] and f"LIMIT {page_size}" in q["sql"]
+                        if q["sql"].startswith("SELECT") and '"issues"' in q["sql"] and f"LIMIT {page_size}" in q["sql"]
                     )
                     with connection.cursor() as cursor:
                         cursor.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql)

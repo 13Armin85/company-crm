@@ -24,7 +24,7 @@ def test_history_projection_runs_only_after_the_authorized_page_is_selected(work
     page_queries = [
         q["sql"]
         for q in queries
-        if q["sql"].startswith("SELECT DISTINCT") and '"issues"' in q["sql"] and "LIMIT 25" in q["sql"]
+        if q["sql"].startswith("SELECT") and '"issues"' in q["sql"] and "LIMIT 25" in q["sql"]
     ]
     assert page_queries
     assert all("EXISTS" not in sql.split(" FROM ", 1)[0] for sql in page_queries)

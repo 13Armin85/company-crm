@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { RefObject } from "react";
-import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor } from "@tanstack/react-virtual";
+import { useGridVirtualizers } from "./use-grid-virtualizers";
 
 export type GridTrack = { id: string; width: number; pin?: "left" | "right" | "" };
 
@@ -51,30 +52,34 @@ export function useGridWindow({
     [columns, focus]
   );
   const vertical = rowKeys.length > 20;
-  const rows = useVirtualizer<HTMLDivElement, HTMLTableRowElement>({
-    enabled: vertical,
-    count: rowKeys.length,
-    getScrollElement: () => scrollElement,
-    getItemKey: getRowKey,
-    estimateSize: () => rowHeight,
-    overscan: 4,
-    rangeExtractor: rowRange,
-    initialRect: { width: 1000, height: 640 },
-    measureElement: dynamic ? (element) => element.getBoundingClientRect().height : undefined,
-  });
   const horizontal = columns.length > 12;
-  const cols = useVirtualizer<HTMLDivElement, HTMLTableCellElement>({
-    count: columns.length,
-    getScrollElement: () => scrollElement,
-    horizontal: true,
-    isRtl: true,
-    getItemKey: getColumnKey,
-    estimateSize: (index) => columns[index].width,
-    overscan: 2,
-    rangeExtractor: columnRange,
-    enabled: horizontal,
-    initialRect: { width: 1000, height: 640 },
-  });
+  const { rows, cols } = useGridVirtualizers(
+    {
+      enabled: vertical,
+      count: rowKeys.length,
+      getScrollElement: () => scrollElement,
+      getItemKey: getRowKey,
+      estimateSize: () => rowHeight,
+      overscan: 4,
+      rangeExtractor: rowRange,
+      initialRect: { width: 1000, height: 640 },
+      measureElement: dynamic
+        ? (element, entry) => entry?.borderBoxSize?.[0]?.blockSize ?? element.offsetHeight
+        : undefined,
+    },
+    {
+      count: columns.length,
+      getScrollElement: () => scrollElement,
+      horizontal: true,
+      isRtl: true,
+      getItemKey: getColumnKey,
+      estimateSize: (index) => columns[index].width,
+      overscan: 2,
+      rangeExtractor: columnRange,
+      enabled: horizontal,
+      initialRect: { width: 1000, height: 640 },
+    }
+  );
   const sizes = columns.map((column) => `${column.id}:${column.width}`).join(",");
   useEffect(() => {
     rows.measure();
