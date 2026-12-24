@@ -10,16 +10,17 @@ const fields: ViewField[] = [
   { code: "amount", field_code: "amount", title: "مبلغ", kind: "money" },
   { code: "phase", field_code: "phase", title: "مرحله", kind: "select" },
   { code: "date", field_code: "date", title: "تاریخ", kind: "date" },
-].map((f) => ({
-  ...f,
-  kind: f.kind as ViewField["kind"],
-  options_entity: "sample",
-  config: {},
-  filterable: true,
-  table_visible: true,
-  searchable: true,
-  operators: ["eq"],
-}));
+].map((f) =>
+  Object.assign({}, f, {
+    kind: f.kind as ViewField["kind"],
+    options_entity: "sample",
+    config: {},
+    filterable: true,
+    table_visible: true,
+    searchable: true,
+    operators: ["eq"],
+  })
+);
 const definition: ViewDefinition = {
   version: 1,
   type: "table",
@@ -98,7 +99,7 @@ describe("shared entity views", () => {
         renderCell={(row) => row.title}
       />
     );
-    expect(markup).toContain('aria-rowcount="200"');
+    expect(markup).toContain('aria-rowcount="201"');
     expect(markup).toContain("انتخاب همه رکوردهای این صفحه");
     expect(markup).toContain("row-0");
     expect(markup).not.toContain("row-199");

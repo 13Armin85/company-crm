@@ -103,7 +103,7 @@ def test_member_task_tabs_follow_received_history_and_sent_rules(workspace, crea
     assert names(view="all", tab="history", statuses="Done")[0] == ["finished"]
 
 
-def test_unit_manager_sees_subordinate_tickets_across_project_membership(workspace, create_user):
+def test_unit_manager_sees_subordinate_tickets_only_with_project_membership(workspace, create_user):
     manager = member(workspace, "unit-manager", codes=("Issue.View",))
     subordinate = member(workspace, "unit-subordinate", codes=("Issue.View",))
     unrelated = member(workspace, "unrelated", codes=("Issue.View",))
@@ -119,14 +119,20 @@ def test_unit_manager_sees_subordinate_tickets_across_project_membership(workspa
     response = client.get(f"/api/workspaces/{workspace.slug}/tasks/table/", {"view": "all", "tab": "all", "page": 1})
     assert response.status_code == 200, response.data
     names = {row["item"]["name"] for row in response.data["results"]}
+    assert names == set()
+    assert client.get(f"/api/workspaces/{workspace.slug}/tickets/{managed.id}/core/").status_code == 404
+    ProjectMember.objects.create(workspace=workspace, project=project, member=manager, role=15)
+    response = client.get(f"/api/workspaces/{workspace.slug}/tasks/table/", {"view": "all", "tab": "all", "page": 1})
+    assert response.status_code == 200, response.data
+    names = {row["item"]["name"] for row in response.data["results"]}
     assert "managed-ticket" in names
-    assert "other-ticket" not in names
+    assert "other-ticket" in names
     assert client.get(f"/api/workspaces/{workspace.slug}/tickets/{managed.id}/core/").status_code == 200
     role = UserOrganizationRole.objects.filter(workspace=workspace, user=manager).select_related("role").first().role
     RolePermission.objects.create(role=role, permission=OrganizationPermission.objects.get(workspace=workspace, code="Issue.ViewAll"))
     allowed = client.get(f"/api/workspaces/{workspace.slug}/tasks/table/", {"view": "all"})
     assert allowed.status_code == 200 and "managed-ticket" in str(allowed.data)
-    assert "other-ticket" in str(allowed.data)  # Explicit read-all grant includes every project.
+    assert "other-ticket" in str(allowed.data)  # Read-all still requires project membership.
     assert client.get(f"/api/workspaces/{workspace.slug}/tickets/{managed.id}/core/").status_code == 200
 
 

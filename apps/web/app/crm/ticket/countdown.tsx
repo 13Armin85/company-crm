@@ -1,20 +1,33 @@
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import type { WorkingClock } from "../types";
 
 const listeners = new Set<() => void>();
 let tick = Date.now();
 let timer: ReturnType<typeof setInterval> | undefined;
+const publishTick = () => {
+  tick = Date.now();
+  for (const notify of listeners) notify();
+};
+const visibility = () => {
+  if (timer) {
+    clearInterval(timer);
+    timer = undefined;
+  }
+  if (listeners.size && !document.hidden) {
+    publishTick();
+    timer = setInterval(publishTick, 1000);
+  }
+};
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  if (!timer) {
+  if (listeners.size === 1) {
     tick = Date.now();
-    timer = setInterval(() => {
-      tick = Date.now();
-      for (const notify of listeners) notify();
-    }, 1000);
+    document.addEventListener("visibilitychange", visibility);
+    if (!document.hidden) timer = setInterval(publishTick, 1000);
   }
   return () => {
     listeners.delete(listener);
+    if (!listeners.size) document.removeEventListener("visibilitychange", visibility);
     if (!listeners.size && timer) {
       clearInterval(timer);
       timer = undefined;
@@ -26,18 +39,27 @@ const serverSnapshot = () => 0;
 const idleSubscribe = () => () => {};
 
 export function workingClockSeconds(clock: WorkingClock, now: number) {
-  const sampled = Date.parse(clock.sampled_at);
-  const end = Math.max(sampled, Math.min(now, Date.parse(clock.valid_until)));
+  return preparedClockSeconds(prepareWorkingClock(clock), now);
+}
+export function prepareWorkingClock(clock: WorkingClock) {
+  return {
+    ...clock,
+    sampled: Date.parse(clock.sampled_at),
+    until: Date.parse(clock.valid_until),
+    windows: clock.windows.map(([a, b]) => [Date.parse(a), Date.parse(b)] as const),
+  };
+}
+function preparedClockSeconds(clock: ReturnType<typeof prepareWorkingClock>, now: number) {
+  const sampled = clock.sampled;
+  const end = Math.max(sampled, Math.min(now, clock.until));
   const elapsed = clock.running
-    ? clock.windows.reduce(
-        (sum, [a, b]) => sum + Math.max(0, Math.min(end, Date.parse(b)) - Math.max(sampled, Date.parse(a))),
-        0
-      ) / 1000
+    ? clock.windows.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(end, b) - Math.max(sampled, a)), 0) / 1000
     : 0;
   return Math.floor(clock.seconds + clock.direction * elapsed);
 }
 
-const fa = (value: number) => value.toLocaleString("fa-IR", { useGrouping: false });
+const persianNumber = new Intl.NumberFormat("fa-IR", { useGrouping: false });
+const fa = (value: number) => persianNumber.format(value);
 export function countdownParts(seconds: number) {
   const absolute = Math.abs(seconds);
   const days = Math.floor(absolute / 86400);
@@ -65,16 +87,25 @@ export function TicketCountdown({
   paused?: boolean;
   clock?: WorkingClock | null;
 }) {
+  const prepared = useMemo(() => (clock ? prepareWorkingClock(clock) : undefined), [clock]);
+  const timestamps = useMemo(
+    () => ({
+      target: target ? Date.parse(target) : undefined,
+      started: started ? Date.parse(started) : undefined,
+      stopped: stopped ? Date.parse(stopped) : undefined,
+    }),
+    [target, started, stopped]
+  );
   const now = useSyncExternalStore(
-    active && !stopped && (clock || target || started) ? subscribe : idleSubscribe,
+    active && !stopped && (clock ? clock.running : target || started) ? subscribe : idleSubscribe,
     snapshot,
     serverSnapshot
   );
   if ((!clock && !target && !started) || (!active && !stopped && !clock)) return null;
-  const end = stopped ? Date.parse(stopped) : now;
-  const seconds = clock
-    ? workingClockSeconds(clock, now || Date.parse(clock.sampled_at))
-    : Math.floor((target ? Date.parse(target) - end : end - Date.parse(started!)) / 1000);
+  const end = timestamps.stopped ?? now;
+  const seconds = prepared
+    ? preparedClockSeconds(prepared, now || prepared.sampled)
+    : Math.floor((timestamps.target != null ? timestamps.target - end : end - timestamps.started!) / 1000);
   const parts = countdownParts(Number.isFinite(seconds) ? seconds : 0);
   const text = clock
     ? `${seconds < 0 ? "−" : ""}${Math.floor(Math.abs(seconds) / 3600)}:${String(Math.floor(Math.abs(seconds) / 60) % 60).padStart(2, "0")}:${String(Math.abs(seconds) % 60).padStart(2, "0")}`

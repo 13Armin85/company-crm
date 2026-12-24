@@ -6,14 +6,14 @@ only its visible page, so serialization never expands record scope.
 
 from django.db.models import Prefetch, Value, BooleanField
 from plane.db.models import Issue, IssueAssignee, State, Workspace, WorkspaceTask
-from plane.app.serializers.personal_work import PersonalIssueSerializer
-from plane.app.serializers.workspace_task import WorkspaceTaskSerializer
+from .work_table_dto import ProjectTableSerializer, StandaloneTableSerializer, TablePeople
 
 
 def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history=None):
     from .ticket_core import category_of, deadline_badges
 
     ids = [row.id for row in chunk]
+    table_context = {"user_id": user.id, "table_people": TablePeople()}
     project_items = {
         row.id: row
         for row in Issue.objects.filter(id__in=ids, project__isnull=False)
@@ -34,7 +34,7 @@ def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history
             item.was_assigned_to_me = flags[item.id]
     project_data = {
         str(item["id"]): item
-        for item in PersonalIssueSerializer(list(project_items.values()), many=True, context={"user_id": user.id}).data
+        for item in ProjectTableSerializer(list(project_items.values()), many=True, context=table_context).data
     }
     for state in (
         State.objects.filter(workspace__slug=slug, project_id__in={item.project_id for item in project_items.values()})
@@ -60,7 +60,7 @@ def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history
             task.was_assigned_to_me = flags[task.id]
     task_data = {
         str(item["id"]): {**item, "archived": bool(task.archived_at)}
-        for item, task in zip(WorkspaceTaskSerializer(tasks, many=True).data, tasks)
+        for item, task in zip(StandaloneTableSerializer(tasks, many=True, context=table_context).data, tasks)
     }
     # Older administrative forms stored the selected project as a custom value.
     # Present that context without changing native scope, workflow or access.

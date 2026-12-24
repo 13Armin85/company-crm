@@ -321,7 +321,8 @@ describe("member task pages", () => {
       expect(html).toContain("تنظیم جدول");
       for (const item of WORK_LIST_TABS) expect(html).toContain(item.label);
       expect(html).not.toContain('aria-label="فیلترهای آماده تیکت"');
-      expect(html).toContain("تاریخ ایجاد تیکت");
+      expect(html).toContain('data-grid-virtual="true"');
+      expect(html).toContain('aria-colcount="13"');
       expect(html).toContain("مهلت انجام");
       expect(html).toContain("فیلتر");
     } finally {

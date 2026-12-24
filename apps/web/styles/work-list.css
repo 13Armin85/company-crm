@@ -4,6 +4,18 @@
   padding: 0;
   overflow: hidden;
 }
+.work-status-lazy-trigger {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.work-status-lazy-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
 .work-group-tabs {
   display: flex;
   flex-wrap: wrap;

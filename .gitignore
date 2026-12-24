@@ -114,6 +114,9 @@ temp/
 scripts/
 !/scripts/
 /scripts/*
+!/scripts/benchmarks/
+/scripts/benchmarks/*
+!/scripts/benchmarks/crm-grid/
 !/scripts/crm_sync/
 !packages/i18n/scripts/
 

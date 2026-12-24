@@ -308,7 +308,7 @@ describe("native form customization", () => {
       },
     };
     client.setQueryData(["entity-engine", slug, "surface", "surfaces/roles/"], data);
-    client.setQueryData(["entity-engine", slug, "surface-values", "roles", id, "labels"], {
+    client.setQueryData(["entity-engine", slug, "surface-values", "roles", id, "labels", { table_scope: "" }], {
       values: { [id]: { score: 7 } },
       labels: {},
     });

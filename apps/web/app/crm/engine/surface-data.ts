@@ -10,7 +10,13 @@ export function useSurfaceValues(code: string, ids: string[], columns?: string[]
   return { ...query, data: query.data?.values };
 }
 
-export function useSurfaceData(code: string, ids: string[], columns?: string[], includeLabels = false) {
+export function useSurfaceData(
+  code: string,
+  ids: string[],
+  columns?: string[],
+  includeLabels = false,
+  tableScope?: string
+) {
   const slug = useEngineSlug();
   // eslint-disable-next-line unicorn/no-array-sort -- Sort a private copy for browsers without toSorted.
   const key = [...new Set(ids)].sort().join(",");
@@ -26,23 +32,29 @@ export function useSurfaceData(code: string, ids: string[], columns?: string[], 
       key,
       ...(projection ? [projection] : []),
       ...(includeLabels ? ["labels"] : []),
+      ...(tableScope !== undefined ? [{ table_scope: tableScope }] : []),
     ],
-    enabled: Boolean(slug && key && code),
+    enabled: Boolean(slug && key && code) && tableScope !== "",
     queryFn: async ({ signal }): Promise<SurfaceData> => {
       const batches = identifierBatches(key.split(","));
+      const projections = projection
+        ? identifierBatches(projection.split(","), 80).map((batch) => batch.join(","))
+        : [undefined];
       const responses = await Promise.all(
-        batches.map(
-          async (batch) =>
-            (
-              await api.get(`${enginePath(slug)}/surfaces/${code}/values/`, {
-                params: {
-                  ids: batch.join(","),
-                  columns: projection,
-                  ...(includeLabels ? { include_labels: true } : {}),
-                },
-                signal,
-              })
-            ).data as SurfaceData
+        batches.flatMap((batch) =>
+          projections.map(
+            async (columnProjection) =>
+              (
+                await api.get(`${enginePath(slug)}/surfaces/${code}/values/`, {
+                  params: {
+                    ids: batch.join(","),
+                    columns: columnProjection,
+                    ...(includeLabels ? { include_labels: true } : {}),
+                  },
+                  signal,
+                })
+              ).data as SurfaceData
+          )
         )
       );
       return mergeSurfaceData(responses);

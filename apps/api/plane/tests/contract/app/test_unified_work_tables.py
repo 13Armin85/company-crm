@@ -1,5 +1,5 @@
 import pytest
-from plane.db.models import OrganizationPermission, RolePermission, UserOrganizationRole, UserPermissionException, Project, State
+from plane.db.models import OrganizationPermission, RolePermission, UserOrganizationRole, UserPermissionException, Project, ProjectMember, State
 from plane.app.services.access_control import get_effective_permissions
 from plane.app.services.surface_config import canonical_work_columns
 from .test_ticket_five import org, ticket, grant, client_for
@@ -15,6 +15,7 @@ def test_read_all_grant_enables_base_read_and_regular_user_route_without_admin(o
     access = get_effective_permissions(user, workspace)
     assert not access["is_admin"] and {"Issue.View", "Issue.ViewAll"} <= set(access["permissions"])
     project = Project.objects.create(workspace=workspace, name="Visible by explicit grant", identifier="GRNT")
+    ProjectMember.objects.create(workspace=workspace, project=project, member=user, role=15)
     state = State.objects.create(workspace=workspace, project=project, name="در حال انجام", group="started")
     issue = ticket(org, project=project, state=state)
     base = f"/api/workspaces/{workspace.slug}/"

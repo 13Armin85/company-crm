@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { HTMLAttributes, PointerEvent, TableHTMLAttributes } from "react";
+import type { HTMLAttributes, PointerEvent, TableHTMLAttributes, RefObject } from "react";
 
 export function ScrollableTable(props: TableHTMLAttributes<HTMLTableElement>) {
   return (
@@ -10,7 +10,12 @@ export function ScrollableTable(props: TableHTMLAttributes<HTMLTableElement>) {
 }
 
 /** Keeps a wide table within its page; touch, keyboard, scrollbar and mouse drag all work. */
-export function TableScroll({ children, className = "", ...props }: HTMLAttributes<HTMLDivElement>) {
+export function TableScroll({
+  children,
+  className = "",
+  scrollRef,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & { scrollRef?: RefObject<HTMLDivElement | null> }) {
   const root = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
@@ -24,7 +29,7 @@ export function TableScroll({ children, className = "", ...props }: HTMLAttribut
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
     return () => observer.disconnect();
-  }, [children]);
+  }, []);
   const finish = (event: PointerEvent<HTMLDivElement>) => {
     if (drag.current) suppressClick.current = drag.current.moved;
     drag.current = null;
@@ -41,7 +46,10 @@ export function TableScroll({ children, className = "", ...props }: HTMLAttribut
       )}
       <div
         {...props}
-        ref={root}
+        ref={(element) => {
+          root.current = element;
+          if (scrollRef) scrollRef.current = element;
+        }}
         className={`horizontal-table-scroll ${className}`}
         style={{ minWidth: 0, maxWidth: "100%", overflow: "auto", ...props.style }}
         role="region"

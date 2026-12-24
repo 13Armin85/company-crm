@@ -1,7 +1,8 @@
 import { projectStateForStatus } from "../issue-status";
 /** Hooks for work items: project issues and workspace tasks share one Issue model. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Issue, Status } from "../types";
+import { updateCachedWork, rollbackCachedWork } from "../table-cache";
+import type { Issue, Member, Status } from "../types";
 import { api, toastError, toastSuccess, unwrap, useSlug } from "./client";
 import { mapIssue, mapState, mapWorkspaceTask } from "./mappers";
 import { statusFa } from "../utils";
@@ -134,10 +135,17 @@ export const useUpdateIssueStatus = (slug: string) => {
         await api.patch(`/api/workspaces/${slug}/tasks/${issue.id}/`, { status: nativeValue || rawStatus });
         return { issue, status };
       }
-      const states = unwrap<Record<string, unknown>[]>(
-        (await api.get(`/api/workspaces/${slug}/projects/${issue.projectId}/states/`)).data
-      ).map(mapState);
-      const target = projectStateForStatus(states, status, nativeValue);
+      const known =
+        nativeValue && issue.statusOptions?.some((option) => option.id === nativeValue && option.status === status);
+      const target = known
+        ? { id: nativeValue }
+        : projectStateForStatus(
+            unwrap<Record<string, unknown>[]>(
+              (await api.get(`/api/workspaces/${slug}/projects/${issue.projectId}/states/`)).data
+            ).map(mapState),
+            status,
+            nativeValue
+          );
       if (!target)
         throw new Error(
           `پروژهٔ «${issue.projectName || issue.projectIdentifier}» وضعیتی از نوع «${statusFa[status]}» ندارد؛ در تنظیمات پروژه، بخش وضعیت‌ها، آن را اضافه کنید یا کار را به ستون دیگری ببرید.`
@@ -149,7 +157,7 @@ export const useUpdateIssueStatus = (slug: string) => {
     },
     onMutate: async ({ issue, status, nativeValue }) => {
       await client.cancelQueries({ queryKey: ["issues", slug] });
-      const snapshots = client.getQueriesData<Issue[]>({ queryKey: ["issues", slug] });
+      const snapshots = client.getQueriesData<unknown>({ queryKey: ["issues", slug] });
       // Project boards group cards by state id, so move that too or the card snaps back until refetch.
       const moved =
         issue.scope === "project" && nativeValue
@@ -163,13 +171,18 @@ export const useUpdateIssueStatus = (slug: string) => {
           : issue.scope === "workspace" && nativeValue
             ? { status, statusCode: nativeValue, statusLabel: WORK_STATUS_LABELS[nativeValue] }
             : { status };
-      client.setQueriesData<Issue[]>({ queryKey: ["issues", slug] }, (old) =>
-        Array.isArray(old) ? old.map((item) => (item.id === issue.id ? { ...item, ...moved } : item)) : old
+      client.setQueriesData<unknown>({ queryKey: ["issues", slug] }, (old: unknown) =>
+        updateCachedWork(old, issue.id, (item) => ({ ...item, ...moved }))
       );
-      return { snapshots };
+      const optimistic = client.getQueriesData<unknown>({ queryKey: ["issues", slug] });
+      return { snapshots, optimistic };
     },
-    onError: (error, _variables, context) => {
-      context?.snapshots.forEach(([key, value]) => client.setQueryData(key, value));
+    onError: (error, variables, context) => {
+      context?.snapshots.forEach(([key, value], index) =>
+        client.setQueryData(key, (current: unknown) =>
+          rollbackCachedWork(current, value, context.optimistic[index]?.[1], variables.issue.id)
+        )
+      );
       toastError(error, "تغییر وضعیت ذخیره نشد");
     },
     onSuccess: () => toastSuccess("تغییرات با موفقیت انجام شد"),
@@ -208,6 +221,21 @@ export const useReassignIssue = (slug: string) => {
   return useMutation({
     mutationFn: ({ issue, assigneeId }: { issue: Issue; assigneeId: string }) =>
       api.post(`/api/workspaces/${slug}/tickets/${issue.id}/refer/`, { user_id: assigneeId, reason: "" }),
+    onMutate: async ({ issue, assigneeId }) => {
+      const candidates = client
+        .getQueriesData<unknown>({ queryKey: ["members", slug] })
+        .flatMap(([, data]) => (Array.isArray(data) ? data : []));
+      const assignee = candidates.find(
+        (candidate): candidate is Member => candidate?.id === assigneeId && typeof candidate.displayName === "string"
+      );
+      if (!assignee) return undefined;
+      await client.cancelQueries({ queryKey: ["issues", slug] });
+      const snapshots = client.getQueriesData<unknown>({ queryKey: ["issues", slug] });
+      client.setQueriesData<unknown>({ queryKey: ["issues", slug] }, (data: unknown) =>
+        updateCachedWork(data, issue.id, (row) => ({ ...row, assignee, assignees: [assignee] }))
+      );
+      return { snapshots, optimistic: client.getQueriesData<unknown>({ queryKey: ["issues", slug] }) };
+    },
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["issues", slug] });
       client.invalidateQueries({ queryKey: ["task-history", slug] });
@@ -220,6 +248,13 @@ export const useReassignIssue = (slug: string) => {
       client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
       client.invalidateQueries({ queryKey: ["notifications", slug] });
     },
-    onError: (error) => toastError(error, "انتقال کار انجام نشد"),
+    onError: (error, variables, context) => {
+      context?.snapshots.forEach(([key, value], index) =>
+        client.setQueryData(key, (current: unknown) =>
+          rollbackCachedWork(current, value, context.optimistic[index]?.[1], variables.issue.id)
+        )
+      );
+      toastError(error, "انتقال کار انجام نشد");
+    },
   });
 };

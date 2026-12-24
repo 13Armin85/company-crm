@@ -39,6 +39,8 @@
     "@plane/types": "workspace:*",
     "@plane/utils": "workspace:*",
     "@popperjs/core": "catalog:",
+    "@tanstack/react-table": "catalog:",
+    "@tanstack/react-virtual": "catalog:",
     "clsx": "catalog:",
     "jalaali-js": "catalog:",
     "lodash-es": "catalog:",

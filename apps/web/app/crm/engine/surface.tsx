@@ -6,8 +6,9 @@ export { useSurfaceValues } from "./surface-data";
 export { useSurfaceTransport } from "./surface-transport";
 export { SurfaceFieldValue } from "./surface-field-value";
 import { ScrollableTable } from "@plane/ui";
+import { tableAccessScope } from "../table-cache";
 import { ErrorNotice } from "../error-state";
-import { Children, cloneElement, isValidElement, useContext, useEffect, useState } from "react";
+import { Children, cloneElement, isValidElement, useContext, useEffect, useMemo, useState } from "react";
 import type { CSSProperties, FormEvent, FormHTMLAttributes, ReactElement, ReactNode } from "react";
 import { QueryClientContext, useIsFetching } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -379,7 +380,17 @@ const surfaceRowId = (row: ReactElement) =>
     .split("$")
     .at(-1) || "";
 
+export type NativeTableData = {
+  version?: unknown;
+  rows: { id: string }[];
+  columns: { field: string; title: string }[];
+  render: (id: string, field: string) => ReactNode;
+  text: (id: string, field: string) => string;
+  rowClassName?: (id: string) => string | undefined;
+  cellClassName?: (id: string, field: string) => string | undefined;
+};
 type SurfaceTableProps = {
+  data?: NativeTableData;
   selection?: {
     ids: string[];
     onChange: (ids: string[]) => void;
@@ -392,7 +403,7 @@ type SurfaceTableProps = {
   code: string;
   dynamicColumns?: boolean;
   toolbar?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
 } & React.TableHTMLAttributes<HTMLTableElement>;
 
 export function visibleSurfaceColumns(available: string[], provided: string[], hidden: string[], dynamic: boolean) {
@@ -432,13 +443,40 @@ export function SurfaceTable(props: SurfaceTableProps) {
     onExport: _onExport,
     renderFieldCell: _renderFieldCell,
     selection: _selection,
+    data,
     ...tableProps
   } = props;
+  if (data)
+    return (
+      <ScrollableTable {...tableProps}>
+        <thead>
+          <tr>
+            {data.columns.map((column) => (
+              <th key={column.field} scope="col">
+                {column.title}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.rows.map((row) => (
+            <tr key={row.id} className={data.rowClassName?.(row.id)}>
+              {data.columns.map((column) => (
+                <td key={column.field} className={data.cellClassName?.(row.id, column.field)}>
+                  {data.render(row.id, column.field)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </ScrollableTable>
+    );
   return <ScrollableTable {...tableProps} />;
 }
 
 function ConnectedTable({
   code,
+  data,
   dynamicColumns = false,
   toolbar,
   children,
@@ -455,16 +493,35 @@ function ConnectedTable({
     { data: access } = useWorkspaceAccess();
   const engineCode = config.data?.engine || ({ users: "user", units: "unit" } as Record<string, string>)[code];
   const [summaryId, setSummaryId] = useState<string | null>(null);
-  const elements = Children.toArray(children).filter(isValidElement) as ReactElement<{ children?: ReactNode }>[];
+  const elements = useMemo(
+    () => Children.toArray(children).filter(isValidElement) as ReactElement<{ children?: ReactNode }>[],
+    [children]
+  );
   const head = elements.find((element) => element.type === "thead"),
     body = elements.find((element) => element.type === "tbody");
   const headerRow = Children.toArray(head?.props.children).find(isValidElement) as
     | ReactElement<{ children?: ReactNode }>
     | undefined;
   const headings = Children.toArray(headerRow?.props.children);
-  const rows = Children.toArray(body?.props.children).filter(isValidElement) as ReactElement<{
-    children?: ReactNode;
-  }>[];
+  const nativeDataRows = data?.rows;
+  const rows = useMemo<
+    { id: string; source?: { id: string }; element?: ReactElement<{ children?: ReactNode; className?: string }> }[]
+  >(
+    () =>
+      nativeDataRows
+        ? nativeDataRows.map((source) => ({
+            id: source.id,
+            source,
+            element: undefined as ReactElement<{ children?: ReactNode; className?: string }> | undefined,
+          }))
+        : (
+            Children.toArray(body?.props.children).filter(isValidElement) as ReactElement<{
+              children?: ReactNode;
+              className?: string;
+            }>[]
+          ).map((element) => ({ id: surfaceRowId(element), element, source: undefined })),
+    [nativeDataRows, body]
+  );
   const [activeTab, setActiveTab] = useState("");
   const [ownTabs, setOwnTabs] = useLocalTabs(code);
   const [columnChoicesByTab, setColumnChoicesByTab] = useTabColumnChoices(code);
@@ -483,7 +540,14 @@ function ConnectedTable({
         ? ""
         : visibleTabs[0]?.id || "";
   const selectedTab = tabs.find((tab) => tab.id === currentTab);
-  const providedColumns = headings.map((h) => canonicalSurfaceColumn(code, `native:${textOf(h) || "عملیات"}`));
+  const providedColumns = data
+    ? data.columns.map((column) => canonicalSurfaceColumn(code, column.field))
+    : headings.map((h) => canonicalSurfaceColumn(code, `native:${textOf(h) || "عملیات"}`));
+  const nativeCells = useMemo(
+    () => new Map(rows.map((row) => [row.id, Children.toArray(row.element?.props.children)])),
+    [rows]
+  );
+  const nativeCell = (id: string, field: string) => nativeCells.get(id)?.[providedColumns.indexOf(field)];
   const configuredTitle = config.data?.schema.fields.find((field) => field.code === "title")?.title;
   const nativeColumnTitle = (column: string) =>
     column === "native:عنوان کار" && configuredTitle ? configuredTitle : column.slice("native:".length);
@@ -501,17 +565,23 @@ function ConnectedTable({
     workTable ? [] : columnChoicesByTab.find((item) => item.tabId === activeColumnKey)?.hidden || []
   );
   const columns = visibleSurfaceColumns(availableColumns, providedColumns, hiddenColumns, dynamicColumns);
-  const fields: (SchemaField & { options_surface?: string })[] = config.data?.table_fields || [
-    ...(config.data?.schema.fields || []),
-    ...(config.data?.engine_fields || []),
-  ];
+  const fields = useMemo<(SchemaField & { options_surface?: string })[]>(
+    () => config.data?.table_fields || [...(config.data?.schema.fields || []), ...(config.data?.engine_fields || [])],
+    [config.data]
+  );
+  const fieldMap = useMemo(() => new Map(fields.map((field) => [field.code, field])), [fields]);
   const tableData = useSurfaceData(
     code,
-    columns.some((c) => !c.startsWith("native:")) ? rows.map(surfaceRowId) : [],
+    columns.some((c) => !c.startsWith("native:")) ? rows.map((row) => row.id) : [],
     workValueColumns(code, columns, fields),
-    true
+    true,
+    tableAccessScope(currentUser?.id, access)
   );
   const values = { ...tableData, data: tableData.data?.values };
+  const cellRenderVersion = useMemo(
+    () => ({ fields, labels: tableData.data?.labels, version: data?.version, loading: tableData.isFetching }),
+    [fields, tableData.data?.labels, data?.version, tableData.isFetching]
+  );
   const columnChoices = [
     ...new Set(
       [
@@ -538,7 +608,7 @@ function ConnectedTable({
           code={engineCode}
           id={summaryId}
           viewId=""
-          rows={rows.map((row) => ({ id: surfaceRowId(row) }))}
+          rows={rows.map((row) => ({ id: row.id }))}
           onSelect={setSummaryId}
         />
       )}
@@ -631,6 +701,10 @@ function ConnectedTable({
           key={`${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
           storageKey={`crm-main-grid:${slug}:${currentUser?.id || "pending"}:${code}:${activeColumnKey}`}
           tableClassName={props.className}
+          cellVersion={(row, field) =>
+            field.startsWith("native:") ? (row.source ?? row.element) : values.data?.[row.id]
+          }
+          renderVersion={cellRenderVersion}
           allowExport={access?.can("Export.Data") === true}
           onExport={onExport}
           exportLoading={values.isFetching || labelsLoading}
@@ -639,10 +713,11 @@ function ConnectedTable({
             title: columnChoices.find((choice) => choice.id === column)?.title || column.slice(column.indexOf(":") + 1),
             width: column === "native:عملیات" ? 100 : column.includes("عنوان") || column.includes("نام") ? 280 : 180,
           }))}
-          rows={rows.map((element) => ({ id: surfaceRowId(element), element }))}
-          rowClassName={(row) => (row.element.props as { className?: string }).className}
+          rows={rows}
+          rowClassName={(row) => data?.rowClassName?.(row.id) ?? row.element?.props.className}
           cellClassName={(row, field) => {
-            const cell = Children.toArray(row.element.props.children)[providedColumns.indexOf(field)];
+            if (data) return data.cellClassName?.(row.id, field);
+            const cell = nativeCell(row.id, field);
             return isValidElement<{ className?: string }>(cell) ? cell.props.className : undefined;
           }}
           cellText={(row, column) => {
@@ -650,10 +725,11 @@ function ConnectedTable({
               const name = column.slice(column.indexOf(":") + 1);
               const value = values.data?.[row.id]?.[name];
               const names = tableData.data?.labels?.[name];
-              const field = fields.find((item) => item.code === name);
+              const field = fieldMap.get(name);
               return field ? surfaceValueText(field, value, names) : plainText(value);
             }
-            const cell = Children.toArray(row.element.props.children)[providedColumns.indexOf(column)];
+            if (data) return data.text(row.id, column);
+            const cell = nativeCell(row.id, column);
             const content = textOf(cell);
             if (content) return content;
             const child = isValidElement<{ children?: ReactNode }>(cell)
@@ -665,7 +741,7 @@ function ConnectedTable({
           }}
           renderGroupLabel={(row, column) => {
             const name = column.slice(column.indexOf(":") + 1);
-            const field = fields.find((item) => item.code === name);
+            const field = fieldMap.get(name);
             if (
               !column.startsWith("native:") &&
               field &&
@@ -683,7 +759,8 @@ function ConnectedTable({
                 />
               );
             if (!column.startsWith("native:")) return plainText(values.data?.[row.id]?.[name]) || "بدون مقدار";
-            const cell = Children.toArray(row.element.props.children)[providedColumns.indexOf(column)];
+            if (data) return data.text(row.id, column);
+            const cell = nativeCell(row.id, column);
             const content = textOf(cell);
             if (content) return content;
             const child = isValidElement<{ children?: ReactNode }>(cell)
@@ -696,13 +773,13 @@ function ConnectedTable({
           onRowClick={engineCode ? (row) => setSummaryId(row.id) : undefined}
           renderCell={(row, column) => {
             if (column.field.startsWith("native:")) {
-              const index = providedColumns.indexOf(column.field);
-              const cell = Children.toArray(row.element.props.children)[index];
+              if (data) return data.render(row.id, column.field);
+              const cell = nativeCell(row.id, column.field);
               if (!isValidElement<{ children?: ReactNode; className?: string }>(cell)) return "—";
               return <div className={cell.props.className}>{cell.props.children}</div>;
             }
             const name = column.field.slice(column.field.indexOf(":") + 1);
-            const field = fields.find((item) => item.code === name);
+            const field = fieldMap.get(name);
             const customCell = field ? renderFieldCell?.(row.id, field) : undefined;
             if (customCell !== undefined) return customCell;
             return field ? (

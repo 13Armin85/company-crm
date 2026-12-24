@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { DataGrid, GridGap } from "./data-grid/data-grid";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 export interface SchemaGridColumn {
@@ -47,20 +48,19 @@ export function SchemaDataGrid<T extends { id: string }>({
   rowClassName,
   fillHeight = false,
 }: SchemaDataGridProps<T>) {
-  const [scroll, setScroll] = useState(0),
-    [drag, setDrag] = useState("");
+  const [drag, setDrag] = useState("");
   const [resizing, setResizing] = useState<Record<string, number>>({});
   const container = useRef<HTMLDivElement>(null);
+  const stopResize = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopResize.current?.(), []);
   const [containerWidth, setContainerWidth] = useState(0);
-  const [containerHeight, setContainerHeight] = useState(0);
-  const [rowHeights, setRowHeights] = useState<Record<string, number>>({});
+
   const rowIdentity = rows.map((row) => row.id).join(",");
   useEffect(() => {
     const element = container.current;
     if (!element) return;
     const observer = new ResizeObserver(() => {
       setContainerWidth(element.clientWidth);
-      setContainerHeight(element.clientHeight);
     });
     observer.observe(element);
     setContainerWidth(element.clientWidth);
@@ -85,47 +85,29 @@ export function SchemaDataGrid<T extends { id: string }>({
     pinnedWidth + selectionWidth > containerWidth - Math.min(160, containerWidth * 0.4);
   const overflowing = containerWidth > 0 && totalWidth + selectionWidth > containerWidth + 1;
   const template = `${selectable ? "44px " : ""}${ordered.map((c) => `${width(c)}px`).join(" ")}`;
-  const entries: { row: T; group?: string; key: string }[] = [];
-  rows.forEach((row, index) => {
-    const key = groupKey?.(row);
-    if (groupKey && (index === 0 || key !== groupKey(rows[index - 1])))
-      entries.push({ row, group: key || "null", key: `group:${key}:${row.id}` });
-    entries.push({ row, key: `row:${row.id}` });
-  });
-  // Measure natural row heights so wrapping never hides data. Keep the window
-  // bounded even when a page contains long text, multiple badges or groups.
-  const offsets = [0];
-  for (const entry of entries) offsets.push(offsets[offsets.length - 1] + (rowHeights[entry.key] || rowHeight));
-  const first = entries.findIndex((_, index) => offsets[index + 1] > scroll);
-  const start = Math.max(0, (first < 0 ? entries.length - 1 : first) - 5);
-  let end = start;
-  while (end < entries.length && offsets[end] < scroll + Math.min(height, containerHeight || height)) end++;
-  end = Math.min(entries.length, end + 6);
-  useEffect(() => {
-    const element = container.current;
-    if (!element) return;
-    const observer = new ResizeObserver((observations) => {
-      setRowHeights((previous) => {
-        let next = previous;
-        for (const { target } of observations) {
-          const key = (target as HTMLElement).dataset.entryKey;
-          const measured = Math.ceil(target.getBoundingClientRect().height);
-          if (key && measured > 0 && previous[key] !== measured) {
-            if (next === previous) next = { ...previous };
-            next[key] = measured;
-          }
-        }
-        return next;
-      });
+  const entries = useMemo(() => {
+    const result: { row: T; group?: string; key: string }[] = [];
+    let previous: string | undefined;
+    rows.forEach((row) => {
+      const key = groupKey?.(row);
+      if (groupKey && (result.length === 0 || key !== previous))
+        result.push({ row, group: key || "null", key: `group:${key}:${row.id}` });
+      result.push({ row, key: `row:${row.id}` });
+      previous = key;
     });
-    element.querySelectorAll("tbody tr[data-entry-key]").forEach((row) => observer.observe(row));
-    return () => observer.disconnect();
-  }, [rows, start, end]);
+    return result;
+  }, [rows, groupKey]);
   useEffect(() => {
     if (container.current) container.current.scrollTop = 0;
-    setScroll(0);
-    setRowHeights({});
   }, [rowIdentity, rowHeight]);
+  const tracks = [
+    ...(selectable ? [{ id: "__selection", width: selectionWidth, pin: "right" as const }] : []),
+    ...ordered.map((column) => ({
+      id: column.field,
+      width: width(column),
+      pin: pinsSuspended ? ("" as const) : column.pin,
+    })),
+  ];
   const style: CSSProperties = {
     gridTemplateColumns: template,
     minWidth: selectionWidth + totalWidth,
@@ -163,11 +145,19 @@ export function SchemaDataGrid<T extends { id: string }>({
         tabIndex={0}
         dir="rtl"
         style={{ maxHeight: `min(${height}px, 70dvh)`, height: fillHeight ? `min(${height}px, 70dvh)` : undefined }}
-        onScroll={(event) => setScroll(event.currentTarget.scrollTop)}
       >
-        <table role="grid" aria-label="رکوردها" aria-rowcount={rows.length} style={{ minWidth: style.minWidth }}>
-          <thead>
-            <tr style={style}>
+        <DataGrid
+          rows={entries}
+          columns={tracks}
+          getRowId={(entry) => entry.key}
+          scrollRef={container}
+          rowHeight={rowHeight}
+          dynamicRowHeight
+          role="grid"
+          aria-label="رکوردها"
+          style={{ minWidth: style.minWidth }}
+          renderHeader={(slots) => (
+            <tr style={{ ...style, gridTemplateColumns: slots.map((slot) => `${slot.width}px`).join(" ") }}>
               {selectable && (
                 <th className="schema-grid-selection">
                   <input
@@ -184,165 +174,185 @@ export function SchemaDataGrid<T extends { id: string }>({
                   />
                 </th>
               )}
-              {ordered.map((column) => (
-                <th
-                  scope="col"
-                  data-column={column.field}
-                  key={column.field}
-                  style={pinned(column, {}, "var(--schema-grid-header)")}
-                  draggable
-                  onDragStart={() => setDrag(column.field)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const next = columns.filter((c) => c.field !== drag),
-                      source = columns.find((c) => c.field === drag);
-                    if (source) {
-                      next.splice(
-                        next.findIndex((c) => c.field === column.field),
-                        0,
-                        source
-                      );
-                      onColumnsChange(next);
-                    }
-                    setDrag("");
-                  }}
-                >
-                  <span className="schema-grid-column-title">{column.title}</span>
-                  <button
-                    type="button"
-                    className="schema-grid-resizer"
-                    aria-label={`تغییر عرض ${column.title}`}
-                    onKeyDown={(e) => {
-                      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                        e.preventDefault();
-                        onColumnsChange(
-                          columns.map((c) =>
-                            c.field === column.field
-                              ? {
-                                  ...c,
-                                  width: Math.min(800, Math.max(80, c.width + (e.key === "ArrowLeft" ? 20 : -20))),
-                                }
-                              : c
-                          )
+              {slots.map((slot) => {
+                if (slot.gap) return <GridGap key={`gap:${slot.index}`} width={slot.width} header />;
+                if (selectable && slot.index === 0) return null;
+                const column = ordered[slot.index - (selectable ? 1 : 0)];
+                return (
+                  <th
+                    scope="col"
+                    data-column={column.field}
+                    key={column.field}
+                    style={pinned(column, {}, "var(--schema-grid-header)")}
+                    draggable
+                    onDragStart={() => setDrag(column.field)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const next = columns.filter((c) => c.field !== drag),
+                        source = columns.find((c) => c.field === drag);
+                      if (source) {
+                        next.splice(
+                          next.findIndex((c) => c.field === column.field),
+                          0,
+                          source
                         );
+                        onColumnsChange(next);
                       }
-                    }}
-                    onPointerDown={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      const origin = event.clientX,
-                        initial = column.width;
-                      let latest = initial;
-                      const move = (e: PointerEvent) => {
-                        latest = Math.min(800, Math.max(80, initial + origin - e.clientX));
-                        setResizing({ [column.field]: latest });
-                      };
-                      const done = () => {
-                        document.removeEventListener("pointermove", move);
-                        document.removeEventListener("pointerup", done);
-                        setResizing({});
-                        onColumnsChange(columns.map((c) => (c.field === column.field ? { ...c, width: latest } : c)));
-                      };
-                      document.addEventListener("pointermove", move);
-                      document.addEventListener("pointerup", done, { once: true });
+                      setDrag("");
                     }}
                   >
-                    ⋮
-                  </button>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {start > 0 && (
-              <tr aria-hidden="true">
-                <td colSpan={ordered.length + (selectable ? 1 : 0)} style={{ height: offsets[start], padding: 0 }} />
-              </tr>
-            )}
-            {entries.slice(start, end).map(({ row, group, key }, index) =>
-              group !== undefined ? (
-                <tr key={key} data-entry-key={key} style={{ ...style, gridTemplateColumns: "1fr", minHeight: 64 }}>
-                  <td colSpan={ordered.length + (selectable ? 1 : 0)} className="schema-grid-group">
-                    {groupLabel?.(group) || group}
-                  </td>
-                </tr>
-              ) : (
-                <tr
-                  key={key}
-                  data-entry-key={key}
-                  className={rowClassName?.(row)}
-                  aria-rowindex={start + index + 2}
-                  tabIndex={onRowClick ? 0 : undefined}
-                  onClick={(event) => {
-                    if (
-                      !(event.target as HTMLElement).closest(
-                        "a,button,input,select,textarea,[role='button'],[role='menuitem']"
-                      )
-                    )
-                      onRowClick?.(row);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
-                      event.preventDefault();
-                      onRowClick?.(row);
-                    }
-                  }}
-                  style={{ ...style, ...rowStyle?.(row), minHeight: rowHeight }}
-                >
-                  {selectable && (
-                    <td className="schema-grid-selection">
-                      <input
-                        aria-label={`انتخاب رکورد ${(rows.indexOf(row) + 1).toLocaleString("fa-IR")}`}
-                        type="checkbox"
-                        checked={selected.includes(row.id)}
-                        onChange={(e) =>
-                          onSelect(e.target.checked ? [...selected, row.id] : selected.filter((id) => id !== row.id))
+                    <span className="schema-grid-column-title">{column.title}</span>
+                    <button
+                      type="button"
+                      className="schema-grid-resizer"
+                      aria-label={`تغییر عرض ${column.title}`}
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                          e.preventDefault();
+                          onColumnsChange(
+                            columns.map((c) =>
+                              c.field === column.field
+                                ? {
+                                    ...c,
+                                    width: Math.min(800, Math.max(80, c.width + (e.key === "ArrowLeft" ? 20 : -20))),
+                                  }
+                                : c
+                            )
+                          );
                         }
-                      />
-                    </td>
-                  )}
-                  {ordered.map((column) => {
-                    const content = renderCell(row, column);
-                    return (
-                      <td
-                        data-column={column.field}
-                        key={column.field}
-                        style={pinned(column, cellStyle?.(row, column))}
-                      >
-                        {typeof content === "string" || typeof content === "number" ? (
-                          <span className="schema-grid-text">{content}</span>
-                        ) : (
-                          content
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              )
-            )}
-            {end < entries.length && (
-              <tr aria-hidden="true">
-                <td
-                  colSpan={ordered.length + (selectable ? 1 : 0)}
-                  style={{ height: offsets[entries.length] - offsets[end], padding: 0 }}
-                />
-              </tr>
-            )}
-          </tbody>
-          {renderFooter && (
-            <tfoot>
-              <tr style={style}>
-                {selectable && <td className="schema-grid-selection">کل</td>}
-                {ordered.map((column) => (
-                  <td key={column.field} style={pinned(column, {}, "var(--schema-grid-header)")}>
-                    {renderFooter(column)}
-                  </td>
-                ))}
-              </tr>
-            </tfoot>
+                      }}
+                      onPointerDown={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        stopResize.current?.();
+                        const origin = event.clientX,
+                          initial = column.width;
+                        let latest = initial;
+                        let frame = 0;
+                        const move = (e: PointerEvent) => {
+                          latest = Math.min(800, Math.max(80, initial + origin - e.clientX));
+                          if (!frame)
+                            frame = requestAnimationFrame(() => {
+                              frame = 0;
+                              setResizing({ [column.field]: latest });
+                            });
+                        };
+                        const cleanup = () => {
+                          document.removeEventListener("pointermove", move);
+                          document.removeEventListener("pointerup", done);
+                          document.removeEventListener("pointercancel", done);
+                          cancelAnimationFrame(frame);
+                          stopResize.current = null;
+                        };
+                        const done = () => {
+                          cleanup();
+                          setResizing({});
+                          onColumnsChange(columns.map((c) => (c.field === column.field ? { ...c, width: latest } : c)));
+                        };
+                        stopResize.current = cleanup;
+                        document.addEventListener("pointermove", move);
+                        document.addEventListener("pointerup", done, { once: true });
+                        document.addEventListener("pointercancel", done, { once: true });
+                      }}
+                    >
+                      ⋮
+                    </button>
+                  </th>
+                );
+              })}
+            </tr>
           )}
-        </table>
+          renderRow={({ row, group, key }, slots, index) =>
+            group !== undefined ? (
+              <tr key={key} data-entry-key={key} style={{ ...style, gridTemplateColumns: "1fr", minHeight: 64 }}>
+                <td colSpan={slots.length} className="schema-grid-group">
+                  {groupLabel?.(group) || group}
+                </td>
+              </tr>
+            ) : (
+              <tr
+                key={key}
+                data-entry-key={key}
+                className={rowClassName?.(row)}
+                aria-rowindex={index + 2}
+                tabIndex={onRowClick ? 0 : undefined}
+                onClick={(event) => {
+                  if (
+                    !(event.target as HTMLElement).closest(
+                      "a,button,input,select,textarea,[role='button'],[role='menuitem']"
+                    )
+                  )
+                    onRowClick?.(row);
+                }}
+                onKeyDown={(event) => {
+                  if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    onRowClick?.(row);
+                  }
+                }}
+                style={{
+                  ...style,
+                  gridTemplateColumns: slots.map((slot) => `${slot.width}px`).join(" "),
+                  ...rowStyle?.(row),
+                  minHeight: rowHeight,
+                }}
+              >
+                {selectable && (
+                  <td className="schema-grid-selection">
+                    <input
+                      aria-label={`انتخاب رکورد ${(rows.indexOf(row) + 1).toLocaleString("fa-IR")}`}
+                      type="checkbox"
+                      checked={selected.includes(row.id)}
+                      onChange={(e) =>
+                        onSelect(e.target.checked ? [...selected, row.id] : selected.filter((id) => id !== row.id))
+                      }
+                    />
+                  </td>
+                )}
+                {slots.map((slot) => {
+                  if (slot.gap) return <GridGap key={`gap:${slot.index}`} width={slot.width} />;
+                  if (selectable && slot.index === 0) return null;
+                  const column = ordered[slot.index - (selectable ? 1 : 0)];
+                  const content = renderCell(row, column);
+                  return (
+                    <td
+                      data-column={column.field}
+                      data-grid-column-index={slot.index}
+                      key={column.field}
+                      style={pinned(column, cellStyle?.(row, column))}
+                    >
+                      {typeof content === "string" || typeof content === "number" ? (
+                        <span className="schema-grid-text">{content}</span>
+                      ) : (
+                        content
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            )
+          }
+          renderFooter={
+            renderFooter
+              ? (slots) => (
+                  <tr style={{ ...style, gridTemplateColumns: slots.map((slot) => `${slot.width}px`).join(" ") }}>
+                    {selectable && <td className="schema-grid-selection">کل</td>}
+                    {slots.map((slot) => {
+                      if (slot.gap) return <GridGap key={`gap:${slot.index}`} width={slot.width} />;
+                      if (selectable && slot.index === 0) return null;
+                      const column = ordered[slot.index - (selectable ? 1 : 0)];
+                      return (
+                        <td key={column.field} style={pinned(column, {}, "var(--schema-grid-header)")}>
+                          {renderFooter?.(column)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                )
+              : undefined
+          }
+        />
       </div>
       {overflowing && (
         <p className="schema-grid-scroll-hint">

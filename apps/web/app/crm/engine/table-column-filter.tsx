@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -134,7 +134,7 @@ function FilterBody({
   anchor,
 }: {
   field: string;
-  options: ColumnOption[];
+  options: ColumnOption[] | (() => ColumnOption[]);
   selected: string[];
   onApply: (values: string[]) => void;
   close: (target?: HTMLElement) => void;
@@ -145,6 +145,7 @@ function FilterBody({
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState(selected);
   const remote = context && columnFilterField(field);
+  const localOptions = useMemo(() => (typeof options === "function" ? options() : options), [options]);
   useEffect(() => {
     if (!anchor.current || !window.IntersectionObserver) return;
     const observer = new IntersectionObserver(([entry]) => {
@@ -195,7 +196,7 @@ function FilterBody({
           <>
             <small>گزینه‌های این صفحه</small>
             <OptionList
-              options={options.filter((option) =>
+              options={localOptions.filter((option) =>
                 option.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
               )}
               draft={draft}
@@ -239,7 +240,7 @@ export function TableColumnFilter({
 }: {
   field: string;
   title: string;
-  options: ColumnOption[];
+  options: ColumnOption[] | (() => ColumnOption[]);
   selected: string[];
   onApply: (values: string[]) => void;
   onSort: (direction: "asc" | "desc") => void;

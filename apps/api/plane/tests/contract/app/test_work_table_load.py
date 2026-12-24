@@ -100,7 +100,7 @@ def test_work_table_scale_and_concurrency_before_after(org):
     path = f"/api/workspaces/{workspace.slug}/tasks/table/"
     baseline = baseline_functions()
 
-    def request(index, *, detail=False):
+    def request(index, *, detail=False, page_size=25):
         actor_id = actor_ids[index % len(actors)]
         view = "mine" if (index // len(actors)) % 2 else "all"
         started = perf_counter()
@@ -120,7 +120,7 @@ def test_work_table_scale_and_concurrency_before_after(org):
                 connection.cursor().execute("SET LOCAL statement_timeout = '30s'")
                 actor = User.objects.get(pk=actor_id)
                 request = APIRequestFactory().get(
-                    path, {"view": view, "tabs": "unified", "include_counts": "false", "page": 1, "page_size": 25}
+                    path, {"view": view, "tabs": "unified", "include_counts": "false", "page": 1, "page_size": page_size}
                 )
                 force_authenticate(request, user=actor)
                 match = resolve(path)
@@ -141,12 +141,13 @@ def test_work_table_scale_and_concurrency_before_after(org):
                     ).hexdigest(),
                     "role": index % len(actors),
                     "view": view,
+                    "page_size": page_size,
                 }
                 if detail:
                     sql = next(
                         q["sql"]
                         for q in captured
-                        if q["sql"].startswith("SELECT DISTINCT") and '"issues"' in q["sql"] and "LIMIT 25" in q["sql"]
+                        if q["sql"].startswith("SELECT DISTINCT") and '"issues"' in q["sql"] and f"LIMIT {page_size}" in q["sql"]
                     )
                     with connection.cursor() as cursor:
                         cursor.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql)
@@ -256,7 +257,7 @@ def test_work_table_scale_and_concurrency_before_after(org):
                     ]:
                         value = getattr(baseline[name], attribute)
                         stack.enter_context(patch(target, value.get if name == "task_table" else value))
-                warm = [request(index, detail=index in {3, 7}) for index in range(8)]
+                warm = [request(index, detail=index in {3, 7} and size == 25, page_size=size) for size in [25, 50, 100] for index in range(8)]
                 actual = [(row["ids"], row["count"], row["digest"]) for row in warm]
                 if expected is None:
                     expected = actual
@@ -269,7 +270,7 @@ def test_work_table_scale_and_concurrency_before_after(org):
                             "variant": variant,
                             "records": scale,
                             "samples": [
-                                {key: row[key] for key in ["role", "view", "ms", "queries", "sql_ms", "bytes", "count"]}
+                                {key: row[key] for key in ["role", "view", "page_size", "ms", "queries", "sql_ms", "bytes", "count"]}
                                 for row in warm
                             ],
                         }

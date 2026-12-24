@@ -1,5 +1,5 @@
 import { WORK_STATUS_UI, WORK_STATUS_LABELS } from "../work-statuses";
-import { memo, useContext, useMemo, useState } from "react";
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { BulkTicketActions } from "../ticket/bulk-actions";
 import type { ReactNode } from "react";
 import { TicketDeadlineBadge } from "../ticket/deadline-badge";
@@ -26,7 +26,83 @@ import { AutoScrollText } from "../auto-scroll-text";
 
 const semanticStatus = WORK_STATUS_UI;
 
-export function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolean }) {
+const WorkStatusAccess = createContext<{ userId?: string; can: (code: string) => boolean } | null>(null);
+
+export function WorkStatus(props: { issue: Issue; readOnly: boolean }) {
+  const access = useContext(WorkStatusAccess);
+  return access ? <LazyWorkStatus {...props} access={access} /> : <StandaloneWorkStatus {...props} />;
+}
+function StandaloneWorkStatus(props: { issue: Issue; readOnly: boolean }) {
+  const user = useCurrentUser(),
+    access = useWorkspaceAccess();
+  return (
+    <LazyWorkStatus {...props} access={{ userId: user.data?.id, can: (code) => access.data?.can(code) === true }} />
+  );
+}
+function LazyWorkStatus({
+  issue,
+  readOnly,
+  access,
+}: {
+  issue: Issue;
+  readOnly: boolean;
+  access: { userId?: string; can: (code: string) => boolean };
+}) {
+  const [editing, setEditing] = useState(false);
+  const source = issue.scope === "project" ? "state_id" : "status";
+  if (issue.hiddenFields?.some((field) => [source, "work_status"].includes(field))) return null;
+  const editable =
+    !readOnly &&
+    !issue.readonlyFields?.some((field) => [source, "work_status"].includes(field)) &&
+    canChangeIssueStatus(issue, access.userId, access.can);
+  if (editing && editable)
+    return (
+      <div
+        role="group"
+        aria-label="ویرایش وضعیت"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setEditing(false);
+        }}
+        onBlur={(event) => {
+          if (
+            !event.currentTarget.contains(event.relatedTarget) &&
+            !(event.relatedTarget as HTMLElement | null)?.closest('[role="listbox"]')
+          )
+            setEditing(false);
+        }}
+      >
+        <WorkStatusEditor issue={issue} readOnly={readOnly} onComplete={() => setEditing(false)} />
+      </div>
+    );
+  const badge = (
+    <StatusBadge status={issue.status} code={issue.statusCode} label={issue.statusLabel} color={issue.statusColor} />
+  );
+  return editable ? (
+    <button
+      type="button"
+      className="work-status-lazy-trigger"
+      aria-label={`تغییر وضعیت ${issue.name}`}
+      onClick={() => setEditing(true)}
+    >
+      {badge}
+    </button>
+  ) : (
+    badge
+  );
+}
+function WorkStatusEditor({
+  issue,
+  readOnly,
+  onComplete,
+}: {
+  issue: Issue;
+  readOnly: boolean;
+  onComplete: () => void;
+}) {
+  const editor = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    editor.current?.querySelector<HTMLInputElement>("input")?.focus();
+  }, []);
   const { data: user } = useCurrentUser(),
     { data: access } = useWorkspaceAccess();
   const choices = useContext(ChoiceLabelsContext);
@@ -63,7 +139,7 @@ export function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolea
         : Object.entries(WORK_STATUS_LABELS).map(([id, title]) => ({ id, title, status: semanticStatus[id] }));
   const value = issue.stateId || issue.statusCode || issue.status;
   return canChange ? (
-    <div className={`status status-${issue.status.replace(" ", "-").toLowerCase()} issue-status-control`}>
+    <div ref={editor} className={`status status-${issue.status.replace(" ", "-").toLowerCase()} issue-status-control`}>
       <i aria-hidden="true" />
       <SearchableSelect
         label={`تغییر وضعیت ${issue.name}`}
@@ -78,11 +154,14 @@ export function WorkStatus({ issue, readOnly }: { issue: Issue; readOnly: boolea
         onChange={(next) => {
           const selected = options.find((option) => option.id === next);
           if (selected && next !== value)
-            update.mutate({
-              issue,
-              status: selected.status,
-              ...(selected.id !== selected.status ? { nativeValue: selected.id } : {}),
-            });
+            update.mutate(
+              {
+                issue,
+                status: selected.status,
+                ...(selected.id !== selected.status ? { nativeValue: selected.id } : {}),
+              },
+              { onSuccess: onComplete }
+            );
         }}
       />
     </div>
@@ -111,6 +190,15 @@ export const WorkTable = memo(function WorkTable({
   exportParams?: TableParams;
 }) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
+  const currentUser = useCurrentUser(),
+    currentAccess = useWorkspaceAccess();
+  const statusAccess = useMemo(
+    () => ({
+      userId: currentUser.data?.id,
+      can: (permissionCode: string) => currentAccess.data?.can(permissionCode) === true,
+    }),
+    [currentUser.data?.id, currentAccess.data]
+  );
   const issuesById = useMemo(() => new Map(issues.map((issue) => [issue.id, issue])), [issues]);
   const [selection, setSelection] = useState<{ page: string; ids: string[] }>({ page: "", ids: [] });
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -118,183 +206,307 @@ export const WorkTable = memo(function WorkTable({
   const selected = selection.page === page ? selection.ids : [];
   const completeExport =
     exportParams || (project ? { view: "all", tab: "all", tabs: "unified", project_ids: [project.id] } : undefined);
-  return (
-    <SurfaceTable
-      code={code}
-      selection={
-        readOnly
-          ? undefined
-          : {
-              ids: selected,
-              onChange: (ids) => setSelection({ page, ids }),
-              disabled: bulkBusy,
-              limit: 50,
-              label: (id) => issuesById.get(id)?.name || "کار",
-            }
-      }
-      toolbar={
-        <div className="work-table-bulk-and-query">
-          {!readOnly && (
-            <BulkTicketActions
-              ids={selected}
-              onBusyChange={setBulkBusy}
-              onClear={() => setSelection((current) => (current.page === page ? { page, ids: [] } : current))}
-            />
-          )}
-          {toolbar}
-        </div>
-      }
-      renderFieldCell={(id, field) => {
-        if (!["state_id", "status", "work_status"].includes(field.binding.source || "")) return undefined;
+  const cellContext = useMemo(
+    () => ({ readOnly, personal, allowTransfer, project }),
+    [readOnly, personal, allowTransfer, project]
+  );
+  const data = useMemo(
+    () => ({
+      version: cellContext,
+      rows: issues,
+      columns: workNativeColumns,
+      render: (id: string, field: string) => {
         const issue = issuesById.get(id);
-        return issue ? <WorkStatus issue={issue} readOnly={readOnly || Boolean(field.config.readonly)} /> : undefined;
-      }}
-      onExport={
-        completeExport ? (options) => downloadWorkTable(slug, completeExport, options, !exportParams) : undefined
-      }
-      className={`surface-work-table${personal ? " personal-work-table" : ""}`}
-      aria-label="فهرست کارها"
-    >
-      <thead>
-        <tr>
-          <th scope="col">عنوان کار</th>
-          <th scope="col">شناسه</th>
-          <th scope="col">پروژه</th>
-          <th scope="col">دسته‌بندی تیکت</th>
-          <th scope="col">وضعیت</th>
-          <th scope="col">اولویت</th>
-          <th scope="col">مهلت انجام</th>
-          <th scope="col">تاریخ پایان تیکت</th>
-          <th scope="col">تاریخ ایجاد تیکت</th>
-          <th scope="col">مسئول</th>
-          <th scope="col">ایجادکنندهٔ تیکت</th>
-          <th scope="col">عملیات</th>
-        </tr>
-      </thead>
-      <tbody>
-        {issues.map((issue) => {
-          const end = ticketEndAt(issue.deadline);
-          const recipients = issueRecipients(issue);
-          return (
-            <tr
-              key={issue.id}
-              className={`${personal ? "personal-work-row " : ""}work-list-row state-${issue.status.replaceAll(" ", "-").toLowerCase()}`}
-            >
-              <td className={personal ? "personal-work-name" : undefined}>
-                <div className="personal-work-title-wrap">
-                  <span className="personal-work-marker" aria-hidden="true">
-                    {issue.status === "Done" ? <Check size={17} /> : <Circle size={17} />}
-                  </span>
-                  <div>
-                    {readOnly ? (
-                      <strong className="surface-work-title">{issue.name}</strong>
-                    ) : (
-                      <Link
-                        className="surface-work-title"
-                        to={`/edit/${issue.scope === "workspace" ? "task" : "ticket"}/${issue.id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {issue.name}
-                      </Link>
-                    )}
-                    <TicketDeadlineBadge badge={issue.deadline ?? undefined} />
-                    <small className="surface-work-sender">
-                      <UserRound size={12} aria-hidden="true" />
-                      <span className="crm-truncate">فرستنده: {issue.sender?.displayName || "نامشخص"}</span>
-                    </small>
-                  </div>
-                </div>
-              </td>
-              <td>
-                <IdentifierBadge value={issueReference(issue)} label="شناسه کار" />
-              </td>
-              <td>
-                <span className="personal-work-project">
-                  <Folder size={14} aria-hidden="true" />
-                  <span className="crm-truncate">
-                    {issue.projectName || (issue.scope === "workspace" ? "خارج از پروژه" : issue.projectIdentifier)}
-                  </span>
-                </span>
-              </td>
-              <td>
-                <span className="crm-truncate">{issue.ticketType?.title || "بدون دسته‌بندی"}</span>
-              </td>
-              <td>
-                <WorkStatus issue={issue} readOnly={readOnly} />
-              </td>
-              <td>
-                {!issue.hiddenFields?.includes("priority") && (
-                  <PriorityBadge priority={issue.priority} code={issue.priorityCode} />
-                )}
-              </td>
-              <td>
-                <span className={`personal-work-due${!issue.dueDate ? " no-date" : ""}`}>
-                  <CalendarDays size={14} aria-hidden="true" />
-                  {issue.deadline?.clock_target || issue.deadline?.started_at ? (
-                    <TicketCountdown
-                      clock={issue.deadline.clock}
-                      target={issue.deadline.clock_target}
-                      started={issue.deadline.clock_started_at ?? issue.deadline.started_at}
-                      stopped={issue.deadline.stopped_at}
-                      active={["running", "near_due", "overdue"].includes(issue.deadline.state)}
-                      paused={issue.deadline.state === "paused"}
-                    />
-                  ) : issue.deadline?.target_minutes ? (
-                    `${durationLabel(issue.deadline.target_minutes)} · پس از شروع`
-                  ) : (
-                    "تعیین نشده"
-                  )}
-                </span>
-              </td>
-              <td>
-                {end ? (
-                  <time
-                    dateTime={end}
-                    data-tooltip={`از ${persianDate(issue.deadline?.started_at || undefined, { year: "numeric", hour: "2-digit", minute: "2-digit" })} تا ${persianDate(end, { year: "numeric", hour: "2-digit", minute: "2-digit" })}`}
-                  >
-                    {persianDate(end, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                  </time>
-                ) : (
-                  <span className="ticket-muted">پس از شروع و تعیین مهلت</span>
-                )}
-              </td>
-              <td>
-                <time dateTime={issue.createdAt}>
-                  {persianDate(issue.createdAt, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                </time>
-              </td>
-              <td>
-                <div className="surface-work-assignee">
-                  <Avatar member={recipients[0]} size="sm" />
-                  {recipients.length ? (
-                    <AutoScrollText title={recipients.map((recipient) => recipient.displayName).join("، ")}>
-                      {recipients.map((recipient) => recipient.displayName).join("، ")}
-                    </AutoScrollText>
-                  ) : (
-                    <span className="ticket-pill ticket-pill-warning">بدون مسئول</span>
-                  )}
-                </div>
-              </td>
-              <td>
-                <div className="surface-work-assignee">
-                  <Avatar member={issue.sender} size="sm" />
-                  <span>{issue.sender?.displayName || "نامشخص"}</span>
-                </div>
-              </td>
-              <td className="surface-work-actions">
-                <IssueActionsMenu
-                  issue={issue}
-                  readOnly={readOnly}
-                  allowTransfer={allowTransfer}
-                  project={project}
-                  showStatus={false}
-                />
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </SurfaceTable>
+        return issue ? (
+          <WorkCell
+            issue={issue}
+            field={field}
+            readOnly={readOnly}
+            personal={personal}
+            allowTransfer={allowTransfer}
+            project={project}
+          />
+        ) : null;
+      },
+      text: (id: string, field: string) => {
+        const issue = issuesById.get(id);
+        return issue ? workCellText(issue, field) : "";
+      },
+      rowClassName: (id: string) => {
+        const issue = issuesById.get(id);
+        return issue
+          ? `${personal ? "personal-work-row " : ""}work-list-row state-${issue.status.replaceAll(" ", "-").toLowerCase()}`
+          : undefined;
+      },
+      cellClassName: (_id: string, field: string) =>
+        field === "native:عملیات"
+          ? "surface-work-actions"
+          : personal && field === "native:عنوان کار"
+            ? "personal-work-name"
+            : undefined,
+    }),
+    [issues, issuesById, readOnly, personal, allowTransfer, project, cellContext]
+  );
+  return (
+    <WorkStatusAccess.Provider value={statusAccess}>
+      <SurfaceTable
+        data={data}
+        code={code}
+        selection={
+          readOnly
+            ? undefined
+            : {
+                ids: selected,
+                onChange: (ids) => setSelection({ page, ids }),
+                disabled: bulkBusy,
+                limit: 50,
+                label: (id) => issuesById.get(id)?.name || "کار",
+              }
+        }
+        toolbar={
+          <div className="work-table-bulk-and-query">
+            {!readOnly && (
+              <BulkTicketActions
+                ids={selected}
+                onBusyChange={setBulkBusy}
+                onClear={() => setSelection((current) => (current.page === page ? { page, ids: [] } : current))}
+              />
+            )}
+            {toolbar}
+          </div>
+        }
+        renderFieldCell={(id, field) => {
+          if (!["state_id", "status", "work_status"].includes(field.binding.source || "")) return undefined;
+          const issue = issuesById.get(id);
+          return issue ? <WorkStatus issue={issue} readOnly={readOnly || Boolean(field.config.readonly)} /> : undefined;
+        }}
+        onExport={
+          completeExport ? (options) => downloadWorkTable(slug, completeExport, options, !exportParams) : undefined
+        }
+        className={`surface-work-table${personal ? " personal-work-table" : ""}`}
+        aria-label="فهرست کارها"
+      ></SurfaceTable>
+    </WorkStatusAccess.Provider>
   );
 });
+
+const workNativeColumns = [
+  { field: "native:عنوان کار", title: "عنوان کار" },
+  { field: "native:شناسه", title: "شناسه" },
+  { field: "native:پروژه", title: "پروژه" },
+  { field: "native:دسته\u200cبندی تیکت", title: "دسته\u200cبندی تیکت" },
+  { field: "native:وضعیت", title: "وضعیت" },
+  { field: "native:اولویت", title: "اولویت" },
+  { field: "native:مهلت انجام", title: "مهلت انجام" },
+  { field: "native:تاریخ پایان تیکت", title: "تاریخ پایان تیکت" },
+  { field: "native:تاریخ ایجاد تیکت", title: "تاریخ ایجاد تیکت" },
+  { field: "native:مسئول", title: "مسئول" },
+  { field: "native:ایجادکنندهٔ تیکت", title: "ایجادکنندهٔ تیکت" },
+  { field: "native:عملیات", title: "عملیات" },
+];
+
+const WorkCell = memo(function WorkCell({
+  issue,
+  field,
+  readOnly,
+  allowTransfer,
+  project,
+}: {
+  issue: Issue;
+  field: string;
+  readOnly: boolean;
+  personal: boolean;
+  allowTransfer: boolean;
+  project?: Project;
+}) {
+  const end = field === "native:تاریخ پایان تیکت" ? ticketEndAt(issue.deadline) : undefined;
+  const recipients = field === "native:مسئول" ? issueRecipients(issue) : [];
+  switch (field) {
+    case "native:عنوان کار":
+      return (
+        <>
+          <div className="personal-work-title-wrap">
+            <span className="personal-work-marker" aria-hidden="true">
+              {issue.status === "Done" ? <Check size={17} /> : <Circle size={17} />}
+            </span>
+            <div>
+              {readOnly ? (
+                <strong className="surface-work-title">{issue.name}</strong>
+              ) : (
+                <Link
+                  className="surface-work-title"
+                  to={`/edit/${issue.scope === "workspace" ? "task" : "ticket"}/${issue.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {issue.name}
+                </Link>
+              )}
+              <TicketDeadlineBadge badge={issue.deadline ?? undefined} />
+              <small className="surface-work-sender">
+                <UserRound size={12} aria-hidden="true" />
+                <span className="crm-truncate">فرستنده: {issue.sender?.displayName || "نامشخص"}</span>
+              </small>
+            </div>
+          </div>
+        </>
+      );
+    case "native:شناسه":
+      return (
+        <>
+          <IdentifierBadge value={issueReference(issue)} label="شناسه کار" />
+        </>
+      );
+    case "native:پروژه":
+      return (
+        <>
+          <span className="personal-work-project">
+            <Folder size={14} aria-hidden="true" />
+            <span className="crm-truncate">
+              {issue.projectName || (issue.scope === "workspace" ? "خارج از پروژه" : issue.projectIdentifier)}
+            </span>
+          </span>
+        </>
+      );
+    case "native:دسته‌بندی تیکت":
+      return (
+        <>
+          <span className="crm-truncate">{issue.ticketType?.title || "بدون دسته‌بندی"}</span>
+        </>
+      );
+    case "native:وضعیت":
+      return (
+        <>
+          <WorkStatus issue={issue} readOnly={readOnly} />
+        </>
+      );
+    case "native:اولویت":
+      return (
+        <>
+          {!issue.hiddenFields?.includes("priority") && (
+            <PriorityBadge priority={issue.priority} code={issue.priorityCode} />
+          )}
+        </>
+      );
+    case "native:مهلت انجام":
+      return (
+        <>
+          <span className={`personal-work-due${!issue.dueDate ? " no-date" : ""}`}>
+            <CalendarDays size={14} aria-hidden="true" />
+            {issue.deadline?.clock_target || issue.deadline?.started_at ? (
+              <TicketCountdown
+                clock={issue.deadline.clock}
+                target={issue.deadline.clock_target}
+                started={issue.deadline.clock_started_at ?? issue.deadline.started_at}
+                stopped={issue.deadline.stopped_at}
+                active={["running", "near_due", "overdue"].includes(issue.deadline.state)}
+                paused={issue.deadline.state === "paused"}
+              />
+            ) : issue.deadline?.target_minutes ? (
+              `${durationLabel(issue.deadline.target_minutes)} · پس از شروع`
+            ) : (
+              "تعیین نشده"
+            )}
+          </span>
+        </>
+      );
+    case "native:تاریخ پایان تیکت":
+      return (
+        <>
+          {end ? (
+            <time
+              dateTime={end}
+              data-tooltip={`از ${persianDate(issue.deadline?.started_at || undefined, { year: "numeric", hour: "2-digit", minute: "2-digit" })} تا ${persianDate(end, { year: "numeric", hour: "2-digit", minute: "2-digit" })}`}
+            >
+              {persianDate(end, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
+            </time>
+          ) : (
+            <span className="ticket-muted">پس از شروع و تعیین مهلت</span>
+          )}
+        </>
+      );
+    case "native:تاریخ ایجاد تیکت":
+      return (
+        <>
+          <time dateTime={issue.createdAt}>
+            {persianDate(issue.createdAt, { year: "numeric", hour: "2-digit", minute: "2-digit" })}
+          </time>
+        </>
+      );
+    case "native:مسئول":
+      return (
+        <>
+          <div className="surface-work-assignee">
+            <Avatar member={recipients[0]} size="sm" />
+            {recipients.length ? (
+              <AutoScrollText title={recipients.map((recipient) => recipient.displayName).join("، ")}>
+                {recipients.map((recipient) => recipient.displayName).join("، ")}
+              </AutoScrollText>
+            ) : (
+              <span className="ticket-pill ticket-pill-warning">بدون مسئول</span>
+            )}
+          </div>
+        </>
+      );
+    case "native:ایجادکنندهٔ تیکت":
+      return (
+        <>
+          <div className="surface-work-assignee">
+            <Avatar member={issue.sender} size="sm" />
+            <span>{issue.sender?.displayName || "نامشخص"}</span>
+          </div>
+        </>
+      );
+    case "native:عملیات":
+      return (
+        <>
+          <IssueActionsMenu
+            issue={issue}
+            readOnly={readOnly}
+            allowTransfer={allowTransfer}
+            project={project}
+            showStatus={false}
+          />
+        </>
+      );
+    default:
+      return null;
+  }
+});
+
+function workCellText(issue: Issue, field: string) {
+  switch (field) {
+    case "native:عنوان کار":
+      return `${issue.name} فرستنده: ${issue.sender?.displayName || "نامشخص"}`;
+    case "native:شناسه":
+      return issueReference(issue);
+    case "native:پروژه":
+      return issue.projectName || (issue.scope === "workspace" ? "خارج از پروژه" : issue.projectIdentifier);
+    case "native:دسته‌بندی تیکت":
+      return issue.ticketType?.title || "بدون دسته‌بندی";
+    case "native:وضعیت":
+      return statusDisplayFa(issue.statusLabel, issue.status);
+    case "native:اولویت":
+      return { Urgent: "فوری", High: "زیاد", Medium: "متوسط", Low: "کم", None: "بدون اولویت" }[issue.priority];
+    case "native:مسئول":
+      return (
+        issueRecipients(issue)
+          .map((person) => person.displayName)
+          .join("، ") || "بدون مسئول"
+      );
+    case "native:ایجادکنندهٔ تیکت":
+      return issue.sender?.displayName || "نامشخص";
+    case "native:تاریخ ایجاد تیکت":
+      return persianDate(issue.createdAt, { year: "numeric", hour: "2-digit", minute: "2-digit" });
+    case "native:تاریخ پایان تیکت":
+      return persianDate(ticketEndAt(issue.deadline) || undefined, {
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    case "native:مهلت انجام":
+      return issue.deadline?.target_minutes ? durationLabel(issue.deadline.target_minutes) : "تعیین نشده";
+    default:
+      return "";
+  }
+}

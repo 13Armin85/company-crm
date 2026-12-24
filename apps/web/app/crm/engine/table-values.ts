@@ -15,7 +15,7 @@ export function identifierBatches(ids: string[], size = 100): string[][] {
 export function mergeSurfaceData(responses: SurfaceData[]): SurfaceData {
   const result: SurfaceData = { values: {}, labels: {} };
   for (const response of responses) {
-    Object.assign(result.values, response.values);
+    for (const [id, values] of Object.entries(response.values)) result.values[id] = { ...result.values[id], ...values };
     for (const [field, names] of Object.entries(response.labels || {}))
       result.labels![field] = Object.assign(result.labels![field] || {}, names);
   }

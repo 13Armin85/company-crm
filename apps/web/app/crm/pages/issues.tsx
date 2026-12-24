@@ -33,6 +33,7 @@ import { toFa } from "../utils";
 import { taskTableParams, useTasksTable } from "../table-hooks";
 import { useDebouncedValue, useTablePaging } from "../table-query";
 import { TablePagination } from "../table-pagination";
+import { tableAccessScope } from "../table-cache";
 import { ErrorState } from "../error-state";
 
 export default function IssuesPage() {
@@ -184,6 +185,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
       cacheKey: JSON.stringify([
         slug,
         currentUser?.id,
+        tableAccessScope(currentUser?.id, access),
         scope,
         workGroup,
         selectedTypes,
@@ -230,6 +232,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
       slug,
       currentUser?.id,
       scope,
+      access,
       workGroup,
       selectedTypes,
       activeTab,

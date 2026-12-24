@@ -9,6 +9,11 @@ const field = (kind: SchemaField["kind"]) =>
   ({ code: "sample", kind, title: "نمونه", config: {}, binding: { field: "sample" }, is_active: true }) as SchemaField;
 
 describe("complete table values", () => {
+  it("merges horizontal column batches without replacing earlier cells of a row", () => {
+    expect(
+      mergeSurfaceData([{ values: { row: { first: "one" } } }, { values: { row: { last: "two" } } }]).values.row
+    ).toEqual({ first: "one", last: "two" });
+  });
   it("preserves every page row and selected label across transport batches", () => {
     const identifiers = Array.from({ length: 235 }, (_, index) => String(index));
     const batches = identifierBatches([...identifiers, "0", "10"]);
