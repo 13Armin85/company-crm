@@ -348,7 +348,7 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
           />
         </div>
         <div className="work-group-panel" id={workGroupPanelId} role="region" aria-label="نتایج کارها">
-          <div className="work-list-controls">
+          <div className="work-list-controls" role="group" aria-label="وضعیت پیگیری">
             <div className="work-status-heading">
               <span>وضعیت پیگیری</span>
               <TableTabPicker

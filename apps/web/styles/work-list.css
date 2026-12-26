@@ -889,7 +889,29 @@
   flex-direction: row;
 }
 .work-list-panel .work-list-controls {
-  gap: 4px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin: 4px 12px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.work-list-panel .work-list-controls > .tab-bar button {
+  min-height: 30px;
+  padding-block: 3px;
+}
+.work-list-panel .work-status-heading .table-tab-picker-trigger {
+  min-height: 24px;
+  padding-block: 2px;
+}
+@container work-list (max-width: 680px) {
+  .work-list-panel .work-list-controls {
+    grid-template-columns: minmax(0, 1fr);
+    margin-inline: 10px;
+    gap: 2px;
+  }
 }
 .work-list-panel .ticket-bulk-toolbar {
   padding-block: 5px;
