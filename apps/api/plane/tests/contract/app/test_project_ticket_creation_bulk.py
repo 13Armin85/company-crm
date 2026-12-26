@@ -74,19 +74,17 @@ def test_inactive_manager_cannot_receive_project_work(org):
     assert not Issue.objects.filter(project=project).exists()
 
 
-def test_organizational_project_manager_can_create_and_receive_without_membership(org):
+def test_organizational_project_manager_cannot_create_without_membership(org):
     grant(org["manager"], "Project.View")
     project = project_for(org, "HEAD")
     result = create(org, project, org["manager"], actor=org["manager"])
-    assert result.status_code == 201, result.data
-    issue = Issue.objects.get(pk=result.data["id"])
-    assert issue.project_id == project.pk
-    assert IssueAssignee.objects.get(issue=issue).assignee_id == org["manager"].pk
+    assert result.status_code == 400, result.data
+    assert not Issue.objects.filter(project=project).exists()
     assert not ProjectMember.objects.filter(project=project, member=org["manager"]).exists()
 
 
 @pytest.mark.parametrize("subtype", ["ticket-bug", "ticket-feature"])
-def test_bulk_status_keeps_existing_workflow_receiver_outside_project(org, subtype):
+def test_bulk_status_rejects_workflow_receiver_outside_project(org, subtype):
     entity, issue, instance, states = configured(org, subtype, True, manager_outside_project=True)
     instance.status = "completed"
     instance.save(update_fields=["status"])
@@ -94,9 +92,9 @@ def test_bulk_status_keeps_existing_workflow_receiver_outside_project(org, subty
         f'/api/workspaces/{org["workspace"].slug}/tickets/bulk/',
         {"ids": [str(issue.pk)], "action": "status", "status": "in_progress"}, format="json",
     )
-    assert result.status_code == 200, result.data
+    assert result.status_code == 404, result.data
     issue.refresh_from_db()
-    assert issue.state_id == states["in_progress"].pk
+    assert issue.state_id != states["in_progress"].pk
     assert IssueAssignee.objects.get(issue=issue).assignee_id == org["manager"].pk
 
 

@@ -1251,12 +1251,12 @@ def save_native(
 
             notify_workspace_task(native, user.id, previous_task)
             return native
-        from plane.bgtasks.issue_activities_task import issue_activity
         from plane.utils.host import base_host
 
         requested_json = json.dumps(data, cls=DjangoJSONEncoder)
-        transaction.on_commit(
-            lambda: issue_activity.delay(
+        from .ticket_batch_context import enqueue_issue_activity
+        enqueue_issue_activity(
+            dict(
                 type="issue.activity.created" if creating else "issue.activity.updated",
                 requested_data=requested_json,
                 actor_id=str(user.id),
@@ -1266,8 +1266,7 @@ def save_native(
                 epoch=int(timezone.now().timestamp()),
                 notification=True,
                 origin=base_host(request=request, is_app=True) if request else "",
-            ),
-            robust=True,
+            )
         )
     elif adapter == "task":
         from plane.app.serializers.workspace_task import WorkspaceTaskSerializer

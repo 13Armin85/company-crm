@@ -66,4 +66,11 @@ describe("bulk ticket completion", () => {
     expect(state.invalidate).toHaveBeenCalledOnce();
     expect(state.error.mock.calls[0]?.[1]).not.toContain("هیچ تغییری ثبت نشد");
   });
+  it("refreshes affected work without reloading unrelated workspace settings", async () => {
+    await mutation().onSuccess({ count: 1, ids: ["one"] });
+    const { predicate } = state.invalidate.mock.calls[0][0];
+    expect(predicate({ queryKey: ["issues", "company", "page"] })).toBe(true);
+    expect(predicate({ queryKey: ["organization-roles", "company"] })).toBe(false);
+    expect(predicate({ queryKey: ["issues", "another-company"] })).toBe(false);
+  });
 });

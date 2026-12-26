@@ -24,6 +24,23 @@ export function useTicketActionCenter(enabled = true) {
 export function useBulkTickets() {
   const slug = useSlug();
   const client = useQueryClient();
+  const refresh = () =>
+    client.invalidateQueries({
+      predicate: (query) =>
+        query.queryKey.includes(slug) &&
+        [
+          "issues",
+          "entity-engine",
+          "ticket-core",
+          "ticket-history",
+          "ticket-action-center",
+          "workflow-record",
+          "workflow-inbox",
+          "workflow-instances",
+          "dashboard-team",
+          "notifications",
+        ].includes(String(query.queryKey[0])),
+    });
   return useMutation({
     retry: false,
     mutationFn: async (body: {
@@ -50,11 +67,11 @@ export function useBulkTickets() {
       return result;
     },
     onSuccess: async (result) => {
-      await client.invalidateQueries({ predicate: (query) => query.queryKey.includes(slug) });
+      await refresh();
       toastSuccess(`${result.count.toLocaleString("fa-IR")} تیکت به‌روزرسانی شد`);
     },
     onError: async (error) => {
-      await client.invalidateQueries({ predicate: (query) => query.queryKey.includes(slug) });
+      await refresh();
       toastError(error, "تأیید عملیات گروهی دریافت نشد؛ وضعیت جدول را تازه‌سازی کنید.");
     },
   });

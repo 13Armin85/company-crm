@@ -1602,3 +1602,12 @@ def issue_activity(
     except Exception as e:
         log_exception(e)
         return
+
+
+@shared_task
+def dispatch_issue_activity_batch(messages):
+    """Publish the bounded fan-out off the HTTP request; workers run tickets independently."""
+    if not isinstance(messages, list) or len(messages) > 50:
+        raise ValueError("Invalid ticket activity batch")
+    from celery import group
+    return group(issue_activity.s(**payload) for payload in messages).apply_async().id

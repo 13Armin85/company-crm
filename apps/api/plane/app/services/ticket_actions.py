@@ -56,7 +56,8 @@ def bulk_update(workspace, actor, data, request):
     if action == "status" and data.get("status") not in titles:
         raise ValidationError({"status": "وضعیت معتبر نیست."})
     # Lock in the same order as entity saves and referrals, and commit all or none.
-    with transaction.atomic():
+    from .ticket_batch_context import ticket_batch, next_ticket
+    with transaction.atomic(), ticket_batch():
         from plane.db.models import Workspace, EntityType
         Workspace.objects.select_for_update().get(pk=workspace.pk)
         entity = core.root_entity(workspace.id)
@@ -65,6 +66,7 @@ def bulk_update(workspace, actor, data, request):
         if len(locked) != len(ids):
             raise ValidationError({"ids": "یک یا چند تیکت در دسترس نیست؛ هیچ تغییری ثبت نشد."})
         for issue in locked:
+            next_ticket()
             issue = core.visible_ticket(workspace, actor, issue.id, request)
             if action == "refer":
                 core.refer(workspace, actor, issue.id, {"user_id": data.get("user_id"), "reason": data.get("reason", "")}, request)
