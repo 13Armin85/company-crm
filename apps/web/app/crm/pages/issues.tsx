@@ -1,6 +1,7 @@
 import { selectedDeskTab } from "../desk-shortcut-paths";
 import type { ContextType } from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { readWorkFilters, saveWorkFilters, savedFilterUrl, workFilterKey } from "../work-filter-preferences";
 import { ClipboardList, LayoutDashboard, List, Plus, RotateCcw } from "lucide-react";
 import { Navigate, useSearchParams } from "react-router";
 import { WORK_LIST_TABS } from "../work-list-tabs";
@@ -41,7 +42,37 @@ export default function IssuesPage() {
 }
 
 export function WorkListPage({ personal = false }: { personal?: boolean }) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { data: user, error } = useCurrentUser();
+  const slug = useUIStore((state) => state.workspaceSlug);
+  if (error) return <ErrorState message="دریافت حساب کاربری انجام نشد." onRetry={() => window.location.reload()} />;
+  if (!slug || !user?.id) return <Skeleton rows={7} />;
+  const storageKey = workFilterKey(slug, user.id, personal);
+  return <WorkListContent key={storageKey} personal={personal} storageKey={storageKey} />;
+}
+
+function WorkListContent({ personal, storageKey }: { personal: boolean; storageKey: string }) {
+  const [saved] = useState(() => readWorkFilters(storageKey));
+  const [routerParams, setRouterParams] = useSearchParams();
+  const [searchParams, setLocalParams] = useState(() => {
+    if (savedFilterUrl(routerParams) || !saved.url) return routerParams;
+    const merged = new URLSearchParams(routerParams);
+    new URLSearchParams(saved.url).forEach((value, key) => merged.set(key, value));
+    return merged;
+  });
+  const lastRouterParams = useRef(routerParams.toString());
+  const firstUrlSync = useRef(true);
+  useEffect(() => {
+    const actual = routerParams.toString();
+    if (firstUrlSync.current) {
+      firstUrlSync.current = false;
+      if (searchParams.toString() !== actual) setRouterParams(searchParams, { replace: true });
+    } else if (actual !== lastRouterParams.current) setLocalParams(routerParams);
+    lastRouterParams.current = actual;
+  }, [routerParams, searchParams, setRouterParams]);
+  const setSearchParams = (next: URLSearchParams) => {
+    setLocalParams(next);
+    setRouterParams(next);
+  };
   const selectedTypes = useMemo(() => selectedTicketTypes(searchParams), [searchParams]);
   const legacyGroup = searchParams.get("work_group");
   const workGroup =
@@ -61,13 +92,13 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
   const dashboardView = searchParams.get("view") || undefined;
   const drilldown = { dashboardFilter, dashboardView };
   const defaultTab = "all";
-  const [view, setView] = useState<"list" | "board">("list");
-  const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState(emptyIssueFilters);
+  const [view, setView] = useState<"list" | "board">(saved.view);
+  const [query, setQuery] = useState(saved.query);
+  const [filters, setFilters] = useState(saved.filters);
   const [draft, setDraft] = useState(filters);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [tab, setTab] = useState(() => {
-    const requested = selectedDeskTab(searchParams, defaultTab);
+  const [tab, setTabState] = useState(() => {
+    const requested = selectedDeskTab(searchParams, saved.tab);
     const aliases: Record<string, string> = {
       done: "closed",
       history: "all",
@@ -79,7 +110,21 @@ export function WorkListPage({ personal = false }: { personal?: boolean }) {
     const value = aliases[requested] || requested;
     return WORK_LIST_TABS.some((item) => item.id === value) ? value : defaultTab;
   });
-  const [columnFilters, setColumnFilters] = useState<ColumnSelections>({});
+  const setTab = (next: string) => {
+    setTabState(next);
+    const params = new URLSearchParams(searchParams);
+    params.delete("desk_tab");
+    params.set("tab", next);
+    setSearchParams(params);
+  };
+  const routeTab = selectedDeskTab(routerParams, "");
+  useEffect(() => {
+    if (WORK_LIST_TABS.some((item) => item.id === routeTab)) setTabState(routeTab);
+  }, [routeTab]);
+  const [columnFilters, setColumnFilters] = useState<ColumnSelections>(saved.columnFilters);
+  useEffect(() => {
+    saveWorkFilters(storageKey, { view, query, filters, columnFilters, tab, url: savedFilterUrl(searchParams) });
+  }, [storageKey, view, query, filters, columnFilters, tab, searchParams]);
   const { data: access, isLoading: accessLoading } = useWorkspaceAccess();
   const canViewAll = Boolean(access && canBrowseAllWork(access.can));
   // Load table metadata alongside the first rows, rather than after they arrive.
