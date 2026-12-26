@@ -1574,7 +1574,8 @@ def timeline(instance):
         .select_related("actor")
         .order_by("created_at", "id")
     )
-    return [
+    from .workflow_history import enrich_history
+    return enrich_history(instance, [
         {
             "id": str(row.id),
             "kind": row.kind,
@@ -1590,7 +1591,7 @@ def timeline(instance):
             "at_text": fa_moment(row.created_at, workspace),
         }
         for row in rows
-    ]
+    ])
 
 
 FAST_PATH_TICKET_TITLES = {"پشتیبانی نرم افزار", "حل پشتیبانی", "با پشتیبانی حل شد", "تماس تلفنی"}
@@ -1698,6 +1699,10 @@ def instance_payload(instance, actor, request=None, now=None):
             "type": step.get("type"),
         },
         "steps": [{"code": code, "title": s.get("title", code), "type": s.get("type")} for code, s in steps.items()],
+        "next_steps": [
+            {"code": edge.get("code"), "title": steps.get(edge.get("to"), {}).get("title") or "مرحلهٔ بعد", "label": edge.get("label") or TRANSITION_KINDS.get(edge.get("kind"), "انتقال"), "conditional": bool(edge.get("condition"))}
+            for edge in transitions_from(instance.version.graph, instance.current_step)
+        ] if instance.status == WorkflowInstance.Status.RUNNING else [],
         "run": serialize_run(run, step, workspace, now),
         "subject": _person(instance.subject),
         "target_at": iso(instance.target_at, workspace),

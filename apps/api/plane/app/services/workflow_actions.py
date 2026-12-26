@@ -117,6 +117,10 @@ def _audit_definition(workspace, actor, event_type, row, before, after, reason="
 
 
 def _decide(instance, run, kind, actor, *, reason="", transition="", from_step="", to_step="", changed=None, data=None):
+    data = dict(data or {})
+    if run:
+        from plane.db.models import User
+        data['holder'] = [engine._person(run.assignee)] if run.assignee_id else [engine._person(user) for user in User.objects.filter(id__in=run.candidate_ids or [])]
     return WorkflowDecision.objects.create(
         instance=instance,
         step_run=run,
@@ -128,7 +132,7 @@ def _decide(instance, run, kind, actor, *, reason="", transition="", from_step="
         version_number=instance.version.number,
         reason=reason,
         changed_values=engine.json_safe(changed or {}),
-        data=data or {},
+        data=data,
     )
 
 

@@ -170,6 +170,11 @@ export interface ExtensionView {
 }
 
 export interface TimelineEntry {
+  changes?: { code?: string; title: string; before: string; after: string }[];
+  from_title?: string;
+  to_title?: string;
+  holder?: Person[];
+  assignment?: { at_text: string; people: Person[]; terminal: boolean; ended: boolean; completed_text: string };
   id: string;
   kind: string;
   transition: string;
@@ -208,6 +213,7 @@ export interface InstanceActions {
 }
 
 export interface WorkflowInstanceView {
+  next_steps?: { code?: string; title: string; label: string; conditional: boolean }[];
   id: string;
   record_id?: string;
   status: "running" | "completed" | "cancelled" | "error";

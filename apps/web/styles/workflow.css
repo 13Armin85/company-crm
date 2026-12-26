@@ -851,3 +851,41 @@
 .engine-workflow-coverage td:last-child {
   min-width: 240px;
 }
+.workflow-history-summary {
+  margin-block: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.workflow-history-summary p {
+  margin: 5px 0;
+}
+.workflow-history-summary ul {
+  margin-block: 6px;
+  padding-inline-start: 20px;
+}
+.workflow-history-summary small {
+  color: var(--text-muted);
+}
+.workflow-change-list {
+  display: grid;
+  gap: 5px;
+  margin-block: 6px;
+}
+.workflow-change-list > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.workflow-change-list dt {
+  font-weight: 600;
+}
+.workflow-change-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.workflow-assignment {
+  color: var(--accent);
+}

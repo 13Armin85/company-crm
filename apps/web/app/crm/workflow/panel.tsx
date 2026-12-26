@@ -13,6 +13,7 @@ import {
 } from "../api/workflow";
 import type { InstanceAction, MigrationPreview, Person, TimelineEntry, WorkflowInstanceView } from "../api/workflow";
 import { Button, Skeleton } from "../components";
+import { persianDate } from "../utils";
 import {
   TIMELINE_LABELS,
   contactErrors,
@@ -468,29 +469,52 @@ export function WorkflowTimeline({
   entries: TimelineEntry[];
   steps: { code: string; title: string }[];
 }) {
-  const title = (code: string) => steps.find((step) => step.code === code)?.title || code;
+  const title = (code: string) => steps.find((step) => step.code === code)?.title || "مرحلهٔ ثبت‌شده";
   if (!entries.length) return <p className="workflow-muted">هنوز اقدامی ثبت نشده است.</p>;
   return (
     <ol className="workflow-timeline" aria-label="سابقهٔ گردش‌کار">
-      {entries.map((entry) => (
+      {[...new Map(entries.map((entry) => [entry.id, entry])).values()].map((entry) => (
         <li key={entry.id} className={`workflow-timeline-${entry.kind}`}>
           <div>
-            <strong>{TIMELINE_LABELS[entry.kind] || entry.kind}</strong>
+            <strong>{TIMELINE_LABELS[entry.kind] || "اقدام گردش‌کار"}</strong>
             {entry.from_step && entry.to_step && entry.from_step !== entry.to_step && (
               <span>
                 {" "}
-                {title(entry.from_step)} ← {title(entry.to_step)}
+                از «{entry.from_title || title(entry.from_step)}» به «{entry.to_title || title(entry.to_step)}»
               </span>
             )}
           </div>
           <small>
             {entry.actor?.name || "سامانه"} · {entry.at_text} · {versionLabel(entry.version)}
           </small>
-          {entry.reason && <p>دلیل: {entry.reason}</p>}
-          {describeData(entry) && <p>{describeData(entry)}</p>}
-          {Object.keys(entry.changed_values || {}).length > 0 && (
-            <p className="workflow-muted">فیلدهای تغییرکرده: {Object.keys(entry.changed_values).join("، ")}</p>
+          {entry.holder?.length ? (
+            <p>مسئول هنگام اقدام: {entry.holder.map((person) => person.name).join("، ")}</p>
+          ) : null}
+          {entry.assignment && (
+            <p className="workflow-assignment">
+              {entry.assignment.terminal
+                ? "ورود به مرحلهٔ پایان"
+                : `ارجاع به: ${entry.assignment.people.map((person) => person.name).join("، ") || "گیرندهٔ تاریخی ثبت نشده"}`}{" "}
+              · {entry.assignment.at_text}
+            </p>
           )}
+          {entry.reason && <p>دلیل: {entry.kind === "error" ? workflowErrorText(entry.reason) : entry.reason}</p>}
+          {entry.assignment?.ended && !entry.assignment.terminal && (
+            <p className="workflow-muted">پایان حضور در این مرحله: {entry.assignment.completed_text}</p>
+          )}
+          {describeData(entry) && <p>{describeData(entry)}</p>}
+          {entry.changes?.length ? (
+            <dl className="workflow-change-list">
+              {entry.changes.map((change) => (
+                <div key={change.code || `${change.title}:${change.before}:${change.after}`}>
+                  <dt>{change.title}</dt>
+                  <dd>
+                    از «{change.before}» به «{change.after}»
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
         </li>
       ))}
     </ol>
@@ -965,6 +989,41 @@ export function WorkflowPanelView({
       )}
       <details className="workflow-history" open>
         <summary>سابقهٔ گردش‌کار</summary>
+        <section className="workflow-history-summary" aria-label="وضعیت فعلی و ادامهٔ مسیر">
+          <strong>
+            وضعیت فعلی:{" "}
+            {
+              { running: "در جریان", completed: "پایان‌یافته", cancelled: "لغوشده", error: "متوقف به علت خطا" }[
+                instance.status
+              ]
+            }{" "}
+            · {instance.current_step.title}
+          </strong>
+          {run && (
+            <p>
+              نزد {run.assignee?.name || run.candidates.map((person) => person.name).join("، ") || "مسئول تعیین نشده"} ·
+              ورود به مرحله: {persianDate(run.entered_at, { hour: "2-digit", minute: "2-digit" })}
+            </p>
+          )}
+          {instance.status === "running" && (
+            <>
+              <p>مسیرهای بعدیِ تعریف‌شده:</p>
+              {instance.next_steps?.length ? (
+                <ul>
+                  {instance.next_steps.map((step) => (
+                    <li key={step.code || `${step.label}:${step.title}`}>
+                      {step.label} ← {step.title}
+                      {step.conditional ? " (مشروط به اطلاعات و شرایط فرایند)" : ""}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>مسیر بعدی تعریف نشده است؛ مدیر گردش‌کار باید مسیر را بررسی کند.</p>
+              )}
+              <small>نمایش مسیر به معنی مجوز اجرای آن نیست؛ شرایط و دسترسی هنگام اقدام بررسی می‌شوند.</small>
+            </>
+          )}
+        </section>
         <WorkflowTimeline entries={instance.timeline} steps={instance.steps} />
       </details>
     </section>
