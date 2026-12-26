@@ -27,6 +27,7 @@ describe("task notes", () => {
         },
         {
           id: "n2",
+          is_read: true,
           body: "پاسخ گیرنده",
           parent_id: "n1",
           author: { id: "b", name: "گیرنده" },
@@ -44,6 +45,8 @@ describe("task notes", () => {
     expect(html).toContain("فرستنده");
     expect(html).toContain("گیرنده");
     expect(html).toContain("task-note-reply");
+    expect(html).toContain('<p data-note-id="n1">متن فرستنده</p>');
+    expect(html).not.toContain('data-note-id="n2"');
     expect(html).toContain('dateTime="2026-11-23T09:00:00Z"');
   });
 });

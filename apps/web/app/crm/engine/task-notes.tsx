@@ -64,11 +64,7 @@ export function TaskNotes({ id }: { id: string }) {
       )}
       <div className="task-notes-thread" ref={thread}>
         {rows.map((item) => (
-          <article
-            className={item.parent_id ? "task-note task-note-reply" : "task-note"}
-            key={item.id}
-            data-note-id={item.is_read ? undefined : item.id}
-          >
+          <article className={item.parent_id ? "task-note task-note-reply" : "task-note"} key={item.id}>
             <span className="task-note-avatar" aria-hidden="true">
               {item.author.name.trim().slice(0, 1) || "؟"}
             </span>
@@ -85,7 +81,7 @@ export function TaskNotes({ id }: { id: string }) {
                   {rows.find((row) => row.id === item.parent_id)?.author.name || "یادداشت قبلی"}
                 </small>
               )}
-              <p>{item.body}</p>
+              <p data-note-id={item.is_read ? undefined : item.id}>{item.body}</p>
               <button className="task-note-reply-button" type="button" onClick={() => setReplyTo(item)}>
                 <CornerDownLeft size={14} aria-hidden="true" /> پاسخ دادن
               </button>

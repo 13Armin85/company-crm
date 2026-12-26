@@ -23,6 +23,7 @@ import type { Issue, Member, Project, ProjectState, Status } from "./types";
 import { statusFa, toFa } from "./utils";
 import { WORK_STATUS_LABELS, WORK_STATUS_UI } from "./work-statuses";
 import { kanbanStatusCode } from "./kanban-statuses";
+import { UnreadNoteDot } from "./engine/note-read-state";
 
 export const ISSUE_STATUS_COLUMNS = [
   { id: "todo", color: "#9ca3af" },
@@ -169,7 +170,9 @@ function KanbanCard({
         </div>
       </div>
 
-      <h3>{issue.name}</h3>
+      <h3>
+        <UnreadNoteDot unread={issue.hasUnreadNotes} /> {issue.name}
+      </h3>
       <TicketDeadlineBadge badge={issue.deadline ?? undefined} />
       <p className="issue-people">
         فرستنده: {issue.sender?.displayName || "نامشخص"}
