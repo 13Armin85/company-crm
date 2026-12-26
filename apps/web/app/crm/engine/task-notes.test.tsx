@@ -6,13 +6,17 @@ import { TaskNotes } from "./task-notes";
 vi.mock("../store", () => ({
   useUIStore: (selector: (state: { workspaceSlug: string }) => unknown) => selector({ workspaceSlug: "team" }),
 }));
-vi.mock("../api", () => ({ api: { get: vi.fn(), post: vi.fn() }, errorMessage: () => "خطا" }));
+vi.mock("../api", () => ({
+  api: { get: vi.fn(), post: vi.fn() },
+  errorMessage: () => "خطا",
+  useCurrentUser: () => ({ data: { id: "reader" } }),
+}));
 
 describe("task notes", () => {
   it("shows the shared author, timestamp, message and reply", () => {
     const client = new QueryClient();
     client.setQueryData(
-      ["task-notes", "team", "work-1"],
+      ["task-notes", "team", "work-1", "reader"],
       [
         {
           id: "n1",

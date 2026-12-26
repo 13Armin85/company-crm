@@ -321,13 +321,18 @@ class WorkflowInstancesEndpoint(WorkflowBase):
         for instance in rows[:200]:
             if not engine.can_view_instance(request.user, instance, request):
                 continue
-            row, native = engine.record_parts(instance.entity, instance.record_id)
+            try:
+                row, native = engine.record_parts(instance.entity, instance.record_id)
+            except NotFound:
+                row, native = None, None
+            available = row is not None or native is not None
             results.append(
                 {
                     "id": str(instance.id),
                     "entity": instance.entity.code,
                     "record_id": str(instance.record_id),
-                    "record_title": engine.record_title(instance.entity, row, native),
+                    "record_title": engine.record_title(instance.entity, row, native) if available else "رکورد حذف شده یا در دسترس نیست",
+                    "record_available": available,
                     "definition": instance.definition.title,
                     "version": instance.version.number,
                     "status": instance.status,

@@ -13,6 +13,8 @@ def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history
     from .ticket_core import category_of, deadline_badges
 
     ids = [row.id for row in chunk]
+    from .task_notes import unread_issue_ids
+    unread = {str(value) for value in unread_issue_ids(ids, user)} if ids else set()
     table_context = {"user_id": user.id, "table_people": TablePeople()}
     project_items = {
         row.id: row
@@ -98,6 +100,7 @@ def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history
     }
     for identifier, data in [*project_data.items(), *task_data.items()]:
         data["ticket_type"] = ticket_types.get(identifier)
+        data["has_unread_notes"] = identifier in unread
     workspace = Workspace.objects.get(slug=slug) if ids else None
     native_rows = [*project_items.values(), *tasks]
     for item in native_rows:

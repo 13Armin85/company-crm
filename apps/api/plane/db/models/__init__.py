@@ -147,4 +147,5 @@ from .leave import (
 from .portal import PORTAL_ATTACHMENT, PortalAccount, PortalAuditLog, PortalSession
 from .daily_report import DailyReport, DailyReportItem, SavedReport
 from .support_activity import SupportActivity
+from .issue_comment_read import IssueCommentRead
 from .work_calendar import WorkHoliday, TicketWorkSession

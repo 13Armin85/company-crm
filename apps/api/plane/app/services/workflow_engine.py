@@ -18,7 +18,7 @@ from uuid import UUID
 from django.conf import settings as django_settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 
 from plane.db.models import (
     EntityRecord,
@@ -1817,19 +1817,28 @@ def inbox(actor, workspace, request=None, now=None):
             continue
         if not workflow_project_visible(run.instance.entity, run.instance.record_id, actor):
             continue
-        steps.append(_inbox_item(run, workspace, now))
+        item = _inbox_item(run, workspace, now)
+        if item is not None:
+            steps.append(item)
     extensions = []
     for row in WorkflowExtension.objects.filter(
         step_run__instance__workspace=workspace, status=WorkflowExtension.Status.PENDING
     ).exclude(step_run__instance__entity__adapter__in=["ticket", "task"]).select_related("step_run__instance__entity", "step_run__assignee", "requested_by"):
         if workflow_project_visible(row.step_run.instance.entity, row.step_run.instance.record_id, actor) and extension_approver_ok(actor, row, workspace, request, now):
-            extensions.append({**serialize_extension(row, workspace), **_inbox_item(row.step_run, workspace, now)})
+            item = _inbox_item(row.step_run, workspace, now)
+            if item is not None:
+                extensions.append({**serialize_extension(row, workspace), **item})
     return {"steps": steps, "extensions": extensions}
 
 
 def _inbox_item(run, workspace, now):
     instance = run.instance
-    row, native = record_parts(instance.entity, instance.record_id)
+    try:
+        row, native = record_parts(instance.entity, instance.record_id)
+    except NotFound:
+        return None
+    if row is None and native is None:
+        return None
     step = steps_of(instance.version.graph).get(run.step_code) or {}
     return {
         "instance_id": str(instance.id),

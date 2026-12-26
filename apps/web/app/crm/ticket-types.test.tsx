@@ -64,7 +64,8 @@ describe("configured ticket type filters", () => {
   it("renders native accessible checkboxes for every configured type, with reliable loading and retry states", () => {
     const render = (selected: string[] | null, extra = {}) =>
       renderToStaticMarkup(<WorkTypeFilters options={options} selected={selected} onChange={vi.fn()} {...extra} />);
-    expect(render(null).match(/checked=""/g)).toHaveLength(3);
+    expect(render(null).match(/checked=""/g)).toHaveLength(options.length);
+    expect(render(null)).not.toContain("همه انواع");
     expect(render(["phone"]).match(/checked=""/g)).toHaveLength(1);
     expect(render([])).not.toContain('checked=""');
     expect(render(null)).toContain("نوع سفارشی");

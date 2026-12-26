@@ -23,6 +23,7 @@ import type { TableParams } from "../table-query";
 import { durationLabel } from "../ticket/duration";
 import { issueRecipients } from "../api/work-recipients";
 import { AutoScrollText } from "../auto-scroll-text";
+import { UnreadNoteDot, useWorkNoteStatus, tableAccessScope } from "./note-read-state";
 
 const semanticStatus = WORK_STATUS_UI;
 
@@ -171,7 +172,7 @@ function WorkStatusEditor({
 }
 
 export const WorkTable = memo(function WorkTable({
-  issues,
+  issues: inputIssues,
   code = "ticket",
   readOnly = false,
   allowTransfer = false,
@@ -192,6 +193,15 @@ export const WorkTable = memo(function WorkTable({
   const slug = useUIStore((state) => state.workspaceSlug) || "";
   const currentUser = useCurrentUser(),
     currentAccess = useWorkspaceAccess();
+  const noteStatus = useWorkNoteStatus(inputIssues, slug, tableAccessScope(currentUser.data?.id, currentAccess.data));
+  const issues = useMemo(
+    () =>
+      inputIssues.map((issue) => {
+        const unread = noteStatus.data?.[issue.id];
+        return unread === undefined || unread === issue.hasUnreadNotes ? issue : { ...issue, hasUnreadNotes: unread };
+      }),
+    [inputIssues, noteStatus.data]
+  );
   const statusAccess = useMemo(
     () => ({
       userId: currentUser.data?.id,
@@ -326,6 +336,7 @@ const WorkCell = memo(function WorkCell({
       return (
         <>
           <div className="personal-work-title-wrap">
+            <UnreadNoteDot unread={issue.hasUnreadNotes} />
             <span className="personal-work-marker" aria-hidden="true">
               {issue.status === "Done" ? <Check size={17} /> : <Circle size={17} />}
             </span>

@@ -311,6 +311,7 @@ export const useWorkflowInstances = (status?: string) => {
         status: string;
         current_step: string;
         error_message: string;
+        record_available?: boolean;
       }[],
   });
 };

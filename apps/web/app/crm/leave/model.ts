@@ -112,7 +112,9 @@ export const hasErrors = (errors: object) => Object.keys(errors).length > 0;
 
 /** Where a workflow inbox row of this entity opens. */
 export function recordHref(entity: string, recordId: string) {
-  return entity === "leave_request" ? `/leave-requests/${recordId}` : `/entities/${entity}/${recordId}`;
+  if (["leave_request", "leave"].includes(entity)) return `/leave-requests/${recordId}`;
+  if (["ticket", "task"].includes(entity)) return `/edit/${entity}/${recordId}`;
+  return `/entities/${entity}/${recordId}`;
 }
 
 export function holderText(detail: Pick<LeaveRequestDetail, "holder" | "status">) {

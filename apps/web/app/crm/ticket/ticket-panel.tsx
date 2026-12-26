@@ -2,6 +2,7 @@ import { useTicketActionCenter } from "../api/ticket-actions";
 /** Ticket core panel (ticket 5): target-time card, overdue banner, extension / delay / contact dialogs,
  * referral card and the unified history. Every action is re-checked by the server. */
 import { useEffect, useId, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import { DurationInput } from "./duration-input";
 import { durationParts, durationLabel, durationError } from "./duration";
 import { TicketCountdown } from "./countdown";
@@ -1345,7 +1346,12 @@ export function TicketCorePanel({
   const card = useTicketCard(id);
   const prefix = useId();
   const [open, setOpen] = useState<Open>(null);
-  const [tab, setTab] = useState<TicketTab>("history");
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<TicketTab>(() => (params.get("tab") === "notes" ? "notes" : "history"));
+  const requestedTab = params.get("tab");
+  useEffect(() => {
+    setTab(requestedTab === "notes" ? "notes" : "history");
+  }, [id, requestedTab]);
   if (card.isLoading) return <Skeleton rows={4} />;
   if (card.error || !card.data)
     return (

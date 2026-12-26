@@ -16,8 +16,7 @@ export function WorkTypeFilters({
   error?: boolean;
   onRetry?: () => void;
 }) {
-  const all = selected === null || (options.length > 0 && options.every((option) => selected.includes(option.code)));
-  const partial = !all && Boolean(selected?.length);
+  const selectedCount = options.filter((option) => selected === null || selected.includes(option.code)).length;
   return (
     <fieldset className="work-type-filter" disabled={loading} aria-busy={loading}>
       <legend>
@@ -25,7 +24,7 @@ export function WorkTypeFilters({
       </legend>
       <div className="work-type-filter-heading">
         <p>نوع‌های موردنظر را انتخاب کنید</p>
-        <span>{selected === null ? "همه انواع" : `${selected.length.toLocaleString("fa-IR")} نوع انتخاب‌شده`}</span>
+        <span>{selectedCount.toLocaleString("fa-IR")} نوع انتخاب‌شده</span>
       </div>
       {loading ? (
         <p className="work-type-loading" role="status">
@@ -40,17 +39,6 @@ export function WorkTypeFilters({
         </div>
       ) : (
         <div className="work-type-options">
-          <label className={`work-type-option is-all${all ? " is-selected" : ""}`}>
-            <input
-              type="checkbox"
-              checked={all}
-              ref={(element) => {
-                if (element) element.indeterminate = partial;
-              }}
-              onChange={(event) => onChange(event.target.checked ? null : [])}
-            />
-            <span>همه انواع</span>
-          </label>
           {options.map((option) => {
             const checked = selected === null || selected.includes(option.code);
             return (

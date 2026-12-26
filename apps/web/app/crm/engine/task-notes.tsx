@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { CornerDownLeft, MessageSquareText, Send, X } from "lucide-react";
-import { api, errorMessage } from "../api";
+import { api, errorMessage, useCurrentUser } from "../api";
+import { useVisibleNoteReceipts } from "./note-read-state";
 import { useUIStore } from "../store";
 import { persianDate } from "../utils";
 
@@ -11,21 +12,24 @@ interface TaskNote {
   parent_id: string | null;
   author: { id: string; name: string };
   created_at: string;
+  is_read?: boolean;
 }
 
 export function TaskNotes({ id }: { id: string }) {
-  const slug = useUIStore((state) => state.workspaceSlug);
+  const slug = useUIStore((state) => state.workspaceSlug) || "";
   const client = useQueryClient();
   const [body, setBody] = useState("");
   const [replyTo, setReplyTo] = useState<TaskNote | null>(null);
-  const key = ["task-notes", slug, id];
+  const user = useCurrentUser();
+  const key = ["task-notes", slug, id, user.data?.id];
   const path = `/api/workspaces/${slug}/tasks/${id}/notes/`;
   const notes = useQuery({
     queryKey: key,
-    enabled: Boolean(slug && id),
-    queryFn: async () => (await api.get<{ results: TaskNote[] }>(path)).data.results,
+    enabled: Boolean(slug && id && user.data?.id),
+    queryFn: async ({ signal }) => (await api.get<{ results: TaskNote[] }>(path, { signal })).data.results,
     refetchInterval: 15_000,
   });
+  const thread = useVisibleNoteReceipts(id, slug, notes.dataUpdatedAt);
   const post = useMutation({
     mutationFn: async () => api.post(path, { body: body.trim(), ...(replyTo ? { parent_id: replyTo.id } : {}) }),
     onSuccess: async () => {
@@ -58,9 +62,13 @@ export function TaskNotes({ id }: { id: string }) {
       {!notes.isLoading && !notes.error && rows.length === 0 && (
         <p className="task-notes-state">هنوز گفت‌وگویی ثبت نشده است. اولین یادداشت را بنویسید.</p>
       )}
-      <div className="task-notes-thread">
+      <div className="task-notes-thread" ref={thread}>
         {rows.map((item) => (
-          <article className={item.parent_id ? "task-note task-note-reply" : "task-note"} key={item.id}>
+          <article
+            className={item.parent_id ? "task-note task-note-reply" : "task-note"}
+            key={item.id}
+            data-note-id={item.is_read ? undefined : item.id}
+          >
             <span className="task-note-avatar" aria-hidden="true">
               {item.author.name.trim().slice(0, 1) || "؟"}
             </span>

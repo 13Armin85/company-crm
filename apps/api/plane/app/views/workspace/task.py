@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 from django.db import transaction
-from django.db.models import Q
+from uuid import UUID
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils.html import escape
 from rest_framework.exceptions import ValidationError
@@ -16,7 +17,42 @@ from plane.app.services.task_visibility import visible_issues
 from plane.app.serializers import WorkspaceTaskSerializer
 from plane.app.services.crm_notifications import notify_workspace_task, task_snapshot
 from plane.app.views.base import BaseAPIView
-from plane.db.models import Issue, IssueComment, Workspace, WorkspaceTask
+from plane.db.models import Issue, IssueComment, IssueCommentRead, Workspace, WorkspaceTask
+from plane.app.services.task_notes import unread_issue_ids, unread_notes
+
+
+def _note_ids(value):
+    if not isinstance(value, list) or not 1 <= len(value) <= 100:
+        raise ValidationError({"ids": "بین ۱ تا ۱۰۰ شناسه ارسال کنید."})
+    try:
+        return {UUID(str(item)) for item in value}
+    except (ValueError, TypeError, AttributeError):
+        raise ValidationError({"ids": "شناسه معتبر نیست."})
+
+
+class TaskNoteStatusEndpoint(BaseAPIView):
+    @require_permission("Issue.View")
+    def get(self, request, slug):
+        ids = _note_ids(request.query_params.get("ids", "").split(","))
+        visible = visible_issues(Issue.objects.filter(workspace__slug=slug, id__in=ids), request.user, slug, request=request)
+        authorized = set(visible.values_list("id", flat=True))
+        unread = unread_issue_ids(authorized, request.user)
+        return Response({"results": {str(identifier): identifier in unread for identifier in authorized}}, headers={"Cache-Control": "private, no-store"})
+
+
+class TaskNotesReadEndpoint(BaseAPIView):
+    @require_permission("Issue.View")
+    @transaction.atomic
+    def post(self, request, slug, task_id):
+        issue = TaskNotesEndpoint()._issue(request, slug, task_id)
+        ids = _note_ids(request.data.get("ids"))
+        # Acknowledging an old response must never read a newer, unseen note.
+        notes = IssueComment.objects.filter(issue=issue, access="INTERNAL", id__in=ids)
+        IssueCommentRead.objects.bulk_create([
+            IssueCommentRead(comment_id=identifier, user=request.user)
+            for identifier in notes.values_list("id", flat=True)
+        ], ignore_conflicts=True)
+        return Response({"has_unread_notes": unread_notes([issue.id], request.user).exists()})
 
 
 class TaskNotesEndpoint(BaseAPIView):
@@ -29,8 +65,10 @@ class TaskNotesEndpoint(BaseAPIView):
     @require_permission("Issue.View")
     def get(self, request, slug, task_id):
         issue = self._issue(request, slug, task_id)
-        notes = IssueComment.objects.filter(issue=issue, access="INTERNAL").select_related("actor").order_by("created_at", "id")
-        return Response({"results": [self._payload(note) for note in notes]})
+        notes = IssueComment.objects.filter(issue=issue, access="INTERNAL").annotate(
+            has_receipt=Exists(IssueCommentRead.objects.filter(comment_id=OuterRef("pk"), user=request.user))
+        ).select_related("actor").order_by("created_at", "id")
+        return Response({"results": [self._payload(note, request.user) for note in notes]}, headers={"Cache-Control": "private, no-store"})
 
     @require_permission("Issue.View")
     def post(self, request, slug, task_id):
@@ -48,10 +86,10 @@ class TaskNotesEndpoint(BaseAPIView):
             parent=parent, access="INTERNAL", comment_html=f"<p>{escape(body.strip())}</p>",
         )
         note.save(disable_auto_set_user=True)
-        return Response(self._payload(note), status=status.HTTP_201_CREATED)
+        return Response(self._payload(note, request.user), status=status.HTTP_201_CREATED)
 
     @staticmethod
-    def _payload(note):
+    def _payload(note, user):
         return {
             "id": str(note.id), "body": note.comment_stripped,
             "parent_id": str(note.parent_id) if note.parent_id else None,
@@ -60,6 +98,7 @@ class TaskNotesEndpoint(BaseAPIView):
                 "name": (note.actor.display_name or note.actor.email) if note.actor_id else "سامانه",
             },
             "created_at": note.created_at.isoformat(),
+            "is_read": bool(getattr(note, "has_receipt", False) or (note.actor_id or note.created_by_id) == user.id),
         }
 from plane.utils.issue_search import search_workspace_tasks
 

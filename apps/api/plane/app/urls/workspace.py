@@ -30,7 +30,7 @@ from plane.app.views.workspace.ticket import (
 from plane.app.views.workspace.task_history import TaskHistoryEndpoint
 from plane.app.views.workspace.support_activity import SupportActivityDetailEndpoint, SupportActivityListEndpoint, SupportActivitySummaryEndpoint
 from plane.app.views.workspace.task_table import TaskTableEndpoint
-from plane.app.views.workspace.task import TaskNotesEndpoint
+from plane.app.views.workspace.task import TaskNotesEndpoint, TaskNotesReadEndpoint, TaskNoteStatusEndpoint
 from plane.app.views.workspace.access import (
     AccessMeEndpoint,
     EffectivePermissionsEndpoint,
@@ -214,6 +214,12 @@ urlpatterns = [
         "workspaces/<str:slug>/tasks/<uuid:task_id>/",
         WorkspaceTaskDetailEndpoint.as_view(),
         name="workspace-task-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/tasks/note-status/", TaskNoteStatusEndpoint.as_view(), name="task-note-status",
+    ),
+    path(
+        "workspaces/<str:slug>/tasks/<uuid:task_id>/notes/read/", TaskNotesReadEndpoint.as_view(), name="task-notes-read",
     ),
     path(
         "workspaces/<str:slug>/tasks/<uuid:task_id>/notes/",

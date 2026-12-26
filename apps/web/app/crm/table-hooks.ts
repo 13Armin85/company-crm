@@ -207,6 +207,7 @@ export function useTasksTable({
         deadline: row.deadline ?? null,
         category: row.category ?? null,
         ticketType: row.item.ticket_type ?? null,
+        hasUnreadNotes: row.item.has_unread_notes === true,
       }));
     },
   });

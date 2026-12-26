@@ -1179,12 +1179,12 @@ def test_required_fields_and_locked_fields_are_enforced_on_the_server(org):
 # ------------------------------------------------------------------ 14. leave readiness
 
 
-def _leave_graph(definition_statuses=None):
+def _leave_graph(org):
     return {
         "steps": [
             step("request", "درخواست", "start", "pending"),
-            step("manager", "تأیید مدیر مستقیم", "approval", "pending", {"type": "direct_manager"}),
-            step("upper", "تأیید مدیر بالادست", "approval", "pending", {"type": "upper_manager"}),
+            step("manager", "تأیید مدیر مستقیم", "approval", "pending", {"type": "role", "role_id": str(own_role(org["manager"]).id)}),
+            step("upper", "تأیید مدیر بالادست", "approval", "pending", {"type": "role", "role_id": str(own_role(org["upper"]).id)}),
             step("approved", "تأییدشده", "end", "scheduled", {"type": "none"}),
             step("rejected", "ردشده", "end", "cancelled", {"type": "none"}),
         ],
@@ -1211,7 +1211,7 @@ def _leave_graph(definition_statuses=None):
 
 def test_leave_contract_pending_request_is_not_unavailable_until_approved(org):
     workspace, admin, manager, employee = org["workspace"], org["admin"], org["manager"], org["employee"]
-    create_workflow(admin, workspace, _leave_graph(), code="leave", title="درخواست مرخصی")
+    create_workflow(admin, workspace, _leave_graph(org), code="leave", title="درخواست مرخصی")
     grant(manager, "Absence.View", "Absence.Create", "Absence.Edit")
     leave = entity(workspace, "leave")
     starts, ends = tehran(2027, 2, 6, 8), tehran(2027, 2, 6, 16)
@@ -1235,7 +1235,8 @@ def test_leave_contract_pending_request_is_not_unavailable_until_approved(org):
     assert all(segment["reason"] != "absence" for segment in availability(employee, starts, ends, workspace))
 
     assert act(employee, instance, "transition", workspace, transition="submit").status_code == 200
-    assert run_of(instance).assignee_id == manager.id
+    assert run_of(instance).assignee_id is None
+    assert run_of(instance).candidate_ids == [str(manager.id)]
     assert act(manager, instance, "transition", workspace, transition="reject").status_code == 400
     assert (
         act(manager, instance, "transition", workspace, transition="return", reason="تاریخ را اصلاح کنید").status_code
@@ -1260,7 +1261,7 @@ def test_leave_rejection_cancels_and_upper_approval_is_optional_by_condition(org
         org["employee"],
         org["upper"],
     )
-    create_workflow(admin, workspace, _leave_graph(), code="leave", title="درخواست مرخصی")
+    create_workflow(admin, workspace, _leave_graph(org), code="leave", title="درخواست مرخصی")
     leave = entity(workspace, "leave")
     absence = UserAbsence.objects.create(
         workspace=workspace,

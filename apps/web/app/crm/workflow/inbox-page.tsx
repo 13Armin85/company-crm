@@ -108,12 +108,16 @@ function ErrorInstances() {
       <ul>
         {rows.data.map((row) => (
           <li key={row.id} className="workflow-inbox-row">
-            <Link to={recordHref(row.entity, row.record_id)}>
+            {row.record_available === false ? (
               <strong>{row.record_title}</strong>
-              <small>
-                {row.definition} · {row.current_step}
-              </small>
-            </Link>
+            ) : (
+              <Link to={recordHref(row.entity, row.record_id)}>
+                <strong>{row.record_title}</strong>
+                <small>
+                  {row.definition} · {row.current_step}
+                </small>
+              </Link>
+            )}
             <p className="workflow-error-text">{row.error_message}</p>
           </li>
         ))}

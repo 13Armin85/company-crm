@@ -89,6 +89,7 @@ export interface Issue {
   sender?: Member;
   senderId?: string;
   wasAssignedToMe?: boolean;
+  hasUnreadNotes?: boolean;
   archived?: boolean;
   dueDate?: string;
   completedAt?: string;

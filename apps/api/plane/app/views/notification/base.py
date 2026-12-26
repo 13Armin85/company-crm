@@ -64,6 +64,9 @@ def visible_assistant_notifications(rows, request, slug):
         pk__in=project_scoped_rows(Issue.objects.filter(workspace__slug=slug), request.user, slug).values("pk")
     )
     rows = rows.exclude(entity_name__in=["issue", "workspace_task", "workflow"], entity_identifier__in=hidden.values("pk"))
+    from plane.app.services.task_visibility import visible_issues
+    visible_tickets = visible_issues(Issue.objects.filter(workspace__slug=slug), request.user, slug, request=request)
+    rows = rows.exclude(Q(sender="crm:ticket:comment") & ~Q(entity_identifier__in=visible_tickets.values("pk")))
     from django.conf import settings
     from plane.app.services.assistant_insights import allowed
     from plane.db.models import Workspace

@@ -132,6 +132,10 @@ export function presentNotification(item: Record<string, unknown>): Notification
   const claimed = sender === "crm:routing:claimed" && crmEvent.kind === "claimed";
   const dailyReminder = sender === "crm:daily_report:reminder" && crmEvent.kind === "daily_report_reminder";
   const dailyLink = text(crmEvent.link);
+  const noteLink =
+    sender === "crm:ticket:comment" && uuid.test(text(item.entity_identifier))
+      ? `/edit/ticket/${text(item.entity_identifier)}?tab=notes`
+      : undefined;
   const rawTitle = text(item.title);
   const field = name(activity.field) || (isGeneratedEnglish(rawTitle) ? inferField(rawTitle) : "");
   const verb =
@@ -193,6 +197,9 @@ export function presentNotification(item: Record<string, unknown>): Notification
   } else if (isMention) {
     eventLabel = "اشاره به شما";
     description = `${who} ${isComment ? "در یک نظر دربارهٔ" : "در"} ${subject} از شما نام برد.`;
+  } else if (noteLink) {
+    eventLabel = "یادداشت جدید";
+    description = `${who} برای ${subject} یادداشت جدیدی ثبت کرد.`;
   } else if (isComment) {
     eventLabel = verb === "deleted" ? "حذف نظر" : verb === "updated" && field === "comment" ? "ویرایش نظر" : "نظر جدید";
     description =
@@ -278,29 +285,33 @@ export function presentNotification(item: Record<string, unknown>): Notification
     projectName: projectName ? localizeTerms(projectName) : undefined,
     entityName: !login && entityName ? localizeTerms(entityName) : undefined,
     changes: changes.length ? changes : undefined,
-    actionHref: sender === "crm:assistant"
-      ? "/assistant?tab=insights"
-      : login
-      ? "/settings?section=profile"
-      : dailyReminder
-        ? /^\/daily-report\?date=\d{4}-\d{2}-\d{2}$/.test(dailyLink)
-          ? dailyLink
-          : "/daily-report"
-        : queued
-          ? "/routing"
-          : item.entity_name === "workspace_task"
-            ? "/my-work"
-            : undefined,
-    actionLabel: sender === "crm:assistant"
-      ? "مشاهدهٔ پیشنهادها"
-      : login
-      ? "مشاهده حساب کاربری"
-      : dailyReminder
-        ? "ثبت گزارش روزانه"
-        : queued
-          ? "مشاهده صف کارها"
-          : item.entity_name === "workspace_task"
-            ? "مشاهده کارهای من"
-            : undefined,
+    actionHref:
+      noteLink ||
+      (sender === "crm:assistant"
+        ? "/assistant?tab=insights"
+        : login
+          ? "/settings?section=profile"
+          : dailyReminder
+            ? /^\/daily-report\?date=\d{4}-\d{2}-\d{2}$/.test(dailyLink)
+              ? dailyLink
+              : "/daily-report"
+            : queued
+              ? "/routing"
+              : item.entity_name === "workspace_task"
+                ? "/my-work"
+                : undefined),
+    actionLabel: noteLink
+      ? "مشاهدهٔ یادداشت‌ها"
+      : sender === "crm:assistant"
+        ? "مشاهدهٔ پیشنهادها"
+        : login
+          ? "مشاهده حساب کاربری"
+          : dailyReminder
+            ? "ثبت گزارش روزانه"
+            : queued
+              ? "مشاهده صف کارها"
+              : item.entity_name === "workspace_task"
+                ? "مشاهده کارهای من"
+                : undefined,
   };
 }
