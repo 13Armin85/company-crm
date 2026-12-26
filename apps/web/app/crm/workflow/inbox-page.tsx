@@ -9,6 +9,7 @@ import { DeadlineBadges } from "./panel";
 import { formatWorkingMinutes } from "./model";
 import { TicketExtensionInbox } from "../ticket/extension-inbox";
 import { recordHref } from "../leave/model";
+import { workflowErrorText } from "./error-text";
 
 function Row({ item, extra }: { item: InboxItem; extra?: string }) {
   return (
@@ -97,7 +98,7 @@ function ErrorInstances() {
   if (rows.isError)
     return (
       <ErrorState
-        message={errorMessage(rows.error, "دریافت فرایندهای دارای خطا انجام نشد")}
+        message={workflowErrorText(errorMessage(rows.error, "دریافت فرایندهای دارای خطا انجام نشد"))}
         onRetry={() => void rows.refetch()}
       />
     );
@@ -118,7 +119,7 @@ function ErrorInstances() {
                 </small>
               </Link>
             )}
-            <p className="workflow-error-text">{row.error_message}</p>
+            <p className="workflow-error-text">{workflowErrorText(row.error_message)}</p>
           </li>
         ))}
       </ul>
@@ -143,7 +144,7 @@ export default function WorkflowInboxPage() {
           <Skeleton rows={5} />
         ) : inbox.isError ? (
           <ErrorState
-            message={errorMessage(inbox.error, "دریافت موارد منتظر اقدام انجام نشد")}
+            message={workflowErrorText(errorMessage(inbox.error, "دریافت موارد منتظر اقدام انجام نشد"))}
             onRetry={() => void inbox.refetch()}
           />
         ) : (

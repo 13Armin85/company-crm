@@ -692,7 +692,7 @@ export function WorkflowPanelView({
       </header>
       {instance.status === "error" && (
         <p className="workflow-error-banner" role="alert">
-          <AlertTriangle size={16} aria-hidden /> {instance.error_message}
+          <AlertTriangle size={16} aria-hidden /> {workflowErrorText(instance.error_message)}
         </p>
       )}
       <ol className="workflow-steps" aria-label="مسیر">
@@ -1034,3 +1034,4 @@ export function WorkflowPanel({
     />
   );
 }
+import { workflowErrorText } from "./error-text";
