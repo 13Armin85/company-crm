@@ -1,7 +1,7 @@
 /** One leave request: edit (unsigned version only), preview, explicit signing, versions, route and history. */
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import { errorMessage } from "../api";
+import { errorMessage, useWorkspaceAccess } from "../api";
 import { useSlug } from "../api/client";
 import {
   attachmentUrl,
@@ -18,7 +18,7 @@ import type { LeaveAttachment, LeaveFormValues, LeaveRequestDetail } from "../ap
 import { Button, PageHeader, Skeleton } from "../components";
 import { ErrorNotice } from "../error-state";
 import { WorkflowPanel } from "../workflow/panel";
-import { LeaveForm, LeaveStatusBadge, PreviewFrame, SignPanel, VersionList } from "./components";
+import { DraftPreviewNotice, LeaveForm, LeaveStatusBadge, PreviewFrame, SignPanel, VersionList } from "./components";
 import { EVENT_LABELS, formErrors, formFromVersion, formPayload, hasErrors, holderText } from "./model";
 import { MySignatureSection, useDurationText } from "./requests-page";
 
@@ -157,6 +157,7 @@ export default function LeaveRequestPage() {
   const { id } = useParams();
   const slug = useSlug();
   const query = useLeaveRequest(id);
+  const access = useWorkspaceAccess();
   const detail = query.data;
   const [shownVersion, setShownVersion] = useState<string>();
   const preview = useLeavePreview(id, shownVersion, Boolean(detail));
@@ -196,7 +197,8 @@ export default function LeaveRequestPage() {
       )}
       <section className="leave-card" aria-label="پیش‌نمایش سند">
         <h2>
-          پیش‌نمایش سند {preview.data?.signed ? "(امضاشده)" : ""}
+          {preview.data?.kind === "draft" ? "پیش‌نمایش اطلاعات پیش‌نویس" : "پیش‌نمایش سند"}{" "}
+          {preview.data?.signed ? "(امضاشده)" : ""}
           {shownVersion && (
             <Button variant="ghost" onClick={() => setShownVersion(undefined)}>
               بازگشت به نسخهٔ جاری
@@ -207,6 +209,12 @@ export default function LeaveRequestPage() {
           <p className="leave-notice">
             این پیش‌نمایش مربوط به آخرین اطلاعات ذخیره‌شده است. ابتدا تغییرات فرم را ذخیره کنید.
           </p>
+        )}
+        {preview.data?.kind === "draft" && !preview.error && (
+          <DraftPreviewNotice
+            warning={preview.data.warning}
+            canManage={access.data?.can("LeaveTemplate.Manage") === true}
+          />
         )}
         {preview.isLoading ? (
           <Skeleton rows={4} />

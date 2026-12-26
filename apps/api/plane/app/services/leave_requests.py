@@ -798,6 +798,16 @@ def preview(workspace, actor, request_id, version_id=None, request=None, now=Non
         }
     template, problem = templates.active_or_problem(workspace, now)
     if problem:
+        if not version.is_locked:
+            return {
+                "html": documents.draft_preview(document_values(row, version, now)),
+                "fingerprint": "",
+                "signed": False,
+                "version": version.number,
+                "template": None,
+                "kind": "draft",
+                "warning": problem,
+            }
         raise ValidationError({"template": problem})
     values = document_values(row, version, now)
     filled = documents.render(templates.content(template), values, None)

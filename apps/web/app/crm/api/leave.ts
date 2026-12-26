@@ -107,7 +107,9 @@ export interface LeavePreview {
   fingerprint: string;
   signed: boolean;
   version: number;
-  template: { id: string; number: number };
+  template: { id: string; number: number } | null;
+  kind?: "draft";
+  warning?: string;
 }
 
 export interface TemplateIssue {

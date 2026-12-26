@@ -20,6 +20,14 @@ def save(document):
     return output.getvalue()
 
 
+def test_draft_summary_needs_no_word_library_and_escapes_all_values(monkeypatch):
+    monkeypatch.setattr(documents, "DOCX_AVAILABLE", False)
+    shown = documents.draft_preview({"request_number": "LEAVE-1", "reason": '<script>bad()</script>\nمتن', "mode": "ساعتی"})
+    assert "LEAVE-1" in shown and "ساعتی" in shown and "&lt;script&gt;" in shown
+    assert "<script>" not in shown and "<br>متن" in shown
+    assert 'dir="rtl"' in shown and "نسخهٔ امضاشده نیست" in shown
+
+
 def test_sample_template_has_every_data_slot_and_persian_rtl_layout():
     data = documents.build_sample_template()
     report = documents.validate_template(data)

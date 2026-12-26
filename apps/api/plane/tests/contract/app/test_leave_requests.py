@@ -377,7 +377,9 @@ def test_template_validation_blocks_incomplete_invalid_corrupt_expired_and_depre
     assert "منقضی" in overview["active_problem"] or "پایان رسیده" in overview["active_problem"]
     created = create(org["employee"], workspace, daily())
     shown = client_for(org["employee"]).get(base(workspace, f"requests/{created.data['id']}/preview/"))
-    assert shown.status_code == 400 and "template" in shown.data
+    assert shown.status_code == 200 and shown.data["kind"] == "draft"
+    assert shown.data["template"] is None and not shown.data["fingerprint"]
+    assert "قالب" in shown.data["warning"]
     deprecated = client_for(admin).patch(
         base(workspace, f"templates/{good.id}/"), {"deprecate": True, "expires_at": None}, format="json"
     )

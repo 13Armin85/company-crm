@@ -94,6 +94,27 @@ def catalog():
     return [{"key": key, "title": title, "required": required} for key, (title, required) in PLACEHOLDERS.items()]
 
 
+def draft_preview(values):
+    """Saved request data, independent of Word configuration; never a signable document."""
+    keys = ["request_number", "employee_name", "employee_id", "unit", "mode", "start", "end",
+            "start_time", "end_time", "duration", "reason", "substitute"]
+    rows = "".join(
+        f"<tr><th>{html.escape(PLACEHOLDERS[key][0])}</th>"
+        f"<td>{html.escape(str(values.get(key) or '')).replace(chr(10), '<br>')}</td></tr>"
+        for key in keys if values.get(key) not in (None, "")
+    )
+    return (
+        '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<style>body{font-family:Tahoma,sans-serif;line-height:1.9;padding:16px;color:#172033;'
+        'background:#fff}table{width:100%;border-collapse:collapse;table-layout:fixed}'
+        'th,td{text-align:right;border:1px solid #dce1e8;padding:8px;overflow-wrap:anywhere}'
+        'th{width:38%;background:#f5f7fa}</style></head><body>'
+        '<h1>اطلاعات پیش‌نویس مرخصی</h1><p>این نمایش، سند Word یا نسخهٔ امضاشده نیست.</p>'
+        f'<table aria-label="اطلاعات ذخیره‌شدهٔ درخواست">{rows}</table></body></html>'
+    )
+
+
 # ---------------------------------------------------------------- loading
 
 

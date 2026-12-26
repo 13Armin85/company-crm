@@ -2,6 +2,7 @@ import { ConfiguredFields, SurfaceTable } from "../engine/surface";
 /** Presentational parts of the leave request pages. They render server-provided flags only;
  * the server decides who may edit, sign or see anything. */
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { Button, PersianDateInput } from "../components";
 import type {
   LeaveAttachment,
@@ -270,6 +271,17 @@ export function LeaveForm({
         />
       </div>
     </ConfiguredFields>
+  );
+}
+
+export function DraftPreviewNotice({ warning, canManage }: { warning?: string; canManage: boolean }) {
+  return (
+    <div className="leave-notice" role="status">
+      <strong>پیش‌نویس ذخیره شده است.</strong>
+      <p>اطلاعات درخواست در پایین نمایش داده می‌شود و می‌توانید پیش‌نویس را ویرایش و دوباره ذخیره کنید.</p>
+      <p>{warning} امضا و ارسال پس از آماده‌شدن قالب چاپ امکان‌پذیر است.</p>
+      {canManage && <Link to="/leave-templates">مدیریت قالب Word مرخصی</Link>}
+    </div>
   );
 }
 

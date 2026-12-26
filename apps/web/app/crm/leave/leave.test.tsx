@@ -8,6 +8,7 @@ import type { LeaveRequestSummary, LeaveTemplate, LeaveVersion } from "../api/le
 import { leavePermissions, canAccessPath } from "../access/permission-map";
 import {
   LeaveForm,
+  DraftPreviewNotice,
   MySignatureCard,
   PlaceholderTable,
   PreviewFrame,
@@ -213,7 +214,7 @@ describe("signing is an explicit, explained action", () => {
 describe("versions, templates and lists", () => {
   it("keeps every signed version downloadable", () => {
     const html = render(
-      <VersionList versions={[{ ...version, number: 2 }, version]} documentHref={(v) => `/doc/${v.number}`} />
+      <VersionList versions={[{ ...version, id: "v2", number: 2 }, version]} documentHref={(v) => `/doc/${v.number}`} />
     );
     expect(html).toContain("/doc/1");
     expect(html).toContain("/doc/2");
@@ -376,6 +377,16 @@ describe("attachments section", () => {
 });
 
 describe("leave errors stay Persian", () => {
+  it("shows a saved editable draft and limits the template management link to authorized users", () => {
+    const member = render(<DraftPreviewNotice warning="قالب چاپ آماده نیست." canManage={false} />);
+    expect(member).toContain("پیش‌نویس ذخیره شده است.");
+    expect(member).toContain('role="status"');
+    expect(member).not.toContain('role="alert"');
+    expect(member).not.toContain('href="/leave-templates"');
+    expect(render(<DraftPreviewNotice warning="قالب چاپ آماده نیست." canManage />)).toContain(
+      'href="/leave-templates"'
+    );
+  });
   it("names leave fields in Persian instead of the raw API key", () => {
     const reason = "در این بازه هیچ روز کاری وجود ندارد.";
     const message = errorMessage({ response: { status: 400, data: { end_date: [reason] } } }, "محاسبهٔ مدت ممکن نشد");
