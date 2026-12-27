@@ -77,7 +77,7 @@ export function useDurationText(values: LeaveFormValues, enabled: boolean) {
   };
 }
 
-function NewRequest({ onDone }: { onDone: () => void }) {
+export function NewRequest({ onDone }: { onDone: () => void }) {
   const meta = useLeaveMeta();
   const create = useCreateLeave();
   const navigate = useNavigate();
@@ -112,14 +112,9 @@ function NewRequest({ onDone }: { onDone: () => void }) {
       onSubmit={(event) => {
         event.preventDefault();
         setTouched(true);
-        if (
-          hasErrors(formErrors(values)) ||
-          create.isPending ||
-          uploads.pending.length ||
-          duration.pending ||
-          duration.error
-        )
-          return;
+        // The duration preview is advisory. Saving recalculates and validates
+        // the period on the server, even if the preview failed or is still loading.
+        if (hasErrors(formErrors(values)) || create.isPending || uploads.pending.length) return;
         create.mutate(formPayload(values) as LeaveFormValues, {
           onSuccess: (row) => {
             onDone();
@@ -151,11 +146,8 @@ function NewRequest({ onDone }: { onDone: () => void }) {
         onAddFiles={uploads.add}
       />
       <div className="leave-actions">
-        <Button
-          type="submit"
-          disabled={create.isPending || uploads.pending.length > 0 || duration.pending || Boolean(duration.error)}
-        >
-          ذخیرهٔ پیش‌نویس و رفتن به پیش‌نمایش
+        <Button type="submit" disabled={create.isPending || uploads.pending.length > 0}>
+          {create.isPending ? "در حال ذخیرهٔ پیش‌نویس…" : "ذخیرهٔ پیش‌نویس و رفتن به پیش‌نمایش"}
         </Button>
         <Button variant="ghost" onClick={onDone}>
           انصراف

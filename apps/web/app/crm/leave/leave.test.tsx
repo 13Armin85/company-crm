@@ -306,7 +306,7 @@ describe("versions, templates and lists", () => {
 
   it("routes inbox rows and guards admin pages by permission", () => {
     expect(recordHref("leave_request", "abc")).toBe("/leave-requests/abc");
-    expect(recordHref("ticket", "abc")).toBe("/entities/ticket/abc");
+    expect(recordHref("ticket", "abc")).toBe("/edit/ticket/abc");
     expect(canAccessPath("/leave-templates", can(["Workflow.View"]))).toBe(false);
     expect(canAccessPath("/leave-templates", can([leavePermissions.manageTemplates]))).toBe(true);
     expect(canAccessPath("/signatures", can([leavePermissions.manageSignatures]))).toBe(true);

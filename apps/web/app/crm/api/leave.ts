@@ -1,5 +1,6 @@
 /** Leave requests, Word templates and signature images (ticket 6). The server enforces every rule. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { api, toastError, toastSuccess, useSlug } from "./client";
 
 export type LeaveMode = "daily" | "hourly";
@@ -195,19 +196,29 @@ function useLeaveMutation<T, R = unknown>(
   request: (slug: string, payload: T) => Promise<{ data: R }>,
   success: string | null,
   failure: string,
-  extraKeys: string[] = []
+  extraKeys: string[] = [],
+  onSaved?: (data: R, client: QueryClient, slug: string | undefined) => void
 ) {
   const slug = useSlug();
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (payload: T) => (await request(slug ?? "", payload)).data,
-    onSuccess: async () => {
-      await Promise.all([...KEYS, ...extraKeys].map((key) => client.invalidateQueries({ queryKey: [key, slug] })));
+    onSuccess: (data) => {
+      onSaved?.(data, client, slug);
+      // The write has succeeded. Refresh related screens in the background so
+      // slow calendar/report queries cannot hold the draft navigation open.
+      void Promise.allSettled(
+        [...KEYS, ...extraKeys].map((key) => client.invalidateQueries({ queryKey: [key, slug] }))
+      );
       if (success) toastSuccess(success);
     },
     onError: (error) => toastError(error, failure),
   });
 }
+
+const cacheLeaveRequest = (row: LeaveRequestDetail, client: QueryClient, slug: string | undefined) => {
+  client.setQueryData(["leave-request", slug, row.id], row);
+};
 
 export const useLeaveMeta = () => {
   const slug = useSlug();
@@ -281,21 +292,27 @@ export const useCreateLeave = () =>
   useLeaveMutation<LeaveFormValues, LeaveRequestDetail>(
     (slug, values) => api.post(`${leavePath(slug)}requests/`, values),
     "درخواست مرخصی به‌صورت پیش‌نویس ذخیره شد.",
-    "ثبت درخواست مرخصی انجام نشد"
+    "ثبت درخواست مرخصی انجام نشد",
+    [],
+    cacheLeaveRequest
   );
 
 export const useUpdateLeave = (id: string) =>
   useLeaveMutation<LeaveFormValues & { revision: number }, LeaveRequestDetail>(
     (slug, values) => api.patch(`${leavePath(slug)}requests/${id}/`, values),
     "تغییرات درخواست ذخیره شد.",
-    "ذخیرهٔ درخواست انجام نشد"
+    "ذخیرهٔ درخواست انجام نشد",
+    [],
+    cacheLeaveRequest
   );
 
 export const useLeaveAction = (id: string) =>
   useLeaveMutation<{ action: "new-version" | "sign" | "cancel"; body: Record<string, unknown> }, LeaveRequestDetail>(
     (slug, { action, body }) => api.post(`${leavePath(slug)}requests/${id}/${action}/`, body),
     null,
-    "انجام این اقدام ممکن نشد"
+    "انجام این اقدام ممکن نشد",
+    [],
+    cacheLeaveRequest
   );
 
 export const useUploadLeaveAttachment = () => {

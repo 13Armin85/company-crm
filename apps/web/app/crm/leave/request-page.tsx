@@ -76,7 +76,13 @@ export function LeaveSummary({ detail }: { detail: LeaveRequestDetail }) {
   );
 }
 
-function Editor({ detail, onDirtyChange }: { detail: LeaveRequestDetail; onDirtyChange: (dirty: boolean) => void }) {
+export function Editor({
+  detail,
+  onDirtyChange,
+}: {
+  detail: LeaveRequestDetail;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
   const meta = useLeaveMeta();
   const update = useUpdateLeave(detail.id);
   const slug = useSlug();
@@ -110,14 +116,7 @@ function Editor({ detail, onDirtyChange }: { detail: LeaveRequestDetail; onDirty
       onSubmit={(event) => {
         event.preventDefault();
         setTouched(true);
-        if (
-          hasErrors(formErrors(values)) ||
-          update.isPending ||
-          uploads.pending.length ||
-          duration.pending ||
-          duration.error
-        )
-          return;
+        if (hasErrors(formErrors(values)) || update.isPending || uploads.pending.length) return;
         update.mutate({ ...(formPayload(values) as LeaveFormValues), revision: detail.revision });
       }}
     >
@@ -137,11 +136,8 @@ function Editor({ detail, onDirtyChange }: { detail: LeaveRequestDetail; onDirty
         onChange={setValues}
         onAddFiles={uploads.add}
       />
-      <Button
-        type="submit"
-        disabled={update.isPending || uploads.pending.length > 0 || duration.pending || Boolean(duration.error)}
-      >
-        ذخیره و ساخت دوبارهٔ پیش‌نمایش
+      <Button type="submit" disabled={update.isPending || uploads.pending.length > 0}>
+        {update.isPending ? "در حال ذخیرهٔ تغییرات…" : "ذخیره و ساخت دوبارهٔ پیش‌نمایش"}
       </Button>
       {update.isError && <ErrorNotice message={errorMessage(update.error, "ذخیرهٔ تغییرات ممکن نشد.")} />}
       {dirty && (

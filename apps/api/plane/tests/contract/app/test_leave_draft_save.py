@@ -9,8 +9,9 @@ pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
 @pytest.mark.parametrize("body", [daily(), hourly()])
-def test_draft_create_edit_reload_and_preview_without_word_template(org, body):
-    workspace, actor = org["workspace"], org["employee"]
+@pytest.mark.parametrize("actor_name", ["admin", "upper", "manager", "employee", "colleague", "hr", "other"])
+def test_draft_create_edit_reload_and_preview_without_word_template(org, body, actor_name):
+    workspace, actor = org["workspace"], org[actor_name]
     assert not LeaveTemplateVersion.objects.filter(workspace=workspace).exists()
     created = create(actor, workspace, body)
     assert created.status_code == 201 and created.data["status"] == "draft"
