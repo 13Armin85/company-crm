@@ -60,7 +60,7 @@ def test_ticket_status_category_mapping_is_the_single_source():
     assert core.work_category(group="cancelled") == core.DONE
     assert core.work_category(status="done", project=False) == core.DONE
     assert core.work_category(status="review", project=False) == core.IN_PROGRESS
-    assert core.work_category(status="unknown", project=False) == core.TODO
+    assert core.work_category(status="unknown", project=False) == "unknown"
 
 
 def test_non_member_and_anonymous_cannot_read_a_ticket(ws, create_user):

@@ -398,7 +398,7 @@ def test_saved_view_losing_filtered_field_fails_closed_without_breaking_the_tabl
     )
     # The default engine fixture is an administrator. This regression requires
     # an ordinary viewer: administrators intentionally bypass field role ACLs.
-    from plane.db.models import RolePermission, OrganizationPermission
+    from plane.db.models import RolePermission, OrganizationPermission, WorkspaceMember
 
     basic = OrganizationRole.objects.create(workspace=workspace, name="View sample only")
     UserOrganizationRole.objects.create(workspace=workspace, user=actor, role=basic)

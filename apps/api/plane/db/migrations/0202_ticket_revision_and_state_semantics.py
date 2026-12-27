@@ -56,7 +56,7 @@ def backfill(apps, schema_editor):
         .values("latest")[:1]
     )
     Issue._base_manager.using(alias).update(
-        revision=Greatest(Coalesce(Subquery(versions, output_field=BigIntegerField()), Value(1)), Value(1))
+        revision=Greatest(Coalesce(Subquery(versions, output_field=BigIntegerField()), Value(1)), models.F("revision"), Value(1))
     )
     native_version = (
         Issue._base_manager.using(alias)
