@@ -296,7 +296,9 @@ export const useWorkflowInbox = (enabled = true) => {
   return useQuery({
     queryKey: ["workflow-inbox", slug],
     enabled: Boolean(slug) && enabled,
-    queryFn: async ({ signal }): Promise<{ steps: InboxItem[]; extensions: (InboxItem & ExtensionView)[] }> =>
+    queryFn: async ({
+      signal,
+    }): Promise<{ steps: InboxItem[]; extensions: (InboxItem & ExtensionView)[]; can_view_errors?: boolean }> =>
       (await api.get(`${base(slug)}inbox/`, { signal })).data,
   });
 };

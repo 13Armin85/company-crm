@@ -91,9 +91,11 @@ def test_project_scope_does_not_add_people_outside_chart(org):
     project = Project.objects.create(workspace=org["workspace"], name="Scoped chart", identifier="CHART")
     for user in (org["employee"], org["outsider"]):
         ProjectMember.objects.create(workspace=org["workspace"], project=project, member=user)
+    ProjectMember.objects.create(workspace=org["workspace"], project=project, member=org["admin"], role=20)
     response = client_for(org["admin"]).get(
         f"/api/workspaces/{org['workspace'].slug}/dashboard/team/", {"project": str(project.id)}
     )
+    assert response.status_code == 200, response.data
     assert [card["id"] for card in response.data["cards"]] == [str(org["employee"].id)]
 
 

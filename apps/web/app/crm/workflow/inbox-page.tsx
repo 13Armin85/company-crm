@@ -150,7 +150,7 @@ export default function WorkflowInboxPage() {
         ) : (
           <WorkflowInboxList steps={inbox.data?.steps || []} extensions={inbox.data?.extensions || []} />
         ))}
-      {access?.can("Workflow.ViewAll") && <ErrorInstances />}
+      {canWorkflow && !inbox.isError && inbox.data?.can_view_errors === true && <ErrorInstances />}
     </div>
   );
 }

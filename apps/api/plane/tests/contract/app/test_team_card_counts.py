@@ -4,7 +4,7 @@ import pytest
 from django.utils import timezone
 
 from plane.app.services.dashboard_team import company_workload, idle_company_cards
-from plane.db.models import Issue, IssueAssignee, Project, State
+from plane.db.models import Issue, IssueAssignee, Project, ProjectMember, State
 from .test_ticket_five import org, ticket, grant, client_for
 
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
@@ -67,6 +67,8 @@ def test_referral_does_not_count_stale_or_deleted_assignment(org):
 def test_project_state_counts_and_member_detail_match_cards(org):
     workspace, user, manager = org["workspace"], org["employee"], org["admin"]
     project = Project.objects.create(workspace=workspace, name="Card project", identifier="CARDS")
+    for member in (user, manager):
+        ProjectMember.objects.create(workspace=workspace, project=project, member=member, role=15)
     pending = State.objects.create(workspace=workspace, project=project, name="باز", group="unstarted")
     testing = State.objects.create(workspace=workspace, project=project, name="در حال تست", group="started")
     doing = State.objects.create(workspace=workspace, project=project, name="در حال انجام", group="started")
@@ -86,6 +88,7 @@ def test_project_state_counts_and_member_detail_match_cards(org):
     assert str(user.id) not in {card["id"] for card in idle_company_cards(workspace)}
     detail = client.get(base + f"members/{user.id}/")
     assert detail.status_code == 200 and detail.data["card"]["in_progress_count"] == 1
+    assert [row['id'] for row in detail.data['card']['active_tasks']] == [str(item.pk)]
     idle = client.get(base, {"availability": "idle"})
     assert str(user.id) not in {card["id"] for card in idle.data["cards"]}
 

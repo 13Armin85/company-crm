@@ -65,7 +65,7 @@ export interface TeamCard {
   reason: string;
   return_at: string | null;
   substitute: { id: string; name: string } | null;
-  active_tasks: { id: string; number: string | null; title: string; started_at: string }[];
+  active_tasks: { id: string; number: string | null; title: string; started_at: string | null }[];
   in_progress_count: number;
   open_count: number;
   overdue_count: number;

@@ -53,9 +53,10 @@ const statusNames: Record<string, string> = {
 };
 const dateText = (value: string | null) =>
   value ? persianDate(value, { year: "numeric", hour: "2-digit" }) : "ثبت نشده";
-const elapsed = (value: string) => {
+const elapsed = (value: string | null) => {
+  if (!value || !Number.isFinite(Date.parse(value))) return "زمان شروع ثبت نشده";
   const minutes = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 60000));
-  return minutes < 60 ? `${minutes} دقیقه` : `${Math.floor(minutes / 60)} ساعت`;
+  return minutes < 60 ? `${toFa(minutes)} دقیقه` : `${toFa(Math.floor(minutes / 60))} ساعت`;
 };
 
 export function TeamFilterPills({
@@ -494,19 +495,26 @@ export function TeamWidget() {
                           {card.active_tasks.slice(0, 3).map((task) => (
                             <Link
                               key={task.id}
-                              to={`/entities/ticket/${task.id}`}
+                              to={`/edit/ticket/${task.id}`}
                               onClick={(event) => event.stopPropagation()}
                             >
                               <span>{task.title}</span>
                               <small>{elapsed(task.started_at)}</small>
                             </Link>
                           ))}
-                          {card.active_tasks.length > 3 && (
-                            <small className="team-member-more">و {toFa(card.active_tasks.length - 3)} کار دیگر</small>
+                          {card.in_progress_count > Math.min(3, card.active_tasks.length) && (
+                            <small className="team-member-more">
+                              و {toFa(card.in_progress_count - Math.min(3, card.active_tasks.length))} کار دیگر؛ مشاهده
+                              در جزئیات
+                            </small>
                           )}
                         </>
                       ) : (
-                        <p className="team-member-idle">کار در حال انجامی ندارد</p>
+                        <p className="team-member-idle">
+                          {card.in_progress_count
+                            ? "جزئیات کارهای در حال انجام در دسترس شما نیست."
+                            : "کار در حال انجامی ندارد"}
+                        </p>
                       )}
                     </div>
                     {card.presence === "absent" && (
@@ -606,14 +614,18 @@ export function TeamWidget() {
                     {details.data.card.active_tasks.length ? (
                       <div className="team-detail-task-list">
                         {details.data.card.active_tasks.map((task) => (
-                          <Link key={task.id} to={`/entities/ticket/${task.id}`}>
+                          <Link key={task.id} to={`/edit/ticket/${task.id}`}>
                             <small>{task.number}</small>
                             <span>{task.title}</span>
                           </Link>
                         ))}
                       </div>
                     ) : (
-                      <p className="team-detail-muted">کاری در حال انجام نیست.</p>
+                      <p className="team-detail-muted">
+                        {details.data.card.in_progress_count
+                          ? "جزئیات کارهای در حال انجام در دسترس شما نیست."
+                          : "کاری در حال انجام نیست."}
+                      </p>
                     )}
                   </section>
                   {access?.can("Dashboard.Team.Rules") && (

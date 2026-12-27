@@ -156,7 +156,7 @@ class DashboardTeamDetailEndpoint(EngineAPIView):
         workspace = self.workspace(slug)
         # The company-wide card list is the read scope. Management actions below
         # still require their own permissions and organizational target scope.
-        cards = team_cards(workspace, request.user, request, request.query_params.dict())["cards"]
+        cards = team_cards(workspace, request.user, request, request.query_params.dict(), detail_user_id=user_id)["cards"]
         card = next((row for row in cards if row["id"] == str(user_id)), None)
         if not card:
             raise NotFound("این عضو دیگر در فهرست کارت‌های تیم نیست؛ فهرست را تازه‌سازی کنید.")

@@ -1789,6 +1789,17 @@ def can_view_instance(actor, instance, request=None):
     return any(management_relation(actor, p, workspace, request=request) for p in people)
 
 
+def can_view_error_instances(actor, workspace):
+    from .task_policy import is_workspace_administrator
+    from plane.db.models import OrganizationUnit, WorkspaceMember
+    return bool(
+        actor.is_authenticated and actor.is_active
+        and WorkspaceMember.objects.filter(workspace=workspace, member=actor, is_active=True).exists()
+        and (is_workspace_administrator(actor, workspace)
+             or OrganizationUnit.objects.filter(workspace=workspace, manager=actor, is_active=True).exists())
+    )
+
+
 def inbox(actor, workspace, request=None, now=None):
     """Steps waiting for me and extension requests I must decide."""
     from .project_visibility import workflow_project_visible
@@ -1833,7 +1844,7 @@ def inbox(actor, workspace, request=None, now=None):
             item = _inbox_item(row.step_run, workspace, now)
             if item is not None:
                 extensions.append({**serialize_extension(row, workspace), **item})
-    return {"steps": steps, "extensions": extensions}
+    return {"steps": steps, "extensions": extensions, "can_view_errors": can_view_error_instances(actor, workspace)}
 
 
 def _inbox_item(run, workspace, now):

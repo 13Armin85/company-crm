@@ -315,6 +315,11 @@ class WorkflowInstancesEndpoint(WorkflowBase):
             "version", "definition", "entity", "workspace", "subject"
         )
         status = request.query_params.get("status")
+        can_errors = engine.can_view_error_instances(request.user, workspace)
+        if status == WorkflowInstance.Status.ERROR and not can_errors:
+            raise PermissionDenied("فهرست فرایندهای دارای خطا فقط برای مدیر سامانه و مدیران واحدهای سازمانی است.")
+        if not can_errors:
+            rows = rows.exclude(status=WorkflowInstance.Status.ERROR)
         if status:
             rows = rows.filter(status=status)
         results = []

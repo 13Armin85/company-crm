@@ -8,6 +8,8 @@ const state = vi.hoisted(() => ({
   workflowAccess: true,
   extensionAccess: true,
   workflowEnabled: true,
+  canViewErrors: false,
+  errorListRequested: false,
 }));
 
 vi.mock("../api", async (importOriginal) => ({
@@ -17,6 +19,7 @@ vi.mock("../api", async (importOriginal) => ({
     data: {
       can: (code: string) =>
         (code === "Workflow.View" && state.workflowAccess) ||
+        code === "Workflow.ViewAll" ||
         (code === "Ticket.Extension.Review" && state.extensionAccess),
     },
   }),
@@ -30,11 +33,28 @@ vi.mock("../api/workflow", async (importOriginal) => ({
   useWorkflowInbox: (enabled = true) => {
     state.workflowEnabled = enabled;
     return {
-      data: { steps: [], extensions: [] },
+      data: { steps: [], extensions: [], can_view_errors: state.canViewErrors },
       isLoading: false,
       isError: state.workflowError,
       error: new Error("network"),
       refetch: vi.fn(),
+    };
+  },
+  useWorkflowInstances: () => {
+    state.errorListRequested = true;
+    return {
+      data: [
+        {
+          id: "error-1",
+          entity: "ticket",
+          record_id: "ticket-1",
+          record_title: "تیکت آزمایشی",
+          definition: "مسیر",
+          current_step: "بررسی",
+          error_message: "مسئول را بررسی کنید",
+        },
+      ],
+      isError: false,
     };
   },
 }));
@@ -57,9 +77,26 @@ beforeEach(() => {
   state.extensionError = false;
   state.workflowAccess = true;
   state.extensionAccess = true;
+  state.canViewErrors = false;
+  state.errorListRequested = false;
 });
 
 describe("items awaiting my action", () => {
+  it("never requests or renders errors for a normal user even with ViewAll", () => {
+    const html = renderToStaticMarkup(
+      <RouterProvider router={createMemoryRouter([{ path: "/", element: <WorkflowInboxPage /> }])} />
+    );
+    expect(state.errorListRequested).toBe(false);
+    expect(html).not.toContain('aria-label="فرایندهای دارای خطا"');
+  });
+  it("shows error processes only when the server confirms the organizational manager/admin policy", () => {
+    state.canViewErrors = true;
+    const html = renderToStaticMarkup(
+      <RouterProvider router={createMemoryRouter([{ path: "/", element: <WorkflowInboxPage /> }])} />
+    );
+    expect(state.errorListRequested).toBe(true);
+    expect(html).toContain('aria-label="فرایندهای دارای خطا"');
+  });
   it("hides extension details when the review permission is absent", () => {
     state.extensionAccess = false;
     const html = renderToStaticMarkup(

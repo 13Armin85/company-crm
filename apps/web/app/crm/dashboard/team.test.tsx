@@ -114,6 +114,37 @@ describe("dashboard team overview", () => {
     expect(html).toContain("غایب");
     expect(html).toContain('aria-label="فیلتر وضعیت"');
     expect(html).toContain("۳۸٪");
-    expect(html).toContain('href="/entities/ticket/task-1"');
+    expect(html).toContain('href="/edit/ticket/task-1"');
+  });
+  it("does not claim a busy person has no work when task details are unavailable", () => {
+    const previous = card.active_tasks;
+    card.active_tasks = [];
+    try {
+      const html = renderToStaticMarkup(
+        <MemoryRouter>
+          <TeamWidget />
+        </MemoryRouter>
+      );
+      expect(html).toContain("جزئیات کارهای در حال انجام در دسترس شما نیست");
+      expect(html).not.toContain("کار در حال انجامی ندارد");
+    } finally {
+      card.active_tasks = previous;
+    }
+  });
+  it("shows unknown start time instead of a fabricated elapsed duration", () => {
+    const previous = card.active_tasks;
+    card.active_tasks = [{ ...previous[0], started_at: null }];
+    try {
+      const html = renderToStaticMarkup(
+        <MemoryRouter>
+          <TeamWidget />
+        </MemoryRouter>
+      );
+      expect(html).toContain("پیگیری مشتری");
+      expect(html).toContain("زمان شروع ثبت نشده");
+      expect(html).not.toContain("NaN");
+    } finally {
+      card.active_tasks = previous;
+    }
   });
 });

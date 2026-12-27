@@ -1,11 +1,13 @@
 """Team cards with replaceable attendance and in-progress providers."""
 
 from collections import defaultdict
+from uuid import UUID
 from datetime import time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
-from django.db.models import Count, Exists, Max, OuterRef, Q
+from django.db.models import Count, Exists, Max, OuterRef, Q, F, Window
+from django.db.models.functions import RowNumber
 from django.utils import timezone
 from django.utils.module_loading import import_string
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -200,6 +202,38 @@ def company_administrators(workspace):
     ]
 
 
+def doing_q():
+    return (
+        Q(project__isnull=False)
+        & (Q(state__name="در حال انجام") | Q(state__name__iexact="in progress")
+           | Q(state__name__iexact="in_progress") | Q(state__name__iexact="in-progress"))
+    ) | Q(project__isnull=True, status="in_progress")
+
+
+def active_tasks_for_members(workspace, viewer, user_ids, project_ids=None, limit=3):
+    """One bounded query per assignment representation, never one query per card."""
+    from .task_visibility import visible_issues
+    rows = Issue.objects.filter(workspace=workspace, is_draft=False, archived_at__isnull=True, project__archived_at__isnull=True, project__deleted_at__isnull=True).filter(doing_q())
+    if viewer is not None:
+        rows = visible_issues(rows, viewer, workspace.slug)
+    if project_ids is not None:
+        rows = rows.filter(project_id__in=project_ids)
+    assignments = IssueAssignee.objects.filter(workspace=workspace, issue_id__in=rows.values('pk'), assignee_id__in=user_ids)
+    if limit:
+        assignments = assignments.annotate(rank=Window(RowNumber(), partition_by=[F('assignee_id')], order_by=[F('issue__created_at').desc(), F('issue_id').asc()])).filter(rank__lte=limit)
+    fields = ['id','name','sequence_id','project_id','target_anchor_at','created_at']
+    result = defaultdict(list)
+    for row in assignments.values('assignee_id', *['issue__'+field for field in fields]).order_by('assignee_id', '-issue__created_at', 'issue_id'):
+        result[row['assignee_id']].append({field: row['issue__'+field] for field in fields})
+    direct = rows.filter(assignee_id__in=user_ids).filter(~Exists(IssueAssignee.objects.filter(issue_id=OuterRef('pk'))))
+    if limit:
+        direct = direct.annotate(rank=Window(RowNumber(), partition_by=[F('assignee_id')], order_by=[F('created_at').desc(), F('id').asc()])).filter(rank__lte=limit)
+    for row in direct.values('assignee_id', *fields).order_by('assignee_id', '-created_at', 'id'):
+        result[row['assignee_id']].append(row)
+    numbers = dict(EntityRecord.objects.filter(workspace=workspace, entity__adapter='ticket', source_id__in={row['id'] for tasks in result.values() for row in tasks}).values_list('source_id','number'))
+    return {user_id: [{'id': str(row['id']), 'title': row['name'], 'number': numbers.get(row['id']) or f"#{row['sequence_id']}", 'started_at': row['target_anchor_at'].isoformat() if row['target_anchor_at'] else None} for row in sorted({row['id']: row for row in tasks}.values(), key=lambda row: (-row['created_at'].timestamp(), str(row['id'])))[:limit]] for user_id, tasks in result.items()}
+
+
 def company_workload(workspace, *, now=None, project_ids=None, user_ids=None, viewer=None):
     """Count current assignments in bulk, using the same deadlines as work lists."""
     from .ticket_core import open_q, overdue_q
@@ -218,7 +252,7 @@ def company_workload(workspace, *, now=None, project_ids=None, user_ids=None, vi
         queryset = project_scoped_rows(queryset, viewer, workspace)
     if project_ids is not None:
         queryset = queryset.filter(project_id__in=project_ids)
-    doing = Q(project__isnull=False, state__name="در حال انجام") | Q(project__isnull=True, status="in_progress")
+    doing = doing_q()
     # Transfer one aggregate per recipient, not every open ticket and assignment.
     assignments = IssueAssignee.objects.filter(workspace=workspace, issue_id__in=queryset.values("id"))
     if user_ids is not None:
@@ -415,7 +449,7 @@ def team_scope(workspace, manager, request=None):
     return projects, None, people
 
 
-def team_cards(workspace, manager, request=None, options=None):
+def team_cards(workspace, manager, request=None, options=None, *, detail_user_id=None):
     if not has_permission(manager, workspace, "Dashboard.Team.View", request=request):
         raise PermissionDenied()
     options = options or {}
@@ -504,6 +538,10 @@ def team_cards(workspace, manager, request=None, options=None):
         cards = [card for card in cards if card["in_progress_count"] == 0]
     elif options.get("availability") not in (None, "", "all"):
         raise ValidationError("فیلتر وضعیت کاری معتبر نیست.")
+    task_ids = [card['id'] for card in cards if not detail_user_id or card['id'] == str(detail_user_id)]
+    tasks = active_tasks_for_members(workspace, manager, task_ids, project_ids, limit=None if detail_user_id else 3) if task_ids else {}
+    for card in cards:
+        card['active_tasks'] = tasks.get(UUID(card['id']), [])
     summary = defaultdict(int)
     for card in cards:
         summary[card["color"]] += 1
