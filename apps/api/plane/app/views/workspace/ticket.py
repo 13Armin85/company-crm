@@ -112,16 +112,8 @@ def _card(workspace, user, issue, request):
         # Ticket 7: a portal request offers "inform the customer" on contact and the correspondence tab.
         "portal": bool(issue.portal_account_id),
         "can": {
-            "replace_referral": administrator or organization_manager,
-            "refer_with_deadline": (administrator or organization_manager)
-            and has_permission(user, workspace, "Ticket.TargetSet", request=request),
+            **core.referral_capabilities(issue, user, request),
             "reclaim": can_reclaim(issue, user),
-            "refer": administrator
-            or core.is_owner(issue, user, request)
-            and (
-                issue.issue_assignee.filter(assignee=user, deleted_at__isnull=True).exists()
-                or has_permission(user, workspace, "Routing.Route", request=request)
-            ),
             "contact": core.is_owner(issue, user, request) and core.category_of(issue) != core.DONE,
         },
     }

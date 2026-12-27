@@ -1490,6 +1490,32 @@ def can_refer_to(workspace, actor, target, request=None, *, administrator=None):
     return True  # Active workspace/project membership is validated by the caller.
 
 
+def referral_capabilities(issue, actor, request=None):
+    """Use the same action policy for the ticket card and referral writes.
+
+    Callers must establish record visibility first. A deadline grant augments
+    referral access; it does not depend on the name or kind of the user's role.
+    """
+    from .organizational_tasks import can_manage_ticket
+    from .task_policy import is_workspace_administrator
+
+    administrator = is_workspace_administrator(actor, issue.workspace)
+    assigned = IssueAssignee.objects.filter(issue=issue, assignee=actor, deleted_at__isnull=True).exists()
+    can_route = administrator or assigned or (
+        has_permission(actor, issue.workspace, "Routing.Route", request=request)
+        and (
+            is_owner(issue, actor, request)
+            or has_permission(actor, issue.workspace, "Routing.Queue.ViewAll", request=request)
+        )
+    )
+    return {
+        "refer": can_route,
+        "refer_with_deadline": can_route
+        and has_permission(actor, issue.workspace, "Ticket.TargetSet", request=request),
+        "replace_referral": administrator or can_manage_ticket(actor, issue, request),
+    }
+
+
 def refer(workspace, actor, issue_id, data, request=None, previous=None, *, reclaim=False):
     """Manual referral assigns the target immediately without a separate acceptance."""
     set_deadline = data.get("set_deadline", False)
@@ -1504,16 +1530,16 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
         isinstance(progress, bool) or not isinstance(progress, int) or not 0 <= progress <= 100
     ):
         raise ValidationError({"progress_percent": "درصد پیشرفت باید عدد صحیح بین صفر و صد باشد."})
-    from .task_policy import is_workspace_administrator, validate_other_assignees
+    from .task_policy import validate_other_assignees
 
     reason = _reason(data, required=False)
     with transaction.atomic():
         lock_ticket(workspace.id, issue_id)
         visible_ticket(workspace, actor, issue_id, request)
-        lock_ticket(workspace.id, issue_id)
         issue = Issue.objects.select_for_update(of=("self",)).select_related("workspace", "state").get(id=issue_id)
         check_ticket_revision(issue, data)
         pending = _active_referral(issue)
+        capabilities = referral_capabilities(issue, actor, request)
         if reclaim:
             from .ticket_reclaim import can_reclaim
 
@@ -1530,17 +1556,10 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
                 pending.details = {**(pending.details or {}), "reclaimed_by": str(actor.id)}
                 pending.save(update_fields=["response", "responded_at", "details", "updated_at"])
         if previous is None:
-            assigned = IssueAssignee.objects.filter(issue=issue, assignee=actor, deleted_at__isnull=True).exists()
-            manager = has_permission(actor, workspace, "Routing.Route", request=request) and (
-                is_owner(issue, actor, request)
-                or has_permission(actor, workspace, "Routing.Queue.ViewAll", request=request)
-            )
-            if not (assigned or manager or reclaim or is_workspace_administrator(actor, workspace)):
+            if not (capabilities["refer"] or reclaim):
                 raise PermissionDenied("فقط مسئول تیکت یا مدیر دارای مجوز ارجاع می‌تواند تیکت را ارجاع دهد.")
             if pending is not None and not reclaim:
-                from .organizational_tasks import can_manage_ticket
-
-                if not (is_workspace_administrator(actor, workspace) or can_manage_ticket(actor, issue, request)):
+                if not capabilities["replace_referral"]:
                     raise ValidationError("این تیکت یک ارجاع در انتظار پاسخ دارد.")
                 pending.response = TicketRoutingDecision.Response.FORWARDED
                 pending.responded_at = timezone.now()
@@ -1561,10 +1580,8 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
 
         _set_schedule(issue, actor, data, reason)
         if set_deadline:
-            if not (is_workspace_administrator(actor, workspace) or organization_manager) or not has_permission(
-                actor, workspace, "Ticket.TargetSet", request=request
-            ):
-                raise PermissionDenied("تعیین مهلت همراه ارجاع فقط برای مدیران مجاز است.")
+            if not capabilities["refer_with_deadline"]:
+                raise PermissionDenied("برای تعیین مهلت همراه ارجاع، مجوز ارجاع و تعیین مهلت لازم است.")
             if "target_duration" in data:
                 from .ticket_duration import target_duration_minutes
 

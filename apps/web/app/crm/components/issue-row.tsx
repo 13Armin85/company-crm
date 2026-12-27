@@ -144,22 +144,23 @@ export function IssueRow({
 }
 
 /** Mounted inside the open menu, so rows never prefetch ticket cards on table load. */
-function DeadlineReferralMenuItem({ issueId, onSelect }: { issueId: string; onSelect: () => void }) {
+function ReferralMenuItems({ issue, onSelect }: { issue: Issue; onSelect: (kind: RowDialog) => void }) {
+  const issueId = issue.id;
   const { data: card, isError } = useTicketCard(issueId);
-  if (
-    !card ||
-    isError ||
-    card.read_only ||
-    !card.can.refer ||
-    !card.can.refer_with_deadline ||
-    (card.active_referral && !card.can.replace_referral)
-  )
-    return null;
+  if (!card || isError || !card.can.refer || (card.active_referral && !card.can.replace_referral)) return null;
   return (
-    <button className="issue-action-item" role="menuitem" onClick={onSelect}>
-      <Clock3 size={15} aria-hidden="true" />
-      انتخاب مهلت و ارجاع
-    </button>
+    <>
+      <button className="issue-action-item" role="menuitem" onClick={() => onSelect("refer")}>
+        <Share2 size={15} aria-hidden="true" />
+        {issue.assignee ? "ارجاع" : "ارجاع تیکت بدون مسئول"}
+      </button>
+      {card.can.refer_with_deadline && (
+        <button className="issue-action-item" role="menuitem" onClick={() => onSelect("refer_with_deadline")}>
+          <Clock3 size={15} aria-hidden="true" />
+          انتخاب مهلت و ارجاع
+        </button>
+      )}
+    </>
   );
 }
 
@@ -199,9 +200,6 @@ export function IssueActionsMenu({
   const ownsTicket =
     Boolean(currentUser?.id) && (issue.assignee?.id === currentUser?.id || issue.sender?.id === currentUser?.id);
   const canContact = !readOnly && issue.status !== "Done" && ownsTicket;
-  const canRefer =
-    !readOnly &&
-    (access?.is_admin || can("Routing.Route") || (Boolean(currentUser?.id) && issue.assignee?.id === currentUser?.id));
   const statusChoices =
     issue.scope === "project" && issue.statusOptions?.length
       ? issue.statusOptions.map((option) => ({ ...option, title: stateNameFa(option.title) }))
@@ -259,24 +257,11 @@ export function IssueActionsMenu({
                   حل در تماس
                 </button>
               )}
-              {canRefer && (
-                <button
-                  className="issue-action-item"
-                  role="menuitem"
-                  onClick={() => {
-                    setTicketDialog("refer");
-                    close();
-                  }}
-                >
-                  <Share2 size={15} aria-hidden="true" />
-                  {issue.assignee ? "ارجاع" : "ارجاع تیکت بدون مسئول"}
-                </button>
-              )}
-              {canRefer && can("Ticket.TargetSet") && (
-                <DeadlineReferralMenuItem
-                  issueId={issue.id}
-                  onSelect={() => {
-                    setTicketDialog("refer_with_deadline");
+              {!readOnly && (
+                <ReferralMenuItems
+                  issue={issue}
+                  onSelect={(kind) => {
+                    setTicketDialog(kind);
                     close();
                   }}
                 />

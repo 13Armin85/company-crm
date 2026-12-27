@@ -91,23 +91,26 @@ describe("compact status picker in row and kanban menus", () => {
     } as TicketCard;
     expect(render({ assignee: { id: "another-user" } as Issue["assignee"] })).toContain("انتخاب مهلت و ارجاع");
   });
-  it("requires the ticket capability rather than a general target or referral permission", () => {
+  it("uses the action capability independently of general record editing access", () => {
     state.card = { read_only: false, can: { refer: true, refer_with_deadline: false } } as TicketCard;
     expect(render()).not.toContain("انتخاب مهلت و ارجاع");
     state.card.can.refer_with_deadline = true;
     state.card.read_only = true;
-    expect(render()).not.toContain("انتخاب مهلت و ارجاع");
+    expect(render()).toContain("انتخاب مهلت و ارجاع");
     state.card.read_only = false;
     state.card.can.refer = false;
     expect(render()).not.toContain("انتخاب مهلت و ارجاع");
   });
-  it("hides the action on failed capability checks, read-only surfaces or a revoked target grant", () => {
+  it("hides the action on failed checks, read-only surfaces or a revoked server capability", () => {
     state.card = { read_only: false, can: { refer: true, refer_with_deadline: true } } as TicketCard;
     state.cardError = true;
     expect(render()).not.toContain("انتخاب مهلت و ارجاع");
     state.cardError = false;
     expect(render({}, { readOnly: true })).not.toContain("انتخاب مهلت و ارجاع");
     state.targetAllowed = false;
+    state.allowed = false;
+    expect(render({ assignee: { id: "another-user" } as Issue["assignee"] })).toContain("انتخاب مهلت و ارجاع");
+    state.card.can.refer_with_deadline = false;
     expect(render()).not.toContain("انتخاب مهلت و ارجاع");
   });
 });

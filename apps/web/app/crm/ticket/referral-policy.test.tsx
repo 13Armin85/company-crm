@@ -72,6 +72,8 @@ describe("referral form and concise timeline", () => {
     const html = renderHeader();
     expect(html.match(/انتخاب مهلت و ارجاع/g)).toHaveLength(1);
     expect(html).toMatch(/role="menu"[\s\S]*role="menuitem"[\s\S]*انتخاب مهلت و ارجاع/);
+    card.read_only = true;
+    expect(renderHeader()).toContain("انتخاب مهلت و ارجاع");
     card.can.refer_with_deadline = false;
     expect(renderHeader()).not.toContain("انتخاب مهلت و ارجاع");
   });
