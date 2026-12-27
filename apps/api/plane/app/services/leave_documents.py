@@ -351,7 +351,14 @@ def _run_html(run, part):
 
 def _paragraph_html(paragraph, part):
     body = "".join(_run_html(run, part) for run in _runs(paragraph)) or "&nbsp;"
-    align = ALIGN.get(paragraph.alignment)
+    try:
+        align = ALIGN.get(paragraph.alignment)
+    except ValueError:
+        # Some Word versions write logical alignments that python-docx's enum
+        # does not recognize. Only map known CSS values; preserve all content
+        # and inherit alignment for other values instead of failing the preview.
+        values = paragraph._p.xpath("./w:pPr/w:jc/@w:val")
+        align = {"start": "start", "end": "end"}.get(values[0] if values else None)
     style = f' style="text-align:{align}"' if align else ""
     return f'<p dir="auto"{style}>{body}</p>'
 

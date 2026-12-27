@@ -161,7 +161,6 @@ export function TeamWidget() {
   const cards = data.data?.cards || [];
   const statusSummary = Object.entries(data.data?.summary || {});
   const totalMembers = statusSummary.reduce((total, [, count]) => total + Number(count), 0);
-  const trayTasks = [...new Map(cards.flatMap((card) => card.active_tasks).map((task) => [task.id, task])).values()];
   async function assign(card: TeamCard, taskId: string, confirmed = false) {
     if (!access?.can("Dashboard.Team.Assign")) return;
     try {
@@ -389,27 +388,6 @@ export function TeamWidget() {
           </details>
         </div>
       </div>
-      {trayTasks.length > 0 && (
-        <div className="team-tray">
-          <span className="team-tray-hint">
-            <GripVertical size={14} aria-hidden="true" />
-            برای ارجاع، کار را روی کارت فرد بکشید
-          </span>
-          <div className="team-tray-list">
-            {trayTasks.map((task) => (
-              <span
-                key={task.id}
-                draggable
-                onDragStart={(event) => event.dataTransfer.setData("task-id", task.id)}
-                title={task.title}
-              >
-                <small>{task.number}</small>
-                {task.title}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
       {cards.length ? (
         <div className={`team-grid ${view === "tree" ? "tree" : ""} ${compact ? "compact" : ""}`}>
           {cards.map((card) => {
@@ -446,12 +424,16 @@ export function TeamWidget() {
                     />
                   </span>
                   <div className="team-member-id">
-                    <strong>{card.name}</strong>
-                    <small>
+                    <strong title={card.name}>{card.name}</strong>
+                    <small
+                      title={[card.position, view === "tree" ? card.unit_path : card.unit].filter(Boolean).join(" · ")}
+                    >
                       {[card.position, view === "tree" ? card.unit_path : card.unit].filter(Boolean).join(" · ")}
                     </small>
                   </div>
-                  <span className="team-member-status">{rulePreview[card.id]?.label || card.label}</span>
+                  <span className="team-member-status" title={rulePreview[card.id]?.label || card.label}>
+                    {rulePreview[card.id]?.label || card.label}
+                  </span>
                 </header>
                 {!compact && (
                   <>
@@ -496,6 +478,7 @@ export function TeamWidget() {
                             <Link
                               key={task.id}
                               to={`/edit/ticket/${task.id}`}
+                              title={task.title}
                               onClick={(event) => event.stopPropagation()}
                             >
                               <span>{task.title}</span>
@@ -518,17 +501,20 @@ export function TeamWidget() {
                       )}
                     </div>
                     {card.presence === "absent" && (
-                      <p className="team-member-absence">
+                      <div className="team-member-absence">
                         <CalendarOff size={14} aria-hidden="true" />
-                        <span>
-                          {card.reason || "غیبت ثبت‌شده"} · بازگشت {dateText(card.return_at)}
-                          {card.substitute?.name ? ` · جانشین: ${card.substitute.name}` : ""}
-                        </span>
-                      </p>
+                        <div>
+                          <span className="team-member-absence-reason" title={card.reason || "غیبت ثبت‌شده"}>
+                            {card.reason || "غیبت ثبت‌شده"}
+                          </span>
+                          <small>بازگشت: {dateText(card.return_at)}</small>
+                          {card.substitute?.name && <small>جانشین: {card.substitute.name}</small>}
+                        </div>
+                      </div>
                     )}
                     <footer className="team-member-foot">
                       <Clock3 size={13} aria-hidden="true" />
-                      آخرین فعالیت: {dateText(card.last_activity)}
+                      <span>آخرین فعالیت: {dateText(card.last_activity)}</span>
                     </footer>
                   </>
                 )}

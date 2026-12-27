@@ -115,6 +115,9 @@ describe("dashboard team overview", () => {
     expect(html).toContain('aria-label="فیلتر وضعیت"');
     expect(html).toContain("۳۸٪");
     expect(html).toContain('href="/edit/ticket/task-1"');
+    expect(html).not.toContain('class="team-tray"');
+    expect(html).not.toContain("برای ارجاع، کار را روی کارت فرد بکشید");
+    expect(html).toContain('title="پیگیری مشتری"');
   });
   it("does not claim a busy person has no work when task details are unavailable", () => {
     const previous = card.active_tasks;

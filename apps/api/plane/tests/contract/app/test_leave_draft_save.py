@@ -8,6 +8,46 @@ from .test_leave_requests import org, private_storage, daily, hourly, create, cl
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
+@pytest.mark.parametrize("alignment", ["start", "end"])
+@pytest.mark.parametrize("actor_name", ["admin", "employee"])
+@pytest.mark.parametrize("body", [daily(), hourly()])
+def test_draft_save_and_reload_with_logically_aligned_word_template(org, alignment, actor_name, body):
+    from io import BytesIO
+    from docx import Document
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from plane.app.services import leave_documents as documents
+    from .test_leave_requests import upload_template
+
+    doc = Document(BytesIO(documents.build_sample_template()))
+    element = OxmlElement("w:jc")
+    element.set(qn("w:val"), alignment)
+    doc.paragraphs[0]._p.get_or_add_pPr().append(element)
+    # Replace any earlier center setting so this is the alignment Word will read.
+    properties = doc.paragraphs[0]._p.get_or_add_pPr()
+    for existing in list(properties.findall(qn("w:jc")))[:-1]:
+        properties.remove(existing)
+    content = BytesIO()
+    doc.save(content)
+    workspace, actor = org["workspace"], org[actor_name]
+    uploaded = upload_template(org["admin"], workspace, content.getvalue())
+    assert uploaded.status_code == 201, uploaded.data
+    activated = client_for(org["admin"]).post(base(workspace, f"templates/{uploaded.data['id']}/activate/"))
+    assert activated.status_code == 200, activated.data
+    created = create(actor, workspace, body)
+    assert created.status_code == 201, created.data
+    path = base(workspace, f"requests/{created.data['id']}/")
+    client = client_for(actor)
+    for revision in [1, 2]:
+        shown = client.get(path + "preview/")
+        assert shown.status_code == 200, shown.data
+        assert f'text-align:{alignment}' in shown.data['html']
+        assert client.get(path).data['revision'] == revision
+        if revision == 1:
+            saved = client.patch(path, {**body, 'reason': 'ویرایش و بازخوانی قالب', 'revision': revision}, format='json')
+            assert saved.status_code == 200, saved.data
+
+
 @pytest.mark.parametrize("body", [daily(), hourly()])
 @pytest.mark.parametrize("actor_name", ["admin", "upper", "manager", "employee", "colleague", "hr", "other"])
 def test_draft_create_edit_reload_and_preview_without_word_template(org, body, actor_name):

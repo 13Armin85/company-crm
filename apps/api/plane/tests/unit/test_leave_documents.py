@@ -20,6 +20,34 @@ def save(document):
     return output.getvalue()
 
 
+@pytest.mark.parametrize("alignment", ["start", "end", "future-alignment", 'left;position:absolute'])
+@pytest.mark.parametrize("location", ["body", "table", "header", "footer"])
+def test_extended_word_alignment_preserves_preview_content_without_injecting_css(alignment, location):
+    doc = Document()
+    if location == "table":
+        paragraph = doc.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]
+    elif location in {"header", "footer"}:
+        container = getattr(doc.sections[0], location)
+        container.is_linked_to_previous = False
+        paragraph = container.paragraphs[0]
+    else:
+        paragraph = doc.add_paragraph()
+    paragraph.add_run("متن قالب {{reason}}")
+    element = OxmlElement("w:jc")
+    element.set(qn("w:val"), alignment)
+    paragraph._p.get_or_add_pPr().append(element)
+    with pytest.raises(ValueError):
+        _ = paragraph.alignment
+    filled = documents.render(save(doc), {"reason": "<script>test</script>"})
+    html = documents.to_html(filled)
+    assert "متن قالب" in html and "&lt;script&gt;test&lt;/script&gt;" in html
+    assert "<script>" not in html and "{{reason}}" not in html
+    if alignment in {"start", "end"}:
+        assert f'text-align:{alignment}' in html
+    else:
+        assert alignment not in html
+
+
 def test_draft_summary_needs_no_word_library_and_escapes_all_values(monkeypatch):
     monkeypatch.setattr(documents, "DOCX_AVAILABLE", False)
     shown = documents.draft_preview({"request_number": "LEAVE-1", "reason": '<script>bad()</script>\nمتن', "mode": "ساعتی"})

@@ -2,6 +2,7 @@
 .team-v2 {
   --tc: var(--text-muted);
   display: grid;
+  min-width: 0;
   gap: 14px;
   padding: 4px 2px 2px;
 }
@@ -215,57 +216,10 @@
   color: var(--text-primary);
 }
 
-/* Drag tray */
-.team-tray {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface-soft);
-}
-.team-tray-hint {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-}
-.team-tray-list {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.team-tray-list span {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-  max-width: 220px;
-  padding: 5px 10px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  font-size: var(--fs-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: grab;
-}
-.team-tray-list small {
-  color: var(--accent);
-  font-size: var(--fs-sm);
-  direction: ltr;
-}
-
 /* Member cards */
 .team-grid {
   display: grid;
+  min-width: 0;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: 12px;
 }
@@ -273,11 +227,13 @@
   grid-template-columns: 1fr;
 }
 .team-grid.tree .team-member {
-  margin-inline-start: calc(min(var(--unit-depth, 0), 6) * 22px);
+  margin-inline-start: min(calc(min(var(--unit-depth, 0), 6) * 16px), 20%);
 }
 .team-member {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   align-content: start;
   gap: 12px;
   padding: 14px 14px 12px;
@@ -309,13 +265,16 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 .team-member-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
   min-width: 0;
 }
 .team-member-avatar {
   position: relative;
+  grid-column: 1;
+  grid-row: 1 / span 2;
   display: grid;
   flex: 0 0 40px;
   place-items: center;
@@ -350,6 +309,8 @@
 }
 .team-member-id {
   display: grid;
+  grid-column: 2;
+  grid-row: 1;
   flex: 1;
   min-width: 0;
 }
@@ -367,8 +328,11 @@
   white-space: nowrap;
 }
 .team-member-status {
-  flex: 0 0 auto;
-  max-width: 45%;
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
   padding: 3px 9px;
   overflow: hidden;
   border-radius: 99px;
@@ -381,12 +345,14 @@
 }
 .team-member-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   margin: 0;
 }
 .team-member-stats > div {
   display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: 2px;
   padding: 8px 6px;
   border-radius: var(--radius-md);
@@ -438,13 +404,14 @@
 }
 .team-member-tasks {
   display: grid;
+  min-width: 0;
   gap: 4px;
 }
 .team-member-tasks a {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  min-width: 0;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
@@ -455,12 +422,16 @@
   color: var(--accent);
 }
 .team-member-tasks a span {
+  display: -webkit-box;
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .team-member-tasks a small {
-  flex: 0 0 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
@@ -469,6 +440,7 @@
   margin: 0;
   color: var(--text-muted);
   font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
 }
 .team-member-absence {
   display: flex;
@@ -481,6 +453,31 @@
   color: var(--text-secondary);
   font-size: var(--fs-sm);
   line-height: 1.7;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.team-member-absence svg,
+.team-member-foot svg {
+  flex-shrink: 0;
+}
+.team-member-absence span,
+.team-member-foot span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.team-member-absence > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.team-member-absence-reason {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.team-member-absence small {
+  overflow-wrap: anywhere;
 }
 .team-member-foot {
   display: flex;
@@ -490,6 +487,7 @@
   border-top: 1px solid var(--border);
   color: var(--text-muted);
   font-size: var(--fs-sm);
+  min-width: 0;
 }
 .team-grid.compact {
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -515,10 +513,6 @@
 @media (max-width: 640px) {
   .team-toolbar select {
     flex: 1 1 140px;
-  }
-  .team-tray {
-    flex-direction: column;
-    align-items: stretch;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -863,13 +857,26 @@
 }
 .team-member-tasks-heading {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   justify-content: space-between;
   color: var(--text-secondary);
   font-size: var(--fs-sm);
   font-weight: 600;
 }
 .team-member-tasks-heading b {
+  flex-shrink: 0;
+  min-width: 24px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  text-align: center;
   color: var(--text-primary);
+}
+.team-member-tasks-heading span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .team-v2 .team-member-tasks a {
   padding: 8px 10px;
