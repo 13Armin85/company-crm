@@ -1377,6 +1377,13 @@ h4 {
   overflow: visible;
   isolation: isolate;
 }
+.work-table-fetch-status {
+  min-height: 1.5rem;
+  margin: 0;
+}
+.issue-list-card .main-table-scroll {
+  height: min(640px, 60dvh);
+}
 .issue-list-head {
   display: grid;
   align-items: center;

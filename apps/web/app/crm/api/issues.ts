@@ -196,17 +196,24 @@ export const useUpdateIssueStatus = (slug: string) => {
       toastSuccess("تغییرات با موفقیت انجام شد");
     },
     onSettled: () => {
-      return Promise.all([
+      // Refresh record data without refetching unchanged table/form definitions.
+      // Only the visible work queries determine when this edit is settled.
+      void Promise.all([
         client.invalidateQueries({ queryKey: ["notifications", slug] }),
-        client.invalidateQueries({ queryKey: ["issues", slug] }),
-        client.invalidateQueries({ queryKey: ["entity-engine", slug] }),
+        client.invalidateQueries({
+          predicate: ({ queryKey }) =>
+            queryKey[0] === "entity-engine" &&
+            queryKey[1] === slug &&
+            ["record", "schema", "surface-values", "surface-labels"].includes(String(queryKey[2])),
+        }),
         client.invalidateQueries({ queryKey: ["task-history", slug] }),
         client.invalidateQueries({ queryKey: ["dashboard-team", slug] }),
         client.invalidateQueries({ queryKey: ["dashboard-team-detail", slug] }),
         client.invalidateQueries({ queryKey: ["workflow-record", slug] }),
         client.invalidateQueries({ queryKey: ["workflow-inbox", slug] }),
         client.invalidateQueries({ queryKey: ["ticket-core", slug] }),
-      ]);
+      ]).catch(() => undefined);
+      return client.invalidateQueries({ queryKey: ["issues", slug] });
     },
   });
 };

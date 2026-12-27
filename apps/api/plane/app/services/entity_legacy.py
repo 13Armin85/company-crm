@@ -454,6 +454,21 @@ def mask_native_response(request, response, objects=None):
     route = native_route(request.path)
     if response.status_code >= 400 or not hasattr(response, "data"):
         return
+    # Trusted, server-built table projections already identify the native record
+    # families. Do not load unrelated project/leave schemas for every work page.
+    targets = getattr(response, "_native_mask_targets", None)
+    if objects is None and targets is not None:
+        original = request.path
+        match = re.match(r"/api/(?:v1/)?workspaces/([^/]+)/", original)
+        if match:
+            try:
+                for suffix, items in targets.items():
+                    if items:
+                        request.path = f"/api/workspaces/{match[1]}/{suffix}"
+                        mask_native_response(request, response, items)
+            finally:
+                request.path = original
+            return
     if objects is None:
         from uuid import UUID
 
@@ -551,12 +566,19 @@ def mask_native_response(request, response, objects=None):
             identifiers.append(UUID(str(item["id"])))
         except (ValueError, TypeError):
             pass
-    natives = {str(row.id): row for row in base_native_rows(entity).filter(id__in=identifiers)}
+    needs_values = any(field["config"].get("visible_if") for field in guarded)
+    native_rows = base_native_rows(entity).filter(id__in=identifiers)
+    if not needs_values:
+        native_rows = native_rows.only("id")
+    natives = {str(row.id): row for row in native_rows}
     for item in objects:
         native = natives.get(str(item["id"]))
         if not native:
             continue
-        values = all_values(entity, native=native)
+        # Hidden/readonly/role rules do not depend on record values. Loading all
+        # values here used to requery recipients once per row even for readonly
+        # fields, and repeatedly copy the entire form schema.
+        values = all_values(entity, native=native) if needs_values else {}
         for field in guarded:
             if not can_field(field, roles, edit=True) or field["config"].get("readonly"):
                 item["engine_readonly_fields"] = list(

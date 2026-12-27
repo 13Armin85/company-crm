@@ -343,6 +343,15 @@ def has_permission(user, workspace, permission_code, *, request=None):
         if not pages[page_key]:
             return False
     key = (str(user.id), str(getattr(workspace, "id", workspace)))
+    if read_cache is not None:
+        # Match get_effective_permissions' administrator override without
+        # building the entire permission catalog (and extension-review routing)
+        # for each ordinary read. Explicit review routing remains independent.
+        from .permission_registry import EXPLICIT_ROUTING_PERMISSIONS
+        from .task_policy import is_workspace_administrator
+
+        if permission_code not in EXPLICIT_ROUTING_PERMISSIONS and is_workspace_administrator(user, workspace):
+            return True
     if request is None and read_cache is None:
         return permission_code in get_effective_permissions(user, workspace)["permissions"]
     cache = (

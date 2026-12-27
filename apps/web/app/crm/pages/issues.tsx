@@ -74,13 +74,14 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
     const actual = routerParams.toString();
     if (firstUrlSync.current) {
       firstUrlSync.current = false;
-      if (searchParams.toString() !== actual) setRouterParams(searchParams, { replace: true });
+      if (searchParams.toString() !== actual)
+        setRouterParams(searchParams, { replace: true, preventScrollReset: true });
     } else if (actual !== lastRouterParams.current) setLocalParams(routerParams);
     lastRouterParams.current = actual;
   }, [routerParams, searchParams, setRouterParams]);
   const setSearchParams = (next: URLSearchParams) => {
     setLocalParams(next);
-    setRouterParams(next);
+    setRouterParams(next, { preventScrollReset: true });
   };
   const storedTypes = useMemo(() => selectedTicketTypes(searchParams), [searchParams]);
   const legacyGroup = searchParams.get("work_group");
@@ -227,6 +228,17 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
     enabled: (personal ? Boolean(access) : canViewAll) && filterOpen && !deadlineFilterError(draft),
   });
   const filtered = table.data?.rows ?? EMPTY_WORK;
+  const displayScope = JSON.stringify([storageKey, tableAccessScope(currentUser?.id, access), scope]);
+  const lastPage = useRef<{ scope: string; rows: Issue[] } | null>(null);
+  useEffect(() => {
+    if (table.data) lastPage.current = { scope: displayScope, rows: table.data.rows };
+    else if (lastPage.current?.scope !== displayScope) lastPage.current = null;
+  }, [displayScope, table.data]);
+  // Keep the previous geometry while a new filter loads, but mask its contents
+  // and interactions. Never retain rows across account/permission boundaries.
+  const retained = lastPage.current?.scope === displayScope ? lastPage.current.rows : EMPTY_WORK;
+  const displayRows = table.data?.rows ?? (table.isFetching && !table.error ? retained : EMPTY_WORK);
+  const pendingRows = !table.data && table.isFetching;
   const exportParams = useMemo(
     () =>
       taskTableParams({
@@ -481,20 +493,24 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
           {table.error && <ErrorState message="دریافت کارها انجام نشد." onRetry={() => void table.refetch()} />}
           {view === "list" ? (
             <div className="table-card issue-list-card" aria-busy={table.isFetching}>
-              {table.isFetching && (
-                <p role="status" className="text-sm text-custom-text-200">
-                  در حال دریافت کارها…
-                </p>
-              )}
-              <TableColumnFilterContext.Provider value={columnFilterContext}>
-                <WorkTable
-                  issues={filtered}
-                  code={personal ? "task" : "ticket"}
-                  personal={personal}
-                  exportParams={exportParams}
-                />
-              </TableColumnFilterContext.Provider>
-              {pager}
+              <p role="status" className="work-table-fetch-status text-sm text-custom-text-200">
+                {table.isFetching ? "در حال دریافت کارها…" : "\u00a0"}
+              </p>
+              <div
+                aria-hidden={pendingRows || undefined}
+                inert={pendingRows}
+                style={{ visibility: pendingRows ? "hidden" : undefined }}
+              >
+                <TableColumnFilterContext.Provider value={columnFilterContext}>
+                  <WorkTable
+                    issues={displayRows}
+                    code={personal ? "task" : "ticket"}
+                    personal={personal}
+                    exportParams={exportParams}
+                  />
+                </TableColumnFilterContext.Provider>
+                {pager}
+              </div>
             </div>
           ) : loading ? (
             <Skeleton rows={7} />

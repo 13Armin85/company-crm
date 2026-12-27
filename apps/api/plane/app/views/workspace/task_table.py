@@ -392,5 +392,12 @@ class TaskTableEndpoint(BaseAPIView):
             return work_table_csv(request, slug, rows, serialize)
         response = paginate(request, rows, serialize, extra={**extra, "is_admin": admin})
         response.data["project_states"] = project_states
+        response._native_mask_targets = {"issues/": [], "projects/": []}
+        for result in response.data["results"]:
+            item = result["item"]
+            response._native_mask_targets["issues/"].append(item)
+            for field in ("project_detail", "project_context"):
+                if isinstance(item.get(field), dict) and item[field].get("id"):
+                    response._native_mask_targets["projects/"].append(item[field])
         response["Cache-Control"] = "private, no-store"
         return response
