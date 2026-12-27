@@ -7,7 +7,13 @@ import { Navigate, useSearchParams } from "react-router";
 import { WORK_LIST_TABS } from "../work-list-tabs";
 import { selectedWorkGroup } from "../work-group-tabs";
 import { WorkTypeFilters } from "../work-type-filters";
-import { selectedTicketTypes, ticketTypeFilterParams, ticketTypeOptions, ticketTypeQueryValue } from "../ticket-types";
+import {
+  selectedTicketTypes,
+  ticketTypeFilterParams,
+  ticketTypeOptions,
+  ticketTypeQueryValue,
+  validTicketTypeSelection,
+} from "../ticket-types";
 import { useEngineCatalog } from "../engine/api";
 import { TableTabPicker, useHiddenTabs } from "../engine/table-tab-picker";
 import { TableColumnFilterContext } from "../engine/table-column-filter";
@@ -73,7 +79,7 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
     setLocalParams(next);
     setRouterParams(next);
   };
-  const selectedTypes = useMemo(() => selectedTicketTypes(searchParams), [searchParams]);
+  const storedTypes = useMemo(() => selectedTicketTypes(searchParams), [searchParams]);
   const legacyGroup = searchParams.get("work_group");
   const workGroup =
     !searchParams.has("ticket_types") && (legacyGroup === "tickets" || legacyGroup === "administrative")
@@ -81,6 +87,10 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
       : undefined;
   const catalog = useEngineCatalog();
   const ticketTypes = useMemo(() => ticketTypeOptions(catalog.data?.entities ?? []), [catalog.data?.entities]);
+  const selectedTypes = catalog.data ? validTicketTypeSelection(storedTypes, ticketTypes) : storedTypes;
+  const invalidTypes = Boolean(
+    catalog.data && storedTypes?.length && JSON.stringify(selectedTypes) !== JSON.stringify(storedTypes)
+  );
   const shownTypes =
     workGroup === "administrative"
       ? ["ticket-administrative"]
@@ -341,6 +351,14 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
   if (!personal && !canViewAll) return <Navigate to="/my-work" replace />;
   return (
     <div className={personal ? "my-work-page" : "issues-page"}>
+      {invalidTypes && (
+        <p role="status" className="text-sm text-custom-text-200">
+          بعضی نوع‌های ذخیره‌شده غیرفعال یا حذف شده‌اند؛ فیلتر با نوع‌های معتبر اجرا می‌شود.
+          <Button variant="ghost" onClick={() => setSearchParams(ticketTypeFilterParams(searchParams, selectedTypes))}>
+            اصلاح فیلتر ذخیره‌شده
+          </Button>
+        </p>
+      )}
       <section className="panel work-list-panel" aria-label={personal ? "فهرست کارهای من" : "فهرست کارها"}>
         <div className="work-list-top">
           <div className="work-list-title">

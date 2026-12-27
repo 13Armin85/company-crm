@@ -7,7 +7,6 @@ from plane.db.models import (
     OrganizationUnit,
     OrganizationUnitMember,
     ProjectMember,
-    Workspace,
     WorkspaceMember,
 )
 
@@ -23,11 +22,9 @@ def manager_scope(user, workspace, request=None):
         if request
         else {}
     )
-    if isinstance(workspace, str):
-        workspaces = read_cache.setdefault("permission_workspaces", {}) if read_cache is not None else {}
-        if workspace not in workspaces:
-            workspaces[workspace] = Workspace.objects.filter(slug=workspace).first()
-        workspace = workspaces[workspace]
+    from .access_control import resolve_workspace
+
+    workspace = resolve_workspace(workspace, request)
     if workspace is None:
         return None
     key = (str(user.pk), str(workspace.pk))

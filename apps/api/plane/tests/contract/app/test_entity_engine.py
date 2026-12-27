@@ -46,12 +46,19 @@ def test_condition_picker_loads_project_lookup_status_and_member_values(engine):
 
     workspace, actor, client = engine
     project = Project.objects.create(workspace=workspace, name="شهرسازی", identifier="URB")
+    from plane.db.models import ProjectMember
+
+    ProjectMember.objects.create(workspace=workspace, project=project, member=actor, role=20)
     state = State.objects.create(workspace=workspace, project=project, name="بررسی اولیه", group="started")
     category = LookupCategory.objects.create(workspace=workspace, code="condition-picker", title="انتخاب شرط")
     enabled = LookupValue.objects.create(category=category, code="enabled", title="گزینهٔ جاری")
     retired = LookupValue.objects.create(category=category, code="retired", title="گزینهٔ قبلی", is_active=False)
     FieldDefinition.objects.create(
-        workspace=workspace, code="condition_select", title="فهرست آزمایشی", kind="multi_select", lookup=category,
+        workspace=workspace,
+        code="condition_select",
+        title="فهرست آزمایشی",
+        kind="multi_select",
+        lookup=category,
         config={"depends_on": "parent_code"},
     )
 
@@ -75,17 +82,29 @@ def test_condition_picker_loads_project_lookup_status_and_member_values(engine):
 def test_standard_ticket_types_are_seeded_once_and_have_published_forms(engine):
     workspace, _, _ = engine
     initialize_engine(workspace)
-    expected = {"پشتیبانی نرم افزار", "خطای نرم افزار", "قابلیت نرم افزار", "به روز رسانی نرم افزار", "خدمات IT", "سایر", "تماس تلفنی"}
+    expected = {
+        "پشتیبانی نرم افزار",
+        "خطای نرم افزار",
+        "قابلیت نرم افزار",
+        "به روز رسانی نرم افزار",
+        "خدمات IT",
+        "سایر",
+        "تماس تلفنی",
+    }
     native = IssueType.objects.filter(workspace=workspace, name__in=expected)
     assert set(native.values_list("name", flat=True)) == expected
     assert native.count() == 7
     assert list(native.order_by("level").values_list("name", flat=True)) == [
-        "پشتیبانی نرم افزار", "خطای نرم افزار", "قابلیت نرم افزار", "به روز رسانی نرم افزار", "خدمات IT", "سایر", "تماس تلفنی"
+        "پشتیبانی نرم افزار",
+        "خطای نرم افزار",
+        "قابلیت نرم افزار",
+        "به روز رسانی نرم افزار",
+        "خدمات IT",
+        "سایر",
+        "تماس تلفنی",
     ]
     for ticket_type in native:
-        subtype = EntityType.objects.get(
-            workspace=workspace, parent__code="ticket", code=ticket_type.external_id
-        )
+        subtype = EntityType.objects.get(workspace=workspace, parent__code="ticket", code=ticket_type.external_id)
         assert FormLayout.objects.get(entity=subtype).published_id is not None
     phone = EntityType.objects.get(workspace=workspace, code="ticket-phone")
     phone_form = FormLayout.objects.get(entity=phone).published.schema
@@ -99,7 +118,9 @@ def test_standard_ticket_types_are_seeded_once_and_have_published_forms(engine):
     assert not {"ticket_phone_started_at", "ticket_phone_ended_at"} & required_phone_fields
     category = LookupCategory.objects.get(workspace=workspace, code="ticket-phone-reason")
     assert set(LookupValue.objects.filter(category=category).values_list("code", flat=True)) == {
-        "guidance", "follow_up", "support"
+        "guidance",
+        "follow_up",
+        "support",
     }
 
 
@@ -135,14 +156,16 @@ def test_ticket_recipient_options_are_limited_to_project_members(engine):
     from plane.db.models import Project, ProjectMember
 
     workspace, actor, client = engine
-    other = User.objects.create_user(email="other-recipient@example.test", username="other-recipient", password="SafePassword!2026")
+    other = User.objects.create_user(
+        email="other-recipient@example.test", username="other-recipient", password="SafePassword!2026"
+    )
     WorkspaceMember.objects.create(workspace=workspace, member=other, role=15)
     project = Project.objects.create(workspace=workspace, name="Recipient project", identifier="RCP")
     ProjectMember.objects.create(workspace=workspace, project=project, member=actor, role=15)
     schema = client.get(endpoint(workspace, "entities/ticket/schema/"))
     assert schema.status_code == 200, schema.data
     recipient = next(field for field in schema.data["fields"] if field["code"] == "ticket_assignees")
-    assert recipient["title"] == FieldDefinition.objects.get(workspace=workspace,code="ticket_assignees").title
+    assert recipient["title"] == FieldDefinition.objects.get(workspace=workspace, code="ticket_assignees").title
     assert recipient["config"]["depends_on"] == "project"
     path = endpoint(workspace, "entities/ticket/options/ticket_assignees/")
     options = client.get(path, {"parent": str(project.id)})
@@ -187,16 +210,32 @@ def test_relation_options_and_grid_respect_target_record_scope(engine):
 
     workspace, _, admin_client = engine
     municipality, _ = make_entity(engine, code="municipality")
-    source, _ = make_entity(engine, fields=[{
-        "code": "municipality_relation", "title": "شهرداری", "kind": "relation",
-        "relation_entity": municipality, "config": {},
-    }], code="work-relations")
+    source, _ = make_entity(
+        engine,
+        fields=[
+            {
+                "code": "municipality_relation",
+                "title": "شهرداری",
+                "kind": "relation",
+                "relation_entity": municipality,
+                "config": {},
+            }
+        ],
+        code="work-relations",
+    )
     created = create_record(engine, municipality, {"title": "شهرداری مرکز"})
-    source_record = create_record(engine, source, {
-        "title": "کار مرتبط", "municipality_relation": str(created["id"]),
-    })
+    source_record = create_record(
+        engine,
+        source,
+        {
+            "title": "کار مرتبط",
+            "municipality_relation": str(created["id"]),
+        },
+    )
     create_record(engine, source, {"title": "کار دیگر"})
-    member = User.objects.create_user(email="relation-reader@example.test", username="relation-reader", password="SafePassword!2026")
+    member = User.objects.create_user(
+        email="relation-reader@example.test", username="relation-reader", password="SafePassword!2026"
+    )
     WorkspaceMember.objects.create(workspace=workspace, member=member, role=15)
     bootstrap_workspace_access(workspace)
     EntityRecord.objects.filter(entity=source, id=source_record["id"]).update(created_by=member)
@@ -241,6 +280,7 @@ def test_relation_options_and_grid_respect_target_record_scope(engine):
 
     from plane.app.services.entity_query import EntityQuery
     from plane.app.services.entity_view_export import value_labels
+
     query = EntityQuery(source, member)
     query.prepare({"version": 1, "columns": [{"field": "municipality_relation", "width": 180}]})
     projected = query.execute(1, 10)["results"]
@@ -256,7 +296,9 @@ def test_relation_options_and_grid_respect_target_record_scope(engine):
     after = client.get(source_path)
     assert after.status_code == 200, after.data
     assert after.data["count"] == 2
-    assert next(row for row in after.data["results"] if row["id"] == source_record["id"])["values"]["municipality_relation"] == str(created["id"])
+    assert next(row for row in after.data["results"] if row["id"] == source_record["id"])["values"][
+        "municipality_relation"
+    ] == str(created["id"])
     query = EntityQuery(source, member)
     query.prepare({"version": 1, "columns": [{"field": "municipality_relation", "width": 180}]})
     projected = query.execute(1, 10)["results"]
@@ -271,7 +313,9 @@ def test_designer_access_is_one_gate_for_ordinary_member(engine):
     from plane.app.services.permission_registry import bootstrap_workspace_access
 
     workspace, _, _ = engine
-    member = User.objects.create_user(email="designer-member@example.test", username="designer-member", password="SafePassword!2026")
+    member = User.objects.create_user(
+        email="designer-member@example.test", username="designer-member", password="SafePassword!2026"
+    )
     WorkspaceMember.objects.create(workspace=workspace, member=member, role=15)
     bootstrap_workspace_access(workspace)
     before = get_effective_permissions(member, workspace)["permissions"]
@@ -280,7 +324,9 @@ def test_designer_access_is_one_gate_for_ordinary_member(engine):
     permission = OrganizationPermission.objects.get(workspace=workspace, code="FormDesigner.Access")
     UserPermissionException.objects.create(workspace=workspace, user=member, permission=permission, effect="ALLOW")
     after = get_effective_permissions(member, workspace)["permissions"]
-    assert {"FormDesigner.Access", "FormDesigner.View", "EntityType.Create", "Field.Edit", "Relation.Edit"} <= set(after)
+    assert {"FormDesigner.Access", "FormDesigner.View", "EntityType.Create", "Field.Edit", "Relation.Edit"} <= set(
+        after
+    )
 
 
 @pytest.mark.django_db(transaction=True)
@@ -582,12 +628,17 @@ def test_lookup_cascading_historical_deactivation_and_delete_policy(engine):
 
 def action_granted_member(engine):
     from plane.db.models import OrganizationPermission, RolePermission
+
     workspace, _, client = engine
     user = User.objects.create_user(email="field-member@contract.example.com", username="field-contract-member")
     WorkspaceMember.objects.create(workspace=workspace, member=user, role=15)
     role = OrganizationRole.objects.create(workspace=workspace, name="مجوز عملیات با محدودیت فیلد")
-    RolePermission.objects.bulk_create([RolePermission(role=role, permission=permission)
-        for permission in OrganizationPermission.objects.filter(workspace=workspace)])
+    RolePermission.objects.bulk_create(
+        [
+            RolePermission(role=role, permission=permission)
+            for permission in OrganizationPermission.objects.filter(workspace=workspace)
+        ]
+    )
     UserOrganizationRole.objects.create(workspace=workspace, user=user, role=role)
     client.force_authenticate(user)
     return user
@@ -802,6 +853,7 @@ def test_native_field_acl_applies_to_old_api_read_write_and_search(engine):
     assert "name" in client.get(f"/api/workspaces/{workspace.slug}/projects/{record['id']}/").data
     member = action_granted_member(engine)
     from plane.db.models import ProjectMember
+
     ProjectMember.objects.create(workspace=workspace, project_id=record["id"], member=member, role=15)
     response = client.get(f"/api/workspaces/{workspace.slug}/projects/{record['id']}/")
     assert response.status_code == 200, response.data

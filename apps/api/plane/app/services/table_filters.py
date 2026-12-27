@@ -50,18 +50,19 @@ def deadline_q(request, field, completed=Q(pk__in=[])):
 def status_q(statuses, group="state__group", name="state__name"):
     """Map UI statuses back to Plane state groups (see issue-status.ts)."""
     from plane.utils.work_statuses import WORK_STATUSES
+
     names = {code: title for code, title, _ in WORK_STATUSES}
     query = Q()
     for value in statuses:
         if value in names:
-            query |= Q(**{name: names[value]})
+            query |= Q(**{name.removesuffix("name") + "semantic_code": value})
             continue
         if value == "Todo":
             query |= Q(**{f"{group}__in": ["backlog", "unstarted"]})
         elif value == "In Progress":
-            query |= Q(**{group: "started"}) & ~Q(**{f"{name}__iregex": _REVIEW})
+            query |= Q(**{group: "started"}) & ~Q(**{name.removesuffix("name") + "semantic_code": "review"})
         elif value == "Review":
-            query |= Q(**{group: "started", f"{name}__iregex": _REVIEW})
+            query |= Q(**{name.removesuffix("name") + "semantic_code": "review"})
         elif value == "Done":
             query |= Q(**{group: "completed"})
         elif value == "Blocked":

@@ -31,7 +31,6 @@ from plane.db.models import (
     WorkflowPause,
     WorkflowStepRun,
     WorkflowVersion,
-    Workspace,
 )
 from . import workflow_engine as engine
 from .access_control import has_permission
@@ -120,7 +119,12 @@ def _decide(instance, run, kind, actor, *, reason="", transition="", from_step="
     data = dict(data or {})
     if run:
         from plane.db.models import User
-        data['holder'] = [engine._person(run.assignee)] if run.assignee_id else [engine._person(user) for user in User.objects.filter(id__in=run.candidate_ids or [])]
+
+        data["holder"] = (
+            [engine._person(run.assignee)]
+            if run.assignee_id
+            else [engine._person(user) for user in User.objects.filter(id__in=run.candidate_ids or [])]
+        )
     return WorkflowDecision.objects.create(
         instance=instance,
         step_run=run,
@@ -137,7 +141,15 @@ def _decide(instance, run, kind, actor, *, reason="", transition="", from_step="
 
 
 def _locked_instance(workspace, instance_id, revision):
-    Workspace.objects.select_for_update().get(pk=workspace.pk)
+    subject = (
+        WorkflowInstance.objects.filter(workspace=workspace, id=instance_id)
+        .values("entity__adapter", "record_id")
+        .first()
+    )
+    if subject and subject["entity__adapter"] in {"ticket", "task"}:
+        from .ticket_core import lock_ticket
+
+        lock_ticket(workspace.pk, subject["record_id"])
     try:
         instance = (
             WorkflowInstance.objects.select_for_update(of=("self",))
@@ -249,8 +261,13 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
             instance.save()
             return
         resolved = explicit or engine.resolve_assignee(
-            step, workspace=instance.workspace, subject=instance.subject, values=values, now=now,
-            entity=instance.entity, subtype=instance.definition.subtype,
+            step,
+            workspace=instance.workspace,
+            subject=instance.subject,
+            values=values,
+            now=now,
+            entity=instance.entity,
+            subtype=instance.definition.subtype,
         )
         from .workflow_ticket_assignment import synchronize_ticket_assignee
 
@@ -348,8 +365,10 @@ def _clean_settings(raw):
             result["cancel_status"] = code
     if "withdraw_steps" in raw:
         steps = raw["withdraw_steps"]
-        if not isinstance(steps, list) or len(steps) > MAX_STEPS or any(
-            not isinstance(code, str) or not code or len(code) > 80 for code in steps
+        if (
+            not isinstance(steps, list)
+            or len(steps) > MAX_STEPS
+            or any(not isinstance(code, str) or not code or len(code) > 80 for code in steps)
         ):
             raise ValidationError({"withdraw_steps": "مرحله‌های مجاز پس‌گرفتن معتبر نیستند."})
         result["withdraw_steps"] = list(dict.fromkeys(steps))
@@ -443,7 +462,9 @@ def create_definition(workspace, actor, data):
         graph = _clean_graph(data["graph"])
     graph = engine.form_graph(definition, graph)
     engine.validate_leave_assignees(definition, graph)
-    version = WorkflowVersion.objects.create(definition=definition, number=1, graph=engine.form_graph(definition, graph), created_by=actor)
+    version = WorkflowVersion.objects.create(
+        definition=definition, number=1, graph=engine.form_graph(definition, graph), created_by=actor
+    )
     _audit_definition(
         workspace, actor, "workflow.definition.created", definition, None, engine.serialize_definition(definition)
     )
@@ -569,11 +590,7 @@ def auto_start(entity, subtype, record_id, actor, request=None):
         return None
     kind = None
     if entity.adapter == "ticket" and subtype:
-        kind = (
-            None
-            if engine.is_fast_path_ticket_type(subtype)
-            else WorkflowDefinition.Kind.STANDARD
-        )
+        kind = None if engine.is_fast_path_ticket_type(subtype) else WorkflowDefinition.Kind.STANDARD
     _, native = engine.record_parts(entity, record_id)
     definition = engine.definition_for(entity, subtype, kind, project_id=getattr(native, "project_id", None))
     if definition is None:
@@ -582,7 +599,7 @@ def auto_start(entity, subtype, record_id, actor, request=None):
         with transaction.atomic():
             return _start(entity, record_id, actor, definition)
     except ValidationError as exc:
-        if isinstance(exc.detail, dict) and "target_duration" in exc.detail:
+        if isinstance(exc.detail, dict) and {"target_duration", "workflow_recipient"}.intersection(exc.detail):
             # A required production budget must reject the entire creation,
             # rather than leave a new ticket with a failed routing instance.
             raise
@@ -652,11 +669,7 @@ def start(workspace, actor, entity_code, record_id, data, request=None, *, via_c
     subtype = row.subtype if row else None
     kind = data.get("kind")
     if kind is None and entity.adapter == "ticket" and subtype:
-        kind = (
-            None
-            if engine.is_fast_path_ticket_type(subtype)
-            else WorkflowDefinition.Kind.STANDARD
-        )
+        kind = None if engine.is_fast_path_ticket_type(subtype) else WorkflowDefinition.Kind.STANDARD
     definition = engine.definition_for(entity, subtype, kind, project_id=getattr(native, "project_id", None))
     if definition is None:
         raise ValidationError("برای این نوع رکورد گردش‌کار منتشرشده و فعالی وجود ندارد.")
@@ -712,7 +725,7 @@ def _check_forward(instance, run, row, values, now):
         raise ValidationError({"transition": "این مرحله از مهلت گذشته است؛ پیش از ادامه، گزارش دیرکرد را ثبت کنید."})
 
 
-def record_changed(entity, record_id, actor, request=None, *, status_change=False):
+def record_changed(entity, record_id, actor, request=None, *, status_change=False, changed_fields=None):
     """Resume the pinned automatic graph after an authorized form/native write."""
     instance = engine.instance_for(entity, record_id, active_only=True)
     if instance is None or instance.status != WorkflowInstance.Status.RUNNING:
@@ -720,13 +733,17 @@ def record_changed(entity, record_id, actor, request=None, *, status_change=Fals
     instance = _locked_instance(entity.workspace, instance.pk, instance.revision)
     values = _values(instance)
     manual_status = status_change and engine.manual_ticket_status(entity)
-    if manual_status and (engine.current_step(instance).get("type") == "approval" or not engine.status_driven(instance)):
+    if manual_status and (
+        engine.current_step(instance).get("type") == "approval" or not engine.status_driven(instance)
+    ):
         return False
     row = next(
         (
             row
             for row in engine.transitions_from(instance.version.graph, instance.current_step)
-            if row.get("auto") and engine.transition_available(instance, row, values)
+            if row.get("auto")
+            and (changed_fields is None or bool(engine._safe_fields(row.get("condition")) & set(changed_fields)))
+            and engine.transition_available(instance, row, values)
         ),
         None,
     )
@@ -748,15 +765,26 @@ def _configured_referral_targets(instance, row, values, now):
     destination = engine.steps_of(instance.version.graph)[row["to"]]
     rule = destination.get("assignee") or {}
     recipient = engine.entity_fields(instance.entity, instance.definition.subtype).get(rule.get("field"))
-    if row.get("kind") == "refer" or rule.get("type") == "subject" or (
-        rule.get("type") == "record_field" and engine.recipient_field(instance.entity, recipient)
+    if (
+        row.get("kind") == "refer"
+        or rule.get("type") == "subject"
+        or (rule.get("type") == "record_field" and engine.recipient_field(instance.entity, recipient))
     ):
         return None
     configured = engine.resolve_assignee(
-        destination, workspace=instance.workspace, subject=instance.subject,
-        values=values, now=now, entity=instance.entity, subtype=instance.definition.subtype,
+        destination,
+        workspace=instance.workspace,
+        subject=instance.subject,
+        values=values,
+        now=now,
+        entity=instance.entity,
+        subtype=instance.definition.subtype,
     )
-    return {str(configured["assignee"].pk)} if configured.get("assignee") else set(map(str, configured.get("candidates", [])))
+    return (
+        {str(configured["assignee"].pk)}
+        if configured.get("assignee")
+        else set(map(str, configured.get("candidates", [])))
+    )
 
 
 def configured_ticket_referral_targets(entity, issue):
@@ -764,13 +792,18 @@ def configured_ticket_referral_targets(entity, issue):
     instance = engine.instance_for(entity, issue.pk, active_only=True)
     if not instance or instance.status != "running" or instance.version.status not in {"published", "retired"}:
         return set()
-    if instance.definition.workspace_id != issue.workspace_id or instance.version.definition_id != instance.definition_id:
+    if (
+        instance.definition.workspace_id != issue.workspace_id
+        or instance.version.definition_id != instance.definition_id
+    ):
         return set()
     values, now = _values(instance), timezone.now()
-    return set().union(*[
-        _configured_referral_targets(instance, row, values, now) or set()
-        for row in engine.referral_transitions(instance)
-    ])
+    return set().union(
+        *[
+            _configured_referral_targets(instance, row, values, now) or set()
+            for row in engine.referral_transitions(instance)
+        ]
+    )
 
 
 def ticket_referral(entity, issue, actor, target, reason, request=None, transition_code=None, *, advance=True):
@@ -806,6 +839,7 @@ def ticket_referral(entity, issue, actor, target, reason, request=None, transiti
             resolved["configured_recipient"] = True
         else:
             from .ticket_core import _check_project_member
+
             _check_project_member(issue, target)
         _run_transition(instance, run, actor, row, reason, now, explicit=resolved)
     else:
@@ -847,7 +881,9 @@ def _after_transition(instance, actor, row, reason):
 
 
 @transaction.atomic
-def transition(workspace, actor, instance_id, data, request=None, now=None, *, via_source=False, via_correspondence=False):
+def transition(
+    workspace, actor, instance_id, data, request=None, now=None, *, via_source=False, via_correspondence=False
+):
     """Run a manual transition. ``via_source`` is set only by a record source that owns the move."""
     now = now or timezone.now()
     instance = _locked_instance(workspace, instance_id, data.get("revision"))
@@ -896,7 +932,9 @@ def transition(workspace, actor, instance_id, data, request=None, now=None, *, v
     explicit = None
     if row.get("kind") == "refer":
         if instance.entity.adapter in {"leave_request", "leave"}:
-            raise ValidationError({"transition": "ارجاع مرخصی به شخص مجاز نیست؛ مرحلهٔ مقصد باید با نقش سازمانی تعریف شود."})
+            raise ValidationError(
+                {"transition": "ارجاع مرخصی به شخص مجاز نیست؛ مرحلهٔ مقصد باید با نقش سازمانی تعریف شود."}
+            )
         explicit = _referral(instance, data)
     prepare_signature = getattr(source, "prepare_transition_signature", None)
     prepared = prepare_signature(instance, actor, row, data, now) if prepare_signature else None
@@ -1116,6 +1154,7 @@ def request_extension(workspace, actor, instance_id, data, now=None):
     reviewers = None
     if instance.entity.adapter in {"ticket", "task"}:
         from .ticket_core import extension_recipients
+
         reviewers = extension_recipients(workspace, actor, run.assignee or actor, data, now)
     row = WorkflowExtension.objects.create(
         step_run=run,
@@ -1189,9 +1228,7 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
     if extension.status != WorkflowExtension.Status.PENDING:
         raise ValidationError("این درخواست تمدید قبلاً بررسی شده است.")
     if not engine.extension_approver_ok(actor, extension, workspace, request, now):
-        raise PermissionDenied(
-            "مجوز بررسی درخواست افزایش مهلت این مرحله را ندارید."
-        )
+        raise PermissionDenied("مجوز بررسی درخواست افزایش مهلت این مرحله را ندارید.")
     approve = data.get("approve")
     if not isinstance(approve, bool):
         raise ValidationError({"approve": "تأیید یا رد درخواست را مشخص کنید."})
@@ -1326,7 +1363,9 @@ def to_standard(workspace, actor, instance_id, data, request=None, now=None):
     reason = _reason(data)
     row, native = engine.record_parts(instance.entity, instance.record_id)
     standard = engine.definition_for(
-        instance.entity, row.subtype if row else None, WorkflowDefinition.Kind.STANDARD,
+        instance.entity,
+        row.subtype if row else None,
+        WorkflowDefinition.Kind.STANDARD,
         project_id=getattr(native, "project_id", None),
     )
     if standard is None:
@@ -1451,7 +1490,9 @@ def cancel(workspace, actor, instance_id, data, request=None, now=None):
         source.on_cancel(instance, actor, reason, now)
     elif instance.entity.view_settings.get("internal_correspondence") is True:
         apply_workflow_status(
-            instance.entity, actor, instance.record_id,
+            instance.entity,
+            actor,
+            instance.record_id,
             engine.version_settings(instance.version).get("cancel_status") or "cancelled",
             {"definition_settings": engine.version_settings(instance.version), "workflow_instance": str(instance.id)},
         )

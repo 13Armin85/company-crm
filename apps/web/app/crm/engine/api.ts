@@ -22,6 +22,7 @@ export interface EntityDefinition {
   internal_correspondence?: boolean;
   can_create?: boolean;
   ticket_type_order?: number | null;
+  ticket_type_default?: boolean;
   page_management?: {
     can_manage: boolean;
     can_delete: boolean;

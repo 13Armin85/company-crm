@@ -1,4 +1,5 @@
 """Bounded, permission-scoped option lists and column filters for the work table."""
+
 import json
 import re
 from datetime import date
@@ -9,19 +10,40 @@ from django.db.models import Case, CharField, Exists, F, Func, OuterRef, Q, Subq
 from django.db.models.functions import Cast, Coalesce, Concat, TruncDate
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from plane.db.models import EntityType, IssueAssignee, LookupValue, OrganizationRole, OrganizationUnit, User, WorkspaceMember
+from plane.db.models import (
+    EntityType,
+    IssueAssignee,
+    LookupValue,
+    OrganizationRole,
+    OrganizationUnit,
+    User,
+    WorkspaceMember,
+)
 from plane.utils.work_statuses import WORK_STATUSES
 from .user_labels import user_label_expression
 
-FIELDS = {"title", "reference", "project", "ticket_type", "status", "priority", "deadline", "assignee", "creator", "created", "end"}
+FIELDS = {
+    "title",
+    "reference",
+    "project",
+    "ticket_type",
+    "status",
+    "priority",
+    "deadline",
+    "assignee",
+    "creator",
+    "created",
+    "end",
+}
 EMPTY = "__empty__"
 LABELS = {code: title for code, title, _ in WORK_STATUSES}
-TERMINAL_CODES = {"done", "test_passed", "duplicate", "impossible", "closed"}
-TERMINAL_NAMES = [LABELS[code] for code in TERMINAL_CODES] + ["Done", "Closed", "Duplicate", "Impossible", "Test Passed"]
+TERMINAL_CODES = {code for code, _, group in WORK_STATUSES if group in {"completed", "cancelled"}}
 
 
 def closed_work_q():
-    return Q(project__isnull=True, status__in=TERMINAL_CODES) | Q(project__isnull=False, state__name__in=TERMINAL_NAMES)
+    return Q(project__isnull=True, status__in=TERMINAL_CODES) | Q(
+        project__isnull=False, state__group__in=["completed", "cancelled"]
+    )
 
 
 def engine_field(field):
@@ -33,6 +55,7 @@ def engine_column(rows, field, request, workspace):
     from django.contrib.postgres.expressions import ArraySubquery
     from .entity_query import EntityQuery
     from .entity_query_expressions import ToJSON
+
     entity = EntityType.objects.get(workspace__slug=workspace, code="ticket", parent__isnull=True)
     query = EntityQuery(entity, request.user, request)
     code = field.removeprefix("engine:")
@@ -54,14 +77,20 @@ def engine_column(rows, field, request, workspace):
                 RelationMatch(F("id"), F("_reference"), bool(definition["config"].get("multiple")))
             )
             source = title_field.get("binding", {}).get("source")
-            title = Cast(F(source), CharField()) if target.adapter and source else Coalesce(
-                KeyTextTransform(target.title_field, "data"), F("number"), output_field=CharField()
+            title = (
+                Cast(F(source), CharField())
+                if target.adapter and source
+                else Coalesce(KeyTextTransform(target.title_field, "data"), F("number"), output_field=CharField())
             )
             references = references.annotate(_reference_title=title)
-            label = Cast(ToJSON(ArraySubquery(references.order_by("id").values("_reference_title"))), output_field=CharField())
+            label = Cast(
+                ToJSON(ArraySubquery(references.order_by("id").values("_reference_title"))), output_field=CharField()
+            )
     elif definition.get("lookup"):
         lookup = LookupValue.objects.filter(category__workspace=entity.workspace, category__code=definition["lookup"])
-        lookup = lookup.annotate(_key=F("code") if definition["config"].get("lookup_codes") else Cast("id", CharField()))
+        lookup = lookup.annotate(
+            _key=F("code") if definition["config"].get("lookup_codes") else Cast("id", CharField())
+        )
         label = Subquery(lookup.filter(_key=OuterRef(value)).values("title")[:1])
     elif definition["kind"] in {"user", "role", "unit"}:
         from .entity_query_expressions import RelationMatch
@@ -75,9 +104,13 @@ def engine_column(rows, field, request, workspace):
             references = model.all_objects.filter(workspace=entity.workspace).annotate(
                 _choice_title=F("name" if kind == "role" else "title"),
             )
-        references = references.annotate(_matches=RelationMatch(
-            F("id"), ToJSON(OuterRef(value)), bool(definition["config"].get("multiple")),
-        )).filter(_matches=True)
+        references = references.annotate(
+            _matches=RelationMatch(
+                F("id"),
+                ToJSON(OuterRef(value)),
+                bool(definition["config"].get("multiple")),
+            )
+        ).filter(_matches=True)
         label = Cast(ToJSON(ArraySubquery(references.order_by("id").values("_choice_title"))), output_field=CharField())
     options = query.rows.annotate(
         _option_id=Func(
@@ -95,26 +128,42 @@ def ensure_column_access(user, workspace, requested):
     if not requested:
         return
     from .entity_schema import can_field, role_ids, schema_fields, is_ticket_recipient_alias
-    entity = EntityType.objects.filter(workspace__slug=workspace, code="ticket", parent__isnull=True).select_related("workspace").first()
+
+    entity = (
+        EntityType.objects.filter(workspace__slug=workspace, code="ticket", parent__isnull=True)
+        .select_related("workspace")
+        .first()
+    )
     if not entity:
         return
     roles = role_ids(user, entity.workspace)
     if getattr(roles, "administrator", False):
         return
     sources = {
-        "title": {"name"}, "reference": {"sequence_id"}, "project": {"project_id"},
+        "title": {"name"},
+        "reference": {"sequence_id"},
+        "project": {"project_id"},
         "ticket_type": {"type_id"},
-        "status": {"status", "state_id", "work_status"}, "priority": {"priority"},
-        "deadline": {"target_minutes", "target_date"}, "assignee": {"assignee_id", "assignee_ids"},
-        "creator": {"created_by_id"}, "created": {"created_at"},
+        "status": {"status", "state_id", "work_status"},
+        "priority": {"priority"},
+        "deadline": {"target_minutes", "target_date"},
+        "assignee": {"assignee_id", "assignee_ids"},
+        "creator": {"created_by_id"},
+        "created": {"created_at"},
         "end": {"target_minutes", "target_date"},
     }
     guarded_sources = set().union(*(sources.get(field, set()) for field in requested))
     _, definitions = schema_fields(entity)
-    if any((field.get("binding", {}).get("source") in guarded_sources or
-            "assignee" in requested and is_ticket_recipient_alias(entity, field) or
-            f"engine:{field['code']}" in requested) and
-           (not can_field(field, roles) or field.get("config", {}).get("secret")) for field in definitions.values()):
+    if any(
+        (
+            field.get("binding", {}).get("source") in guarded_sources
+            or "assignee" in requested
+            and is_ticket_recipient_alias(entity, field)
+            or f"engine:{field['code']}" in requested
+        )
+        and (not can_field(field, roles) or field.get("config", {}).get("secret"))
+        for field in definitions.values()
+    ):
         raise PermissionDenied("مجوز مشاهدهٔ گزینه‌های این ستون را ندارید.")
 
 
@@ -127,7 +176,11 @@ def parse_filters(request):
         if not isinstance(values, dict) or any(field not in FIELDS and not engine_field(field) for field in values):
             raise ValueError()
         for field, selected in values.items():
-            if not isinstance(selected, list) or len(selected) > 100 or any(not isinstance(v, str) or len(v) > 200 for v in selected):
+            if (
+                not isinstance(selected, list)
+                or len(selected) > 100
+                or any(not isinstance(v, str) or len(v) > 200 for v in selected)
+            ):
                 raise ValueError()
         return {field: list(dict.fromkeys(selected)) for field, selected in values.items() if selected}
     except (ValueError, TypeError):
@@ -154,22 +207,38 @@ def apply_filters(rows, filters, exclude=None, request=None, workspace=None):
         elif field in {"title", "reference"}:
             rows = rows.filter(id__in=_uuids(values))
         elif field == "project":
-            rows = rows.filter(Q(project_id__in=_uuids(named)) | (Q(project__isnull=True) if EMPTY in values else Q(pk__in=[])))
+            rows = rows.filter(
+                Q(project_id__in=_uuids(named)) | (Q(project__isnull=True) if EMPTY in values else Q(pk__in=[]))
+            )
         elif field == "ticket_type":
-            rows = rows.filter(Q(type_id__in=_uuids(named)) | (Q(type__isnull=True) if EMPTY in values else Q(pk__in=[])))
+            rows = rows.filter(
+                Q(type_id__in=_uuids(named)) | (Q(type__isnull=True) if EMPTY in values else Q(pk__in=[]))
+            )
         elif field == "creator":
-            rows = rows.filter(Q(created_by_id__in=_uuids(named)) | (Q(created_by__isnull=True) if EMPTY in values else Q(pk__in=[])))
+            rows = rows.filter(
+                Q(created_by_id__in=_uuids(named)) | (Q(created_by__isnull=True) if EMPTY in values else Q(pk__in=[]))
+            )
         elif field == "assignee":
             assignments = IssueAssignee.objects.filter(issue_id=OuterRef("pk"))
             selected = assignments.filter(assignee_id__in=_uuids(named))
-            rows = rows.filter(Q(Exists(selected)) | Q(assignee_id__in=_uuids(named)) | (~Q(Exists(assignments)) & Q(assignee__isnull=True) if EMPTY in values else Q(pk__in=[])))
+            rows = rows.filter(
+                Q(Exists(selected))
+                | Q(assignee_id__in=_uuids(named))
+                | (~Q(Exists(assignments)) & Q(assignee__isnull=True) if EMPTY in values else Q(pk__in=[]))
+            )
         elif field == "status":
             states = [v[2:] for v in values if v.startswith("p:")]
             standalone = [v[2:] for v in values if v.startswith("s:")]
             canonical = [v[2:] for v in values if v.startswith("c:")]
-            if len(states) + len(standalone) + len(canonical) != len(values) or (set(standalone) | set(canonical)) - set(LABELS):
+            if len(states) + len(standalone) + len(canonical) != len(values) or (
+                set(standalone) | set(canonical)
+            ) - set(LABELS):
                 raise ValidationError({"column_filters": "وضعیت انتخاب‌شده معتبر نیست."})
-            rows = rows.filter(Q(project__isnull=True, status__in=standalone + canonical) | Q(project__isnull=False, state_id__in=_uuids(states)) | Q(project__isnull=False, state__name__in=[LABELS[code] for code in canonical]))
+            rows = rows.filter(
+                Q(project__isnull=True, status__in=standalone + canonical)
+                | Q(project__isnull=False, state_id__in=_uuids(states))
+                | Q(project__isnull=False, state__semantic_code__in=canonical)
+            )
         elif field == "priority":
             rows = rows.filter(priority__in=values)
         elif field == "deadline":
@@ -179,7 +248,9 @@ def apply_filters(rows, filters, exclude=None, request=None, workspace=None):
                     raise ValueError()
             except ValueError:
                 raise ValidationError({"column_filters": "مدت انتخاب‌شده معتبر نیست."})
-            rows = rows.filter(Q(target_minutes__in=minutes) | (Q(target_minutes__isnull=True) if EMPTY in values else Q(pk__in=[])))
+            rows = rows.filter(
+                Q(target_minutes__in=minutes) | (Q(target_minutes__isnull=True) if EMPTY in values else Q(pk__in=[]))
+            )
         elif field in {"created", "end"}:
             try:
                 dates = [date.fromisoformat(value) for value in named]
@@ -191,7 +262,9 @@ def apply_filters(rows, filters, exclude=None, request=None, workspace=None):
                     query |= Q(target_started_at__isnull=True) | Q(target_at__isnull=True)
                 rows = rows.annotate(_end_day=TruncDate("target_at", tzinfo=ZoneInfo("Asia/Tehran"))).filter(query)
             else:
-                rows = rows.annotate(_created_day=TruncDate("created_at", tzinfo=ZoneInfo("Asia/Tehran"))).filter(_created_day__in=dates)
+                rows = rows.annotate(_created_day=TruncDate("created_at", tzinfo=ZoneInfo("Asia/Tehran"))).filter(
+                    _created_day__in=dates
+                )
     return rows.distinct()
 
 
@@ -207,7 +280,11 @@ def column_options(rows, field, request, workspace=None):
                 raise ValueError()
         except ValueError:
             raise ValidationError({"options_page": "صفحهٔ گزینه‌ها معتبر نیست."})
-        options = [{"id": f"c:{code}", "label": title} for code, title, _ in WORK_STATUSES if not term or term.casefold() in title.casefold()]
+        options = [
+            {"id": f"c:{code}", "label": title}
+            for code, title, _ in WORK_STATUSES
+            if not term or term.casefold() in title.casefold()
+        ]
         return {"options": options if page == 1 else [], "more": False, "page": page}
     cast = lambda name: Cast(name, output_field=CharField())
     identifier = cast("id")
@@ -219,11 +296,37 @@ def column_options(rows, field, request, workspace=None):
     elif field == "ticket_type":
         identifier, label = Coalesce(cast("type_id"), Value(EMPTY)), Coalesce("type__name", Value("بدون دسته‌بندی"))
     elif field == "status":
-        identifier = Case(When(project__isnull=True, then=Concat(Value("s:"), F("status"))), default=Concat(Value("p:"), cast("state_id")), output_field=CharField())
-        label = Case(When(project__isnull=True, then=Case(*[When(status=code, then=Value(title)) for code, title in LABELS.items()], default=F("status"))), default=Coalesce("state__name", Value("بدون وضعیت")), output_field=CharField())
+        identifier = Case(
+            When(project__isnull=True, then=Concat(Value("s:"), F("status"))),
+            default=Concat(Value("p:"), cast("state_id")),
+            output_field=CharField(),
+        )
+        label = Case(
+            When(
+                project__isnull=True,
+                then=Case(
+                    *[When(status=code, then=Value(title)) for code, title in LABELS.items()], default=F("status")
+                ),
+            ),
+            default=Coalesce("state__name", Value("بدون وضعیت")),
+            output_field=CharField(),
+        )
     elif field == "priority":
         identifier = F("priority")
-        label = Case(*[When(priority=code, then=Value(title)) for code, title in {"urgent": "فوری", "high": "زیاد", "medium": "متوسط", "low": "کم", "none": "بدون اولویت"}.items()], default=F("priority"), output_field=CharField())
+        label = Case(
+            *[
+                When(priority=code, then=Value(title))
+                for code, title in {
+                    "urgent": "فوری",
+                    "high": "زیاد",
+                    "medium": "متوسط",
+                    "low": "کم",
+                    "none": "بدون اولویت",
+                }.items()
+            ],
+            default=F("priority"),
+            output_field=CharField(),
+        )
     elif field == "deadline":
         identifier = Coalesce(cast("target_minutes"), Value(EMPTY))
         label = Coalesce(cast("target_minutes"), Value("بدون مهلت"))
@@ -238,19 +341,45 @@ def column_options(rows, field, request, workspace=None):
         identifier = Case(When(started, then=day), default=Value(EMPTY), output_field=CharField())
         label = Case(When(started, then=day), default=Value("بدون تاریخ پایان"), output_field=CharField())
     if engine_field(field):
-        options = engine_column(rows, field, request, workspace).values("_option_id", "_option_label").order_by().distinct()
+        options = (
+            engine_column(rows, field, request, workspace).values("_option_id", "_option_label").order_by().distinct()
+        )
     elif field == "assignee":
         assigned = IssueAssignee.objects.filter(issue_id__in=rows.values("id"))
         people = User.objects.filter(Q(id__in=assigned.values("assignee_id")) | Q(id__in=rows.values("assignee_id")))
-        options = people.annotate(_option_id=cast("id"), _option_label=user_label_expression()).values("_option_id", "_option_label").order_by()
-        empty = rows.filter(assignee__isnull=True).filter(~Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk")))).annotate(_option_id=Value(EMPTY, output_field=CharField()), _option_label=Value("بدون مسئول", output_field=CharField())).values("_option_id", "_option_label").order_by()
+        options = (
+            people.annotate(_option_id=cast("id"), _option_label=user_label_expression())
+            .values("_option_id", "_option_label")
+            .order_by()
+        )
+        empty = (
+            rows.filter(assignee__isnull=True)
+            .filter(~Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk"))))
+            .annotate(
+                _option_id=Value(EMPTY, output_field=CharField()),
+                _option_label=Value("بدون مسئول", output_field=CharField()),
+            )
+            .values("_option_id", "_option_label")
+            .order_by()
+        )
         options = options.union(empty)
     else:
-        options = rows.annotate(_option_id=identifier, _option_label=label).values("_option_id", "_option_label").order_by().distinct()
+        options = (
+            rows.annotate(_option_id=identifier, _option_label=label)
+            .values("_option_id", "_option_label")
+            .order_by()
+            .distinct()
+        )
     term = request.query_params.get("options_q", "").strip()[:100]
     # UNION cannot be filtered in Django: restrict its source branches instead.
     if term and field == "assignee":
-        options = people.annotate(_option_id=cast("id"), _option_label=user_label_expression()).filter(_option_label__icontains=term).values("_option_id", "_option_label").order_by().union(empty if term in "بدون مسئول" else empty.none())
+        options = (
+            people.annotate(_option_id=cast("id"), _option_label=user_label_expression())
+            .filter(_option_label__icontains=term)
+            .values("_option_id", "_option_label")
+            .order_by()
+            .union(empty if term in "بدون مسئول" else empty.none())
+        )
     elif term:
         options = options.filter(_option_label__icontains=term)
     try:
@@ -260,7 +389,8 @@ def column_options(rows, field, request, workspace=None):
     except ValueError:
         raise ValidationError({"options_page": "صفحهٔ گزینه‌ها معتبر نیست."})
     size = 100
-    values = list(options.order_by("_option_label", "_option_id")[(page - 1) * size:page * size + 1])
+    values = list(options.order_by("_option_label", "_option_id")[(page - 1) * size : page * size + 1])
+
     def option(row):
         label = str(row["_option_label"])
         if engine_field(field) and label.startswith("["):
@@ -271,4 +401,5 @@ def column_options(rows, field, request, workspace=None):
             except ValueError:
                 pass
         return {"id": str(row["_option_id"]), "label": label}
+
     return {"options": [option(row) for row in values[:size]], "more": len(values) > size, "page": page}

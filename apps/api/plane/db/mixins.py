@@ -6,7 +6,7 @@
 from typing import Any
 
 # Django imports
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 # Module imports
@@ -48,6 +48,12 @@ class UserAuditModel(models.Model):
 class SoftDeletionQuerySet(models.QuerySet):
     def delete(self, soft=True):
         if soft:
+            if self.model._meta.concrete_model._meta.label_lower == "db.issue":
+                with transaction.atomic(using=self.db):
+                    rows = list(self.order_by("pk"))
+                    for row in rows:
+                        row.delete(using=self.db)
+                    return len(rows)
             return self.update(deleted_at=timezone.now())
         else:
             return super().delete()
@@ -69,13 +75,20 @@ class SoftDeleteModel(models.Model):
     class Meta:
         abstract = True
 
+    @transaction.atomic
     def delete(self, using=None, soft=True, *args, **kwargs):
         if soft:
             # Soft delete the current instance
             self.deleted_at = timezone.now()
             self.save(using=using)
 
-            soft_delete_related_objects.delay(self._meta.app_label, self._meta.model_name, self.pk, using=using)
+            task_args = (self._meta.app_label, self._meta.model_name, self.pk)
+            deleted_at = self.deleted_at.isoformat()
+            transaction.on_commit(
+                lambda: soft_delete_related_objects.delay(*task_args, using=using, expected_deleted_at=deleted_at),
+                using=using,
+                robust=True,
+            )
 
         else:
             # Perform hard delete if soft deletion is not enabled

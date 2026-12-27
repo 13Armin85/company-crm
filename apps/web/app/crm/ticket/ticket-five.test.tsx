@@ -627,7 +627,7 @@ describe("status categories (ن۶)", () => {
       closed: "done",
     });
     expect(workCategory({ group: "cancelled" })).toBe("done");
-    expect(workCategory({ status: "custom" })).toBe("todo");
+    expect(workCategory({ status: "custom" })).toBe("unknown");
   });
 });
 

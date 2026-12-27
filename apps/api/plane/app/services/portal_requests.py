@@ -489,7 +489,8 @@ def _project_rating(issue, rating):
     record = EntityRecord.objects.select_for_update().filter(source_id=issue.id).first()
     if record is not None:
         record.data = {**(record.data or {}), "portal_rating": rating}
-        record.revision += 1
+        ticket_core.advance_ticket_revision(issue)
+        record.revision = issue.revision
         record.save(update_fields=["data", "revision", "updated_at"], disable_auto_set_user=True)
 
 
@@ -585,6 +586,7 @@ def triage(workspace, user, issue_id, data, request=None):
     message = data.get("message")
     with transaction.atomic():
         visible = ticket_core.visible_ticket(workspace, user, issue_id, request)
+        ticket_core.lock_ticket(workspace.pk, visible.pk)
         issue = Issue.objects.select_for_update(of=("self",)).select_related("state", "workspace").get(id=visible.id)
         if not issue.portal_account_id:
             raise ValidationError("این تیکت از درگاه مشتری ثبت نشده است.")

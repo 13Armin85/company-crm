@@ -80,6 +80,7 @@ export const mapTicketRoleQueueEntry = (item: Record<string, unknown>): TicketRo
 
 export const mapState = (item: Record<string, unknown>): ProjectState => ({
   id: String(item.id),
+  semanticCode: item.semantic_code ? String(item.semantic_code) : undefined,
   name: stateNameFa(item.name ?? "بدون وضعیت"),
   group: String(item.group ?? "unstarted"),
   color: String(item.color ?? "#9ca3af"),
@@ -140,6 +141,7 @@ export const mapIssue = (
   const rawPriority = String(item.priority ?? "none").toLowerCase();
   return {
     id: String(item.id),
+    revision: typeof item.revision === "number" ? item.revision : undefined,
     sequenceId: Number(item.sequence_id ?? 0),
     workNumber: item.work_number ? String(item.work_number) : undefined,
     name: String(item.name ?? "کار بدون عنوان"),
@@ -201,6 +203,7 @@ export const mapWorkspaceTask = (item: Record<string, unknown>, members: Member[
   const rawPriority = String(item.priority ?? "none").toLowerCase();
   return {
     id: String(item.id),
+    revision: typeof item.revision === "number" ? item.revision : undefined,
     sequenceId: Number(item.sequence_id ?? 0),
     workNumber: item.work_number ? String(item.work_number) : undefined,
     name: String(item.name ?? "کار بدون عنوان"),

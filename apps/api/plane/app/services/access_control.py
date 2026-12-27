@@ -112,9 +112,11 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
     if shared is None:
         workspace_row = workspace if hasattr(workspace, "id") else Workspace.objects.get(pk=workspace_id)
         registry = permission_registry(workspace_row)
-        catalog = list(OrganizationPermission.objects.filter(
-            workspace_id=workspace_id, is_active=True, code__in=registry
-        ).values("id", "code", "name", "category", "description"))
+        catalog = list(
+            OrganizationPermission.objects.filter(workspace_id=workspace_id, is_active=True, code__in=registry).values(
+                "id", "code", "name", "category", "description"
+            )
+        )
         shared = (workspace_row, registry, catalog)
         if read_cache is not None:
             read_cache[key] = shared
@@ -128,19 +130,38 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
         or not WorkspaceMember.objects.filter(workspace_id=workspace_id, member=user, is_active=True).exists()
     ):
         return {"permissions": [], "explanations": [], "role_grants": [], "is_admin": False}
-    system_roles = set(UserOrganizationRole.objects.filter(
-        workspace_id=workspace_id, user=user, is_active=True,
-        role__is_active=True, role__deleted_at__isnull=True,
-    ).values_list("role__system_key", flat=True))
+    system_roles = set(
+        UserOrganizationRole.objects.filter(
+            workspace_id=workspace_id,
+            user=user,
+            is_active=True,
+            role__is_active=True,
+            role__deleted_at__isnull=True,
+        ).values_list("role__system_key", flat=True)
+    )
     # Built-in administrators retain full access in their own workspace.
     if admin_override and "admin" in system_roles:
         from .permission_registry import EXPLICIT_ROUTING_PERMISSIONS
         from .extension_access import reviewers
-        routed = set(EXPLICIT_ROUTING_PERMISSIONS) if reviewers(workspace_row, now).filter(pk=user.pk).exists() else set()
+
+        routed = (
+            set(EXPLICIT_ROUTING_PERMISSIONS) if reviewers(workspace_row, now).filter(pk=user.pk).exists() else set()
+        )
         granted = (set(registry) - EXPLICIT_ROUTING_PERMISSIONS) | routed
-        explanations = [{**permission, "source": "role" if permission["code"] in granted else "no_access", "granted": permission["code"] in granted} for permission in catalog]
-        return {"permissions": sorted(granted), "explanations": explanations,
-                "role_grants": explanations, "is_admin": True}
+        explanations = [
+            {
+                **permission,
+                "source": "role" if permission["code"] in granted else "no_access",
+                "granted": permission["code"] in granted,
+            }
+            for permission in catalog
+        ]
+        return {
+            "permissions": sorted(granted),
+            "explanations": explanations,
+            "role_grants": explanations,
+            "is_admin": True,
+        }
     sources = {}
     for row in role_permissions(user.id, workspace_id):
         # Historical default member grants must not authorize ticket creation.
@@ -214,14 +235,12 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
             if row["effect"] == effect:
                 sources[row["permission__code"]] = {"source": source, "exception_id": str(row["id"])}
     # Every active member has a personal assistant, without granting the reports module.
-    if not user.is_bot and sources.get('Assistant.View', {}).get('source') != 'user_deny':
-        sources['Assistant.View'] = {'source': 'personal_assistant'}
+    if not user.is_bot and sources.get("Assistant.View", {}).get("source") != "user_deny":
+        sources["Assistant.View"] = {"source": "personal_assistant"}
     if "admin" not in system_roles:
         for code in ADMIN_ONLY_PERMISSIONS:
             sources[code] = {"source": "admin_only"}
-        designer_access = sources.get("FormDesigner.Access", {}).get("source") not in {
-            None, "user_deny", "admin_only"
-        }
+        designer_access = sources.get("FormDesigner.Access", {}).get("source") not in {None, "user_deny", "admin_only"}
         for code in DESIGNER_PERMISSIONS:
             if designer_access:
                 sources[code] = {"source": "designer_access"}
@@ -232,6 +251,7 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
         if read_all and read_all["source"] not in {"user_deny", "admin_only"} and "Issue.View" not in sources:
             sources["Issue.View"] = {**read_all, "implied_by": read_code}
     from .project_responsibility import responsible_projects
+
     managed_projects = list(responsible_projects(user, workspace_id).values_list("id", flat=True))
     for code in ("Issue.ViewManagedProjects", "Dashboard.Team.View"):
         if managed_projects and sources.get(code, {}).get("source") != "user_deny":
@@ -243,11 +263,24 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
             if code not in sources:
                 sources[code] = {"source": "project_responsibility", "project_ids": list(map(str, managed_projects))}
     from .organizational_tasks import manager_scope
+
     organizational = manager_scope(user, workspace_row)
     if organizational:
-        for code in ('Issue.View', 'Issue.Create', 'Issue.Edit', 'Issue.Status.Edit', 'Routing.Route', 'Ticket.TargetSet', 'Project.View', 'Issue.ViewManagedProjects'):
-            if sources.get(code, {}).get('source') != 'user_deny':
-                sources[code] = {'source': 'organizational_management', 'project_ids': list(map(str, organizational['projects']))}
+        for code in (
+            "Issue.View",
+            "Issue.Create",
+            "Issue.Edit",
+            "Issue.Status.Edit",
+            "Routing.Route",
+            "Ticket.TargetSet",
+            "Project.View",
+            "Issue.ViewManagedProjects",
+        ):
+            if sources.get(code, {}).get("source") != "user_deny":
+                sources[code] = {
+                    "source": "organizational_management",
+                    "project_ids": list(map(str, organizational["projects"])),
+                }
     explanations = [
         {
             **permission,
@@ -267,20 +300,34 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
     }
 
 
-def has_permission(user, workspace, permission_code, *, request=None):
+def resolve_workspace(workspace, request=None):
+    """Reuse a workspace only within the current request, never across users or writes."""
     from .entity_schema import schema_request_cache
 
     read_cache = schema_request_cache.get()
     if isinstance(workspace, str):
-        workspaces = (read_cache.setdefault("permission_workspaces", {}) if read_cache is not None
-                      else getattr(request, "_crm_workspaces", {}) if request is not None else {})
+        workspaces = (
+            read_cache.setdefault("permission_workspaces", {})
+            if read_cache is not None
+            else getattr(request, "_crm_workspaces", {})
+            if request is not None
+            else {}
+        )
         if workspace not in workspaces:
             workspaces[workspace] = Workspace.objects.filter(slug=workspace).first()
         if request is not None:
             request._crm_workspaces = workspaces
         workspace = workspaces[workspace]
-        if workspace is None:
-            return False
+    return workspace
+
+
+def has_permission(user, workspace, permission_code, *, request=None):
+    from .entity_schema import schema_request_cache
+
+    read_cache = schema_request_cache.get()
+    workspace = resolve_workspace(workspace, request)
+    if workspace is None:
+        return False
     if permission_code not in PERMISSION_REGISTRY:
         from plane.db.models import EntityType
 
@@ -290,14 +337,19 @@ def has_permission(user, workspace, permission_code, *, request=None):
         pages = read_cache.setdefault("permission_pages", {}) if read_cache is not None else {}
         page_key = (str(getattr(workspace, "pk", workspace)), parts[1])
         if page_key not in pages:
-            pages[page_key] = EntityType.objects.filter(workspace=workspace, code=parts[1], adapter="", parent__isnull=True, is_active=True).exists()
+            pages[page_key] = EntityType.objects.filter(
+                workspace=workspace, code=parts[1], adapter="", parent__isnull=True, is_active=True
+            ).exists()
         if not pages[page_key]:
             return False
     key = (str(user.id), str(getattr(workspace, "id", workspace)))
     if request is None and read_cache is None:
         return permission_code in get_effective_permissions(user, workspace)["permissions"]
-    cache = (read_cache.setdefault("effective_permissions", {}) if read_cache is not None
-             else getattr(request, "_crm_permissions", {}))
+    cache = (
+        read_cache.setdefault("effective_permissions", {})
+        if read_cache is not None
+        else getattr(request, "_crm_permissions", {})
+    )
     if key not in cache:
         cache[key] = set(get_effective_permissions(user, workspace)["permissions"])
     if request is not None:
@@ -317,8 +369,13 @@ def _org_scope(workspace, request=None):
     from .entity_schema import schema_request_cache
 
     read_cache = schema_request_cache.get()
-    scopes = (read_cache.setdefault("organization_scope", {}) if read_cache is not None
-              else getattr(request, "_crm_absence_scope", {}) if request is not None else {})
+    scopes = (
+        read_cache.setdefault("organization_scope", {})
+        if read_cache is not None
+        else getattr(request, "_crm_absence_scope", {})
+        if request is not None
+        else {}
+    )
     key = str(workspace.id)
     if key not in scopes:
         units = {unit.id: unit for unit in OrganizationUnit.objects.filter(workspace=workspace, is_active=True)}

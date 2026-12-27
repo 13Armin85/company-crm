@@ -22,13 +22,27 @@ STATUS_CATEGORIES = {
     for code, _, group in WORK_STATUSES
 }
 
+STATE_SEMANTICS = (*WORK_STATUSES, ("awaiting_customer", "منتظر مشتری", "triage"))
+STATUS_GROUPS = {code: group for code, _, group in STATE_SEMANTICS}
 
-def canonical_status(name, group=''):
-    normalized = ' '.join(str(name).replace('\u200c', ' ').split()).casefold()
-    aliases = {'to do': 'todo', 'to-do': 'todo', 'in progress': 'in_progress', 'in-progress': 'in_progress'}
+
+def known_status_code(value):
+    """Normalize legacy input once; never infer a precise status from a broad group."""
+    normalized = " ".join(str(value or "").replace("\u200c", " ").split()).casefold()
+    aliases = {"to do": "todo", "to-do": "todo", "in progress": "in_progress", "in-progress": "in_progress"}
     if normalized in aliases:
         return aliases[normalized]
-    for code, title, _ in WORK_STATUSES:
-        if normalized in {code, ' '.join(title.replace('\u200c', ' ').split()).casefold()}:
+    for code, title, _ in STATE_SEMANTICS:
+        if normalized in {code, " ".join(title.replace("\u200c", " ").split()).casefold()}:
             return code
-    return {'unstarted':'todo','backlog':'queued','started':'in_progress','completed':'done','cancelled':'impossible'}.get(group, name)
+    return None
+
+
+def state_status_code(state):
+    """Stable business meaning. Custom, unmapped states retain their own identity."""
+    return getattr(state, "semantic_code", None) if state is not None else None
+
+
+def canonical_status(name, group=""):
+    """Legacy input normalization; custom states keep their original identity."""
+    return known_status_code(name) or name

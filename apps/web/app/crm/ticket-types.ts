@@ -26,6 +26,14 @@ export function selectedTicketTypes(params: URLSearchParams): string[] | null {
   return value === NO_TICKET_TYPES || !value ? [] : [...new Set(value.split(",").filter(Boolean))];
 }
 
+/** An explicit empty filter stays empty; stale/inactive types must not silently hide all work. */
+export function validTicketTypeSelection(selection: string[] | null, options: { code: string }[]) {
+  if (!selection?.length) return selection;
+  const active = new Set(options.map((option) => option.code));
+  const valid = selection.filter((code) => active.has(code));
+  return valid.length ? valid : null;
+}
+
 export function ticketTypeQueryValue(selection?: string[] | null) {
   return selection == null ? undefined : selection.length ? selection : NO_TICKET_TYPES;
 }

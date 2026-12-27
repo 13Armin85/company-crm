@@ -5,16 +5,17 @@ from datetime import datetime, time, timedelta
 from django.db import transaction
 from django.db.models import Q, Exists, OuterRef, Subquery
 from django.utils import timezone
-from plane.db.models import Issue, IssueAssignee, TicketWorkSession
+from plane.db.models import Issue, IssueAssignee, TicketWorkSession, State, User
 from .work_calendar import calendar_zone
 from .work_time import available_windows, seconds_in
 
 
 @transaction.atomic
-def reconcile(issue, now=None, legacy=False):
-    from .ticket_core import clock_running
+def reconcile(issue, now=None, legacy=False, activate=False):
+    from .ticket_core import clock_running, clock_open_q, lock_ticket
 
     now = now or timezone.now()
+    lock_ticket(issue.workspace_id, issue.pk)
     # Serialize concurrent status/referral writes for one ticket.
     # post_save also runs after soft deletion; the normal manager hides that row.
     issue = Issue.all_objects.select_for_update(of=("self",)).select_related("state", "workspace").get(pk=issue.pk)
@@ -23,10 +24,73 @@ def reconcile(issue, now=None, legacy=False):
     users = set(
         IssueAssignee.objects.filter(issue=issue, assignee__is_active=True).values_list("assignee_id", flat=True)
     )
-    if not users and issue.assignee_id:
+    if not users and issue.assignee_id and User.objects.filter(pk=issue.assignee_id, is_active=True).exists():
         users = {issue.assignee_id}
     if issue.deleted_at or issue.is_draft or issue.archived_at or not clock_running(issue):
         users = set()
+    if activate and users:
+        from django.db import connection
+        from rest_framework.exceptions import ValidationError
+        from .workflow_engine import Conflict
+        from .ticket_batch_context import ticket_write, ticket_write_metadata
+
+        # A non-blocking lock also works for legacy callers that already own an
+        # issue row: no transaction waits on another user's lock while holding it.
+        for uid in sorted(users, key=str):
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
+                    [f"crm-active-work:{issue.workspace_id}:{uid}"],
+                )
+                if not cursor.fetchone()[0]:
+                    raise Conflict("کار در حال انجام این فرد هم‌زمان تغییر می‌کند؛ دوباره نسخهٔ جدید را دریافت کنید.")
+        assigned = IssueAssignee.objects.filter(issue_id=OuterRef("pk"))
+        owned = assigned.filter(assignee_id__in=users)
+        conflicts = (
+            Issue.objects.filter(
+                clock_open_q(), workspace_id=issue.workspace_id, is_draft=False, archived_at__isnull=True
+            )
+            .exclude(pk=issue.pk)
+            .filter(Q(Exists(owned)) | (~Q(Exists(assigned)) & Q(assignee_id__in=users)))
+            .order_by("id")
+        )
+        for identifier in list(conflicts.values_list("id", flat=True)):
+            lock_ticket(issue.workspace_id, identifier)
+            previous = (
+                conflicts.select_for_update(of=("self",))
+                .select_related("state", "workspace")
+                .filter(pk=identifier)
+                .first()
+            )
+            if previous is None or not clock_running(previous):
+                continue
+            if previous.project_id:
+                queued = (
+                    State.objects.filter(
+                        workspace_id=previous.workspace_id, project_id=previous.project_id, semantic_code="queued"
+                    )
+                    .order_by("sequence", "id")
+                    .first()
+                )
+                if queued is None:
+                    raise ValidationError(
+                        {"status": "برای پروژهٔ تیکت قبلی، وضعیت «در صف انجام» با معنای معتبر تعریف نشده است."}
+                    )
+                previous.state = queued
+                changed = "state"
+            else:
+                previous.status = "queued"
+                changed = "status"
+            previous.updated_by_id = issue.updated_by_id or issue.created_by_id
+            context = ticket_write_metadata.get() or {}
+            with ticket_write(
+                "system",
+                trigger_source=context.get("source", "system"),
+                trigger_ticket_id=str(issue.pk),
+                reason=context.get("single_active_reason")
+                or "با شروع تیکت جدید، کار قبلی این فرد به صف انجام منتقل شد.",
+            ):
+                previous.save(update_fields=[changed, "updated_by", "updated_at"])
     opened = list(TicketWorkSession.objects.select_for_update().filter(issue=issue, ends_at__isnull=True))
     keep = {row.user_id for row in opened if row.user_id in users}
     for row in opened:

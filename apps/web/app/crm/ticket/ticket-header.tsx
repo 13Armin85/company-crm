@@ -103,7 +103,10 @@ export function TicketHeader({
                 aria-describedby={!status.can_change ? `status-why-${card.id}` : undefined}
                 value={status.current ?? ""}
                 disabled={!status.can_change || change.isPending}
-                onChange={(event) => status.field && change.mutate({ field: status.field, value: event.target.value })}
+                onChange={(event) =>
+                  status.field &&
+                  change.mutate({ field: status.field, value: event.target.value, revision: card.revision })
+                }
               >
                 {status.options.map((option) => (
                   <option key={option.id} value={option.id}>

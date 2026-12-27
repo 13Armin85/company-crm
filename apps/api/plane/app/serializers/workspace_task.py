@@ -13,7 +13,9 @@ from .work_presentation import WorkNumberListSerializer
 
 class WorkspaceTaskSerializer(BaseSerializer):
     work_number = serializers.SerializerMethodField()
-    status = ConfiguredChoiceField(adapter="ticket",original_choices=WorkspaceTask.Status.values,required=False,max_length=50)
+    status = ConfiguredChoiceField(
+        adapter="ticket", original_choices=WorkspaceTask.Status.values, required=False, max_length=50
+    )
     assignee_id = serializers.UUIDField()
     assignee_detail = UserLiteSerializer(source="assignee", read_only=True)
     assignee_details = serializers.SerializerMethodField()
@@ -26,6 +28,7 @@ class WorkspaceTaskSerializer(BaseSerializer):
         list_serializer_class = WorkNumberListSerializer
         fields = [
             "id",
+            "revision",
             "work_number",
             "name",
             "status",
@@ -59,7 +62,11 @@ class WorkspaceTaskSerializer(BaseSerializer):
             return numbers.get(issue.id)
         from plane.db.models import EntityRecord
 
-        return EntityRecord.objects.filter(entity__code="ticket", entity__parent__isnull=True, source_id=issue.id).values_list("number", flat=True).first()
+        return (
+            EntityRecord.objects.filter(entity__code="ticket", entity__parent__isnull=True, source_id=issue.id)
+            .values_list("number", flat=True)
+            .first()
+        )
 
     def get_assignee_details(self, issue):
         from plane.app.services.work_recipients import current_recipients
@@ -71,7 +78,9 @@ class WorkspaceTaskSerializer(BaseSerializer):
             from plane.app.services.production_deadline import require_production_deadline
 
             require_production_deadline(
-                self.context["workspace_id"], [attrs.get("assignee_id")], due_date=attrs.get("target_date"),
+                self.context["workspace_id"],
+                [attrs.get("assignee_id")],
+                due_date=attrs.get("target_date"),
             )
         if self.instance and "target_date" in attrs and attrs["target_date"] != self.instance.target_date:
             raise serializers.ValidationError({"target_date": "مهلت انجام را فقط از باکس مهلت انجام تغییر دهید."})
@@ -86,4 +95,3 @@ class WorkspaceTaskSerializer(BaseSerializer):
         ).exists():
             raise serializers.ValidationError("مسئول باید عضو فعال تیم باشد.")
         return value
-

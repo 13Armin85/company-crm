@@ -80,19 +80,23 @@ def condition(rule, values, fields=None):
     left, right = values.get(rule["field"]), rule.get("value")
     if isinstance(right, dict) and right.get("dynamic") == "today":
         right = timezone.localdate().isoformat()
-    field = (fields or {}).get(rule['field'], {})
-    kind = field.get('kind')
-    if field.get('config',{}).get('provider') in {'work_states','project_states'}:
+    field = (fields or {}).get(rule["field"], {})
+    kind = field.get("kind")
+    if field.get("config", {}).get("provider") in {"work_states", "project_states"}:
         from uuid import UUID
         from plane.db.models import State
-        from plane.utils.work_statuses import canonical_status
+        from plane.utils.work_statuses import state_status_code
+
         def status_value(value):
-            try: identifier = UUID(str(value))
-            except (ValueError,TypeError): return value
-            row = State.objects.filter(pk=identifier,project__workspace_id=field.get('_workspace_id')).first()
-            return canonical_status(row.name,row.group) if row else value
+            try:
+                identifier = UUID(str(value))
+            except (ValueError, TypeError):
+                return value
+            row = State.objects.filter(pk=identifier, project__workspace_id=field.get("_workspace_id")).first()
+            return (state_status_code(row) or value) if row else value
+
         left = status_value(left)
-        right = [status_value(value) for value in right] if isinstance(right,list) else status_value(right)
+        right = [status_value(value) for value in right] if isinstance(right, list) else status_value(right)
     if not empty(left) and not empty(right):
         try:
             if kind in NUMBER_KINDS or kind == "computed":

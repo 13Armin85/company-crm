@@ -1,6 +1,8 @@
 import { emptyIssueFilters } from "./filter-rules";
 import type { IssueFilters } from "./filter-rules";
 import type { ColumnSelections } from "./engine/table-column-filter";
+import { parseDateOnly } from "@plane/ui";
+import { WORK_LIST_TABS } from "./work-list-tabs";
 
 export const workFilterKey = (workspace: string, user: string, personal: boolean) =>
   `crm:work-filters:v1:${encodeURIComponent(workspace)}:${encodeURIComponent(user)}:${personal ? "mine" : "all"}`;
@@ -19,7 +21,10 @@ export interface WorkFilterPreferences {
   url: string;
 }
 const strings = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").slice(0, 500) : [];
+  Array.isArray(value)
+    ? [...new Set(value.filter((item): item is string => typeof item === "string" && item.length <= 500))].slice(0, 500)
+    : [];
+const validDay = (value: unknown) => (typeof value === "string" && parseDateOnly(value) ? value : "");
 export function readWorkFilters(key: string): WorkFilterPreferences {
   const defaults: WorkFilterPreferences = {
     query: "",
@@ -33,9 +38,19 @@ export function readWorkFilters(key: string): WorkFilterPreferences {
     const raw = JSON.parse(localStorage.getItem(key) || "null");
     if (!raw || typeof raw !== "object") return defaults;
     const filters = raw.filters && typeof raw.filters === "object" ? raw.filters : {};
+    let dueFrom = validDay(filters.dueFrom),
+      dueTo = validDay(filters.dueTo);
+    if (dueFrom && dueTo && dueFrom > dueTo) {
+      dueFrom = "";
+      dueTo = "";
+    }
     return {
       query: typeof raw.query === "string" ? raw.query.slice(0, 500) : "",
-      tab: typeof raw.tab === "string" ? raw.tab : "all",
+      tab:
+        WORK_LIST_TABS.some((tab) => tab.id === raw.tab) ||
+        ["done", "history", "mine", "sent", "received", "waiting_customer"].includes(raw.tab)
+          ? raw.tab
+          : "all",
       view: raw.view === "board" ? "board" : "list",
       url: typeof raw.url === "string" ? savedFilterUrl(new URLSearchParams(raw.url)) : "",
       filters: {
@@ -48,13 +63,28 @@ export function readWorkFilters(key: string): WorkFilterPreferences {
         deadline: ["all", "with-date", "overdue", "today", "upcoming", "no-date"].includes(filters.deadline)
           ? filters.deadline
           : "all",
-        dueFrom: typeof filters.dueFrom === "string" ? filters.dueFrom : "",
-        dueTo: typeof filters.dueTo === "string" ? filters.dueTo : "",
+        dueFrom,
+        dueTo,
       },
       columnFilters: Object.fromEntries(
-        Object.entries(raw.columnFilters && typeof raw.columnFilters === "object" ? raw.columnFilters : {}).map(
-          ([field, values]) => [field, strings(values)]
-        )
+        Object.entries(raw.columnFilters && typeof raw.columnFilters === "object" ? raw.columnFilters : {})
+          .filter(
+            ([field]) =>
+              [
+                "title",
+                "reference",
+                "project",
+                "ticket_type",
+                "status",
+                "priority",
+                "deadline",
+                "assignee",
+                "creator",
+                "created",
+                "end",
+              ].includes(field) || /^engine:[a-zA-Z0-9_-]{1,120}$/.test(field)
+          )
+          .map(([field, values]) => [field, strings(values)])
       ),
     };
   } catch {

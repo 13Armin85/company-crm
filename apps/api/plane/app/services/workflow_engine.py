@@ -152,7 +152,9 @@ def support_matrix(workspace):
     """Show every configured record type and the native operations outside this engine."""
     rows = []
     correspondence_targets = []
-    configured = list(EntityType.objects.filter(workspace=workspace, is_active=True).select_related("parent").order_by("title"))
+    configured = list(
+        EntityType.objects.filter(workspace=workspace, is_active=True).select_related("parent").order_by("title")
+    )
     for entity in configured:
         root = entity.parent or entity
         if root.adapter in {"user", "unit", "project"}:
@@ -176,66 +178,70 @@ def support_matrix(workspace):
             support = "general"
             reason = "برای انتشار، فیلد وضعیت و مسیر معتبر باید تعریف شود."
             actions = ["شروع", "تأیید", "رد", "بازگشت", "ارجاع", "لغو"]
-        rows.append({
-            "code": entity.code,
-            "title": f"{root.title} / {entity.title}" if entity.parent_id else entity.title,
-            "support": support,
-            "start_event": (
-                "امضا و ارسال"
-                if root.view_settings.get("internal_correspondence") is True
-                else "ثبت و امضا"
-                if root.adapter == "leave_request"
-                else "ثبت رکورد"
-                if support != "unsupported"
-                else "—"
-            ),
-            "actions": actions,
-            "reason": reason,
-            "design_targets": [{"code": entity.code, "title": entity.title}] if support != "unsupported" else [],
-        })
-    rows.extend([
-        {
-            "code": "portal_request",
-            "title": "درخواست درگاه مشتری",
-            "support": "dedicated",
-            "start_event": "ثبت درخواست مشتری",
-            "actions": ["ثبت", "پاسخ", "تغییر وضعیت", "بستن"],
-            "reason": "درخواست روی تیکت ذخیره می‌شود؛ وضعیت قابل نمایش برای مشتری جداگانه کنترل می‌شود.",
-        },
-        {
-            "code": "calendar_event",
-            "title": "رویداد تقویم",
-            "support": "unsupported",
-            "start_event": "—",
-            "actions": [],
-            "reason": "رویداد، برنامهٔ زمانی است و هنوز مسیر تأیید مرحله‌ای ندارد.",
-        },
-        {
-            "code": "support_activity",
-            "title": "فعالیت پشتیبانی",
-            "support": "unsupported",
-            "start_event": "—",
-            "actions": [],
-            "reason": "ثبت بازهٔ زمانی و تأیید آن در جریان فعالیت انجام می‌شود.",
-        },
-        {
-            "code": "daily_report",
-            "title": "گزارش روزانه",
-            "support": "unsupported",
-            "start_event": "—",
-            "actions": [],
-            "reason": "گزارش روزانه گردش‌کار مرحله‌ای قابل تنظیم ندارد.",
-        },
-        {
-            "code": "internal_correspondence",
-            "design_targets": correspondence_targets,
-            "title": "مکاتبات داخلی",
-            "support": "dedicated",
-            "start_event": "امضا و ارسال درخواست",
-            "actions": ["امضا و ارسال", "امضا و تأیید", "رد", "بازگشت", "لغو"],
-            "reason": "برای هر نوع مکاتبه باید فرم و مسیر تأیید جداگانه منتشر شود و تصویر امضای مجاز ثبت شده باشد.",
-        },
-    ])
+        rows.append(
+            {
+                "code": entity.code,
+                "title": f"{root.title} / {entity.title}" if entity.parent_id else entity.title,
+                "support": support,
+                "start_event": (
+                    "امضا و ارسال"
+                    if root.view_settings.get("internal_correspondence") is True
+                    else "ثبت و امضا"
+                    if root.adapter == "leave_request"
+                    else "ثبت رکورد"
+                    if support != "unsupported"
+                    else "—"
+                ),
+                "actions": actions,
+                "reason": reason,
+                "design_targets": [{"code": entity.code, "title": entity.title}] if support != "unsupported" else [],
+            }
+        )
+    rows.extend(
+        [
+            {
+                "code": "portal_request",
+                "title": "درخواست درگاه مشتری",
+                "support": "dedicated",
+                "start_event": "ثبت درخواست مشتری",
+                "actions": ["ثبت", "پاسخ", "تغییر وضعیت", "بستن"],
+                "reason": "درخواست روی تیکت ذخیره می‌شود؛ وضعیت قابل نمایش برای مشتری جداگانه کنترل می‌شود.",
+            },
+            {
+                "code": "calendar_event",
+                "title": "رویداد تقویم",
+                "support": "unsupported",
+                "start_event": "—",
+                "actions": [],
+                "reason": "رویداد، برنامهٔ زمانی است و هنوز مسیر تأیید مرحله‌ای ندارد.",
+            },
+            {
+                "code": "support_activity",
+                "title": "فعالیت پشتیبانی",
+                "support": "unsupported",
+                "start_event": "—",
+                "actions": [],
+                "reason": "ثبت بازهٔ زمانی و تأیید آن در جریان فعالیت انجام می‌شود.",
+            },
+            {
+                "code": "daily_report",
+                "title": "گزارش روزانه",
+                "support": "unsupported",
+                "start_event": "—",
+                "actions": [],
+                "reason": "گزارش روزانه گردش‌کار مرحله‌ای قابل تنظیم ندارد.",
+            },
+            {
+                "code": "internal_correspondence",
+                "design_targets": correspondence_targets,
+                "title": "مکاتبات داخلی",
+                "support": "dedicated",
+                "start_event": "امضا و ارسال درخواست",
+                "actions": ["امضا و ارسال", "امضا و تأیید", "رد", "بازگشت", "لغو"],
+                "reason": "برای هر نوع مکاتبه باید فرم و مسیر تأیید جداگانه منتشر شود و تصویر امضای مجاز ثبت شده باشد.",
+            },
+        ]
+    )
     # Native settings, report tables and account forms also belong in the matrix:
     # each visible surface explicitly says whether it has a workflow adapter.
     from .surface_config import SURFACES
@@ -253,21 +259,25 @@ def support_matrix(workspace):
         if spec.get("workflow_adapter") and target and target["support"] == "dedicated":
             target = {
                 **target,
-                "design_targets": [destination for row in source_targets for destination in row.get("design_targets", [])],
+                "design_targets": [
+                    destination for row in source_targets for destination in row.get("design_targets", [])
+                ],
             }
-        rows.append({
-            "code": f"surface:{code}",
-            "title": spec["title"],
-            "support": target["support"] if target else "unsupported",
-            "start_event": target["start_event"] if target else "—",
-            "actions": target["actions"] if target else [],
-            "reason": (
-                f"از مسیر مشترک «{target['title']}» استفاده می‌کند. {target['reason']}"
-                if target else
-                "این فرم یا جدول مسیر تأیید مستقل ندارد؛ ثبت و مجوزها در سرویس اختصاصی همان بخش کنترل می‌شوند."
-            ),
-            "design_targets": target.get("design_targets", []) if target else [],
-        })
+        rows.append(
+            {
+                "code": f"surface:{code}",
+                "title": spec["title"],
+                "support": target["support"] if target else "unsupported",
+                "start_event": target["start_event"] if target else "—",
+                "actions": target["actions"] if target else [],
+                "reason": (
+                    f"از مسیر مشترک «{target['title']}» استفاده می‌کند. {target['reason']}"
+                    if target
+                    else "این فرم یا جدول مسیر تأیید مستقل ندارد؛ ثبت و مجوزها در سرویس اختصاصی همان بخش کنترل می‌شوند."
+                ),
+                "design_targets": target.get("design_targets", []) if target else [],
+            }
+        )
     return rows
 
 
@@ -304,7 +314,14 @@ def entity_fields(entity, subtype=None):
     source = record_source(entity)
     if source is not None and hasattr(source, "fields"):
         fields.update(source.fields(entity))
-    fields['__record_creator'] = {'code':'__record_creator','title':'سازندهٔ تیکت / فرستنده','kind':'user','config':{},'binding':{},'is_active':True}
+    fields["__record_creator"] = {
+        "code": "__record_creator",
+        "title": "سازندهٔ تیکت / فرستنده",
+        "kind": "user",
+        "config": {},
+        "binding": {},
+        "is_active": True,
+    }
     if entity.adapter in {"leave_request", "leave"}:
         fields["__requester_roles"] = {
             "code": "__requester_roles",
@@ -325,11 +342,20 @@ def requester_role_values(entity, values, subject):
     if subject is not None and subject.is_active and not subject.is_bot:
         roles = list(
             UserOrganizationRole.objects.filter(
-                workspace=entity.workspace, user=subject, is_active=True, deleted_at__isnull=True,
-                role__workspace=entity.workspace, role__is_active=True, role__deleted_at__isnull=True,
-                user__member_workspace__workspace=entity.workspace, user__member_workspace__is_active=True,
+                workspace=entity.workspace,
+                user=subject,
+                is_active=True,
+                deleted_at__isnull=True,
+                role__workspace=entity.workspace,
+                role__is_active=True,
+                role__deleted_at__isnull=True,
+                user__member_workspace__workspace=entity.workspace,
+                user__member_workspace__is_active=True,
                 user__member_workspace__deleted_at__isnull=True,
-            ).order_by("role_id").values_list("role_id", flat=True).distinct()
+            )
+            .order_by("role_id")
+            .values_list("role_id", flat=True)
+            .distinct()
         )
     context = {**values, "__requester_roles": [str(role) for role in roles]}
     if entity.adapter == "leave_request":
@@ -362,22 +388,32 @@ def status_fields(entity, subtype=None, fields=None):
     if entity.adapter:
         return []
     fields = fields if fields is not None else entity_fields(entity, subtype)
-    return [field for field in fields.values()
-            if field.get("is_active") and field["kind"] == "select" and field.get("lookup")]
+    return [
+        field
+        for field in fields.values()
+        if field.get("is_active") and field["kind"] == "select" and field.get("lookup")
+    ]
 
 
 def recipient_field(entity, field):
-    return bool(entity.adapter in {"ticket", "task"} and field and field["kind"] == "user" and (
-        field.get("binding", {}).get("source") in {"assignee_id", "assignee_ids"}
-        or is_ticket_recipient_alias(entity, field)
-    ))
+    return bool(
+        entity.adapter in {"ticket", "task"}
+        and field
+        and field["kind"] == "user"
+        and (
+            field.get("binding", {}).get("source") in {"assignee_id", "assignee_ids"}
+            or is_ticket_recipient_alias(entity, field)
+        )
+    )
 
 
 def form_requires(field, values, fields):
     config = field["config"]
     if config.get("hidden") or field.get("hidden_from_form") or not condition(config.get("visible_if"), values, fields):
         return False
-    return bool(config.get("required") or config.get("required_if") and condition(config["required_if"], values, fields))
+    return bool(
+        config.get("required") or config.get("required_if") and condition(config["required_if"], values, fields)
+    )
 
 
 def form_graph(definition, graph):
@@ -411,14 +447,24 @@ def form_graph(definition, graph):
     if not referenced:
         return result
     fields = entity_fields(definition.entity, definition.subtype)
-    library = set(FieldDefinition.all_objects.filter(workspace=definition.workspace, code__in=referenced).values_list("code", flat=True))
-    recipients = [code for code, field in fields.items() if field.get("is_active") and recipient_field(definition.entity, field)]
+    library = set(
+        FieldDefinition.all_objects.filter(workspace=definition.workspace, code__in=referenced).values_list(
+            "code", flat=True
+        )
+    )
+    recipients = [
+        code for code, field in fields.items() if field.get("is_active") and recipient_field(definition.entity, field)
+    ]
 
     def current(code):
         if code in fields and fields[code].get("is_active"):
             return code
         # Compatibility for existing work forms, never a required/default receiver.
-        if definition.entity.adapter in {"ticket", "task"} and code in {"assignee", "ticket_assignees"} and len(recipients) == 1:
+        if (
+            definition.entity.adapter in {"ticket", "task"}
+            and code in {"assignee", "ticket_assignees"}
+            and len(recipients) == 1
+        ):
             return recipients[0]
         return None if code in library else code
 
@@ -430,8 +476,11 @@ def form_graph(definition, graph):
                 normalized = []
                 for code in step[key]:
                     value = current(code) if isinstance(code, str) else code
-                    if key == "required_fields" and isinstance(value, str) and value in recipients and not (
-                        fields[value]["config"].get("required") or fields[value]["config"].get("required_if")
+                    if (
+                        key == "required_fields"
+                        and isinstance(value, str)
+                        and value in recipients
+                        and not (fields[value]["config"].get("required") or fields[value]["config"].get("required_if"))
                     ):
                         continue
                     if value is not None and value not in normalized:
@@ -507,11 +556,19 @@ def _issue(issues, message, step=None, transition=None):
 
 def leave_assignee_problem(step):
     rule = step.get("assignee") or {}
-    allowed = {"subject"} if step.get("type") == "start" else {"none"} if step.get("type") == "end" else {"role", "user"}
+    allowed = (
+        {"subject"} if step.get("type") == "start" else {"none"} if step.get("type") == "end" else {"role", "user"}
+    )
     if not isinstance(rule, dict):
         return "مسئول مرحلهٔ مرخصی را از کاربر مشخص یا نقش سازمانی انتخاب کنید."
     kind = rule.get("type")
-    if not isinstance(kind, str) or kind not in allowed or "field" in rule or (kind != "user" and "user_id" in rule) or (kind != "role" and "role_id" in rule):
+    if (
+        not isinstance(kind, str)
+        or kind not in allowed
+        or "field" in rule
+        or (kind != "user" and "user_id" in rule)
+        or (kind != "role" and "role_id" in rule)
+    ):
         return "مسئول مراحل مرخصی باید کاربر مشخص یا نقش سازمانی باشد؛ شروع با متقاضی و پایان بدون مسئول است."
     return None
 
@@ -564,9 +621,13 @@ def validate_graph(definition, graph):
         _issue(issues, message)
     fields = entity_fields(entity, subtype)
     condition_codes = set().union(*(_safe_fields(row.get("condition")) for row in transitions if isinstance(row, dict)))
-    removed_conditions = {code: {"code": code} for code in FieldDefinition.all_objects.filter(
-        workspace=definition.workspace, code__in=condition_codes - set(fields),
-    ).values_list("code", flat=True)}
+    removed_conditions = {
+        code: {"code": code}
+        for code in FieldDefinition.all_objects.filter(
+            workspace=definition.workspace,
+            code__in=condition_codes - set(fields),
+        ).values_list("code", flat=True)
+    }
     statuses = {row["code"] for row in status_options(entity, definition.settings, subtype)}
     steps, codes, duplicate_codes = {}, [], set()
     for step in graph["steps"]:
@@ -610,8 +671,12 @@ def validate_graph(definition, graph):
                 continue
             for field in selected:
                 if not isinstance(field, str) or field not in fields:
-                    _issue(issues, f"در مرحلهٔ «{title}»، ورودی {label} «{field}» شناخته‌شده نیست. "
-                           "آن را از فهرست فیلدهای مرحله بردارید و ورودی موردنظر را از فرم منتشرشدهٔ همین نوع کار دوباره انتخاب کنید.", step=code)
+                    _issue(
+                        issues,
+                        f"در مرحلهٔ «{title}»، ورودی {label} «{field}» شناخته‌شده نیست. "
+                        "آن را از فهرست فیلدهای مرحله بردارید و ورودی موردنظر را از فرم منتشرشدهٔ همین نوع کار دوباره انتخاب کنید.",
+                        step=code,
+                    )
         reminder = step.get("reminder") or {}
         if not isinstance(reminder, dict):
             _issue(issues, f"آستانهٔ یادآوری مرحلهٔ «{title}» معتبر نیست.", step=code)
@@ -769,9 +834,10 @@ def assignee_rule_problem(definition, rule, fields):
             return "کاربر مسئول انتخاب‌شده عضو فعال این شرکت نیست."
     if kind == "role":
         try:
-            active = bool(rule.get("role_id")) and OrganizationRole.objects.filter(
-                workspace=workspace, id=rule["role_id"], is_active=True
-            ).exists()
+            active = (
+                bool(rule.get("role_id"))
+                and OrganizationRole.objects.filter(workspace=workspace, id=rule["role_id"], is_active=True).exists()
+            )
         except (ValueError, TypeError, DjangoValidationError):
             active = False
         if not active:
@@ -799,7 +865,9 @@ def record_parts(entity, record_id):
     if source is not None:
         return None, source.get(entity.workspace, record_id)
     if entity.adapter:
-        native = ADAPTERS[entity.adapter].objects.filter(workspace=entity.workspace, id=record_id).first()
+        from .entity_records import base_native_rows
+
+        native = base_native_rows(entity).filter(id=record_id).first()
         row = EntityRecord.objects.filter(entity=entity, source_id=record_id).first()
         return row, native
     return EntityRecord.objects.filter(entity=entity, id=record_id).first(), None
@@ -819,12 +887,12 @@ def record_values(entity, row, native):
     # Form controls use project state UUIDs; workflow status options use the
     # shared status catalog. Conditions must compare the same representation.
     if entity.adapter in {"ticket", "task"} and getattr(native, "project_id", None) and native.state_id:
-        from plane.utils.work_statuses import canonical_status
+        from plane.utils.work_statuses import state_status_code
 
         for code, field in entity_fields(entity, row.subtype if row else None).items():
             if field.get("binding", {}).get("source") in {"work_status", "state_id"}:
-                values[code] = canonical_status(native.state.name, native.state.group)
-    values['__record_creator'] = str(getattr(native or row,'created_by_id','') or '')
+                values[code] = state_status_code(native.state) or str(native.state_id)
+    values["__record_creator"] = str(getattr(native or row, "created_by_id", "") or "")
     if entity.adapter in {"leave_request", "leave"}:
         values = requester_role_values(entity, values, record_subject(entity, row, native))
     try:
@@ -953,7 +1021,15 @@ def resolve_assignee(step, *, workspace, subject, values, now=None, entity=None,
                 result["reason"] = "گیرنده در فرم اختیاری است و انتخاب نشده؛ مسئول خودکار تعیین نشد."
                 return result
         ids = [str(item) for item in (raw if isinstance(raw, list) else [raw] if raw else [])]
-        users = list(User.objects.filter(id__in=ids, is_active=True, member_workspace__workspace=workspace, member_workspace__is_active=True, member_workspace__deleted_at__isnull=True).distinct())
+        users = list(
+            User.objects.filter(
+                id__in=ids,
+                is_active=True,
+                member_workspace__workspace=workspace,
+                member_workspace__is_active=True,
+                member_workspace__deleted_at__isnull=True,
+            ).distinct()
+        )
         if not users:
             result["error"] = "فیلد مسئول این رکورد خالی است؛ ابتدا مسئول را در فرم مشخص کنید."
             return result
@@ -1119,13 +1195,24 @@ def actor_role(actor, step_run, workspace, now=None):
     if step_run is None:
         return None
     instance = step_run.instance
-    rule = (steps_of(instance.version.graph).get(step_run.step_code) or {}).get("assignee", {}) if instance.entity.adapter in {"leave_request", "leave"} else {}
+    rule = (
+        (steps_of(instance.version.graph).get(step_run.step_code) or {}).get("assignee", {})
+        if instance.entity.adapter in {"leave_request", "leave"}
+        else {}
+    )
     if rule.get("type") == "role":
         eligible = UserOrganizationRole.objects.filter(
-            workspace=workspace, user=actor, is_active=True, role_id=rule.get("role_id"),
-            role__workspace=workspace, role__is_active=True, role__deleted_at__isnull=True,
-            user__is_active=True, user__member_workspace__workspace=workspace,
-            user__member_workspace__is_active=True, user__member_workspace__deleted_at__isnull=True,
+            workspace=workspace,
+            user=actor,
+            is_active=True,
+            role_id=rule.get("role_id"),
+            role__workspace=workspace,
+            role__is_active=True,
+            role__deleted_at__isnull=True,
+            user__is_active=True,
+            user__member_workspace__workspace=workspace,
+            user__member_workspace__is_active=True,
+            user__member_workspace__deleted_at__isnull=True,
         ).exists()
         return "candidate" if eligible and not is_absent(actor, workspace, now) else None
     if step_run.assignee_id == actor.id:
@@ -1154,6 +1241,7 @@ def extension_approver_ok(actor, extension, workspace, request=None, now=None):
     """Only the direct manager of the step assignee, or that manager's active delegate."""
     if extension.step_run.instance.entity.adapter in {"ticket", "task"}:
         from .ticket_core import approver_ok
+
         return approver_ok(actor, extension, workspace, request, now)
     owner = extension.step_run.assignee or extension.requested_by
     if owner is None or actor.id == owner.id:
@@ -1217,7 +1305,8 @@ def missing_required(instance, step, values):
         code: f"تکمیل فیلد «{fields.get(code, {}).get('title', code)}» پیش از ادامه الزامی است."
         for code in step.get("required_fields") or []
         if empty(values.get(code))
-        and code in fields and fields[code].get("is_active")
+        and code in fields
+        and fields[code].get("is_active")
         and not fields[code].get("hidden_from_form")
         and not fields[code].get("config", {}).get("hidden")
         and condition(fields[code].get("config", {}).get("visible_if"), values, fields)
@@ -1339,7 +1428,7 @@ def status_input_allowed(instance, code, value):
     row, native = record_parts(instance.entity, instance.record_id)
     if instance.entity.adapter in {"ticket", "task"}:
         from plane.db.models import State
-        from plane.utils.work_statuses import WORK_STATUSES, canonical_status
+        from plane.utils.work_statuses import WORK_STATUSES, state_status_code
 
         if getattr(native, "project_id", None):
             try:
@@ -1347,7 +1436,7 @@ def status_input_allowed(instance, code, value):
             except (ValueError, DjangoValidationError):
                 state = None
             if state:
-                value = canonical_status(state.name, state.group)
+                value = state_status_code(state)
         terminal = {key for key, _, group in WORK_STATUSES if group in {"completed", "cancelled"}}
         if value not in terminal and current_step(instance).get("type") != "approval":
             return True
@@ -1427,9 +1516,11 @@ def simulate(definition, graph, values, *, subject=None, creator=None, now=None)
     now = now or timezone.now()
     workspace = definition.workspace
     values = dict(values or {})
-    if creator is not None:values.setdefault('__record_creator',str(creator.pk))
+    if creator is not None:
+        values.setdefault("__record_creator", str(creator.pk))
     uses_requester_context = any(
-        {"__requester_roles", "requester"} & _safe_fields(edge.get("condition")) for edge in graph.get("transitions", [])
+        {"__requester_roles", "requester"} & _safe_fields(edge.get("condition"))
+        for edge in graph.get("transitions", [])
     )
     if definition.entity.adapter in {"leave_request", "leave"} and uses_requester_context and subject is None:
         raise ValidationError({"subject": "برای بررسی شرط کاربر یا نقش متقاضی، شخص نمونه را انتخاب کنید."})
@@ -1446,8 +1537,15 @@ def simulate(definition, graph, values, *, subject=None, creator=None, now=None)
     limit = max(len(steps) * 2, max_auto_steps())
     while step is not None and guard <= limit:
         guard += 1
-        resolved = resolve_assignee(step, workspace=workspace, subject=subject, values=values, now=moment,
-                                    entity=definition.entity, subtype=definition.subtype)
+        resolved = resolve_assignee(
+            step,
+            workspace=workspace,
+            subject=subject,
+            values=values,
+            now=moment,
+            entity=definition.entity,
+            subtype=definition.subtype,
+        )
         target = None
         if step.get("target_minutes") and not resolved["error"]:
             target = target_for(resolved["assignee"], moment, step["target_minutes"], workspace)
@@ -1575,23 +1673,27 @@ def timeline(instance):
         .order_by("created_at", "id")
     )
     from .workflow_history import enrich_history
-    return enrich_history(instance, [
-        {
-            "id": str(row.id),
-            "kind": row.kind,
-            "transition": row.transition_code,
-            "from_step": row.from_step,
-            "to_step": row.to_step,
-            "actor": _person(row.actor),
-            "version": row.version_number,
-            "reason": row.reason,
-            "changed_values": row.changed_values,
-            "data": row.data,
-            "at": iso(row.created_at, workspace),
-            "at_text": fa_moment(row.created_at, workspace),
-        }
-        for row in rows
-    ])
+
+    return enrich_history(
+        instance,
+        [
+            {
+                "id": str(row.id),
+                "kind": row.kind,
+                "transition": row.transition_code,
+                "from_step": row.from_step,
+                "to_step": row.to_step,
+                "actor": _person(row.actor),
+                "version": row.version_number,
+                "reason": row.reason,
+                "changed_values": row.changed_values,
+                "data": row.data,
+                "at": iso(row.created_at, workspace),
+                "at_text": fa_moment(row.created_at, workspace),
+            }
+            for row in rows
+        ],
+    )
 
 
 FAST_PATH_TICKET_TITLES = {"پشتیبانی نرم افزار", "حل پشتیبانی", "با پشتیبانی حل شد", "تماس تلفنی"}
@@ -1599,7 +1701,13 @@ FAST_PATH_TICKET_TITLES = {"پشتیبانی نرم افزار", "حل پشتی�
 
 def is_fast_path_ticket_type(subtype=None, native=None):
     return bool(
-        (subtype and (subtype.code in {"support-solved", "phone-call", "ticket-support-solved", "ticket-phone"} or subtype.title in FAST_PATH_TICKET_TITLES))
+        (
+            subtype
+            and (
+                subtype.code in {"support-solved", "phone-call", "ticket-support-solved", "ticket-phone"}
+                or subtype.title in FAST_PATH_TICKET_TITLES
+            )
+        )
         or (native and native.type_id and native.type.name in FAST_PATH_TICKET_TITLES)
     )
 
@@ -1643,7 +1751,14 @@ def instance_payload(instance, actor, request=None, now=None):
                 "kind": t.get("kind"),
                 "to": t.get("to"),
                 "reason_required": t.get("kind") in REASON_KINDS or bool(t.get("reason_required")),
-                "requires_signature": instance.entity.adapter == "leave_request" and (t.get("kind") == "approve" or (t.get("kind") in {"advance", "end"} and steps_of(instance.version.graph)[t["to"]].get("status_code") == "approved")),
+                "requires_signature": instance.entity.adapter == "leave_request"
+                and (
+                    t.get("kind") == "approve"
+                    or (
+                        t.get("kind") in {"advance", "end"}
+                        and steps_of(instance.version.graph)[t["to"]].get("status_code") == "approved"
+                    )
+                ),
                 "blocked": overdue and t.get("kind") in FORWARD_KINDS and not has_delay_report(run),
             }
             for t in transitions
@@ -1661,7 +1776,9 @@ def instance_payload(instance, actor, request=None, now=None):
             and run
             and role
             and definition_for(
-                instance.entity, _subtype(instance), WorkflowDefinition.Kind.STANDARD,
+                instance.entity,
+                _subtype(instance),
+                WorkflowDefinition.Kind.STANDARD,
                 project_id=getattr(native, "project_id", None),
             )
         ),
@@ -1700,9 +1817,16 @@ def instance_payload(instance, actor, request=None, now=None):
         },
         "steps": [{"code": code, "title": s.get("title", code), "type": s.get("type")} for code, s in steps.items()],
         "next_steps": [
-            {"code": edge.get("code"), "title": steps.get(edge.get("to"), {}).get("title") or "مرحلهٔ بعد", "label": edge.get("label") or TRANSITION_KINDS.get(edge.get("kind"), "انتقال"), "conditional": bool(edge.get("condition"))}
+            {
+                "code": edge.get("code"),
+                "title": steps.get(edge.get("to"), {}).get("title") or "مرحلهٔ بعد",
+                "label": edge.get("label") or TRANSITION_KINDS.get(edge.get("kind"), "انتقال"),
+                "conditional": bool(edge.get("condition")),
+            }
             for edge in transitions_from(instance.version.graph, instance.current_step)
-        ] if instance.status == WorkflowInstance.Status.RUNNING else [],
+        ]
+        if instance.status == WorkflowInstance.Status.RUNNING
+        else [],
         "run": serialize_run(run, step, workspace, now),
         "subject": _person(instance.subject),
         "target_at": iso(instance.target_at, workspace),
@@ -1735,10 +1859,9 @@ def can_cancel(actor, instance):
         if instance.decisions.filter(kind="approve").exists():
             return False
         code = settings.get("cancel_status") or "cancelled"
-        return (
-            actor.id == instance.created_by_id
-            and code in {item["code"] for item in status_options(instance.entity, settings)}
-        )
+        return actor.id == instance.created_by_id and code in {
+            item["code"] for item in status_options(instance.entity, settings)
+        }
     source = record_source(instance.entity)
     if source is None:
         return False
@@ -1792,11 +1915,15 @@ def can_view_instance(actor, instance, request=None):
 def can_view_error_instances(actor, workspace):
     from .task_policy import is_workspace_administrator
     from plane.db.models import OrganizationUnit, WorkspaceMember
+
     return bool(
-        actor.is_authenticated and actor.is_active
+        actor.is_authenticated
+        and actor.is_active
         and WorkspaceMember.objects.filter(workspace=workspace, member=actor, is_active=True).exists()
-        and (is_workspace_administrator(actor, workspace)
-             or OrganizationUnit.objects.filter(workspace=workspace, manager=actor, is_active=True).exists())
+        and (
+            is_workspace_administrator(actor, workspace)
+            or OrganizationUnit.objects.filter(workspace=workspace, manager=actor, is_active=True).exists()
+        )
     )
 
 
@@ -1819,14 +1946,16 @@ def inbox(actor, workspace, request=None, now=None):
     )
     steps = []
     for run in runs:
-        leave_role = run.instance.entity.adapter in {"leave_request", "leave"} and (
-            steps_of(run.instance.version.graph).get(run.step_code) or {}
-        ).get("assignee", {}).get("type") == "role"
+        leave_role = (
+            run.instance.entity.adapter in {"leave_request", "leave"}
+            and (steps_of(run.instance.version.graph).get(run.step_code) or {}).get("assignee", {}).get("type")
+            == "role"
+        )
         if leave_role and not actor_role(actor, run, workspace, now):
             continue
         if not (
-            leave_role or
-            run.assignee_id == actor.id
+            leave_role
+            or run.assignee_id == actor.id
             or run.assignee_id in delegated_for
             or (run.assignee_id is None and str(actor.id) in (run.candidate_ids or []))
         ):
@@ -1837,10 +1966,16 @@ def inbox(actor, workspace, request=None, now=None):
         if item is not None:
             steps.append(item)
     extensions = []
-    for row in WorkflowExtension.objects.filter(
-        step_run__instance__workspace=workspace, status=WorkflowExtension.Status.PENDING
-    ).exclude(step_run__instance__entity__adapter__in=["ticket", "task"]).select_related("step_run__instance__entity", "step_run__assignee", "requested_by"):
-        if workflow_project_visible(row.step_run.instance.entity, row.step_run.instance.record_id, actor) and extension_approver_ok(actor, row, workspace, request, now):
+    for row in (
+        WorkflowExtension.objects.filter(
+            step_run__instance__workspace=workspace, status=WorkflowExtension.Status.PENDING
+        )
+        .exclude(step_run__instance__entity__adapter__in=["ticket", "task"])
+        .select_related("step_run__instance__entity", "step_run__assignee", "requested_by")
+    ):
+        if workflow_project_visible(
+            row.step_run.instance.entity, row.step_run.instance.record_id, actor
+        ) and extension_approver_ok(actor, row, workspace, request, now):
             item = _inbox_item(row.step_run, workspace, now)
             if item is not None:
                 extensions.append({**serialize_extension(row, workspace), **item})
@@ -1903,8 +2038,15 @@ def migration_preview(instance, version, step_map=None, now=None):
     if step is not None:
         row, native = record_parts(instance.entity, instance.record_id)
         values = record_values(instance.entity, row, native) if (row or native) else {}
-        resolved = resolve_assignee(step, workspace=workspace, subject=instance.subject, values=values, now=now,
-                                    entity=instance.entity, subtype=version.definition.subtype)
+        resolved = resolve_assignee(
+            step,
+            workspace=workspace,
+            subject=instance.subject,
+            values=values,
+            now=now,
+            entity=instance.entity,
+            subtype=version.definition.subtype,
+        )
         if resolved["error"]:
             problems.append(resolved["error"])
         target = None

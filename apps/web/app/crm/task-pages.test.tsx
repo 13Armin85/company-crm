@@ -6,6 +6,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Issue, Member } from "./types";
 import { WORK_LIST_TABS } from "./work-list-tabs";
 
+// Server rendering uses Zustand's initial snapshot; supply the authenticated
+// workspace explicitly so these tests exercise the table, not its loading gate.
+vi.mock("./store", async (original) => {
+  const actual = await original<typeof import("./store")>();
+  return {
+    ...actual,
+    useUIStore: Object.assign(
+      <T,>(selector: (value: ReturnType<typeof actual.useUIStore.getState>) => T) =>
+        selector({ ...actual.useUIStore.getState(), workspaceSlug: "workspace" }),
+      actual.useUIStore
+    ),
+  };
+});
+
 const state = vi.hoisted(() => ({
   issues: [] as Issue[],
   admin: false,

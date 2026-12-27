@@ -17,7 +17,7 @@ from uuid import UUID
 
 from django.db.models import Count, Max, Q
 from django.utils import timezone
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import ValidationError
 
 from plane.db.models import (
     EntityRecord,
@@ -66,12 +66,7 @@ def relation_payload(relation):
 
 
 def attach_field(entity, field, actor):
-    form = (
-        FormLayout.objects.select_for_update(of=("self",))
-        .filter(entity=entity)
-        .select_related("published")
-        .first()
-    )
+    form = FormLayout.objects.select_for_update(of=("self",)).filter(entity=entity).select_related("published").first()
     if not form or not form.published_id:
         raise ValidationError("ابتدا فرم هر دو موجودیت را منتشر کنید.")
 
@@ -96,9 +91,7 @@ def attach_field(entity, field, actor):
     )
     form.revision += 1
     form.save()
-    emit_definition(
-        entity.workspace, actor, "definition.form_published", form, before, published
-    )
+    emit_definition(entity.workspace, actor, "definition.form_published", form, before, published)
 
 
 def side(relation, field):
@@ -124,35 +117,27 @@ def normalize_link_fields(workspace, raw):
             raise ValidationError("تعریف فیلد ارتباط معتبر نیست.")
         code, title, kind = item.get("code"), item.get("title"), item.get("kind")
         if not isinstance(code, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,59}", code):
-            raise ValidationError(
-                "کد فیلد ارتباط باید با حرف انگلیسی کوچک شروع شود و فقط حرف، عدد و _ داشته باشد."
-            )
+            raise ValidationError("کد فیلد ارتباط باید با حرف انگلیسی کوچک شروع شود و فقط حرف، عدد و _ داشته باشد.")
         if code in seen:
             raise ValidationError("کد فیلدهای ارتباط نباید تکراری باشد.")
         seen.add(code)
         if not isinstance(title, str) or not title.strip() or len(title) > 255:
             raise ValidationError("عنوان هر فیلد ارتباط الزامی است.")
         if kind not in LINK_FIELD_KINDS:
-            raise ValidationError(
-                "نوع فیلد ارتباط فقط عدد صحیح، عدد اعشاری، متن کوتاه یا فهرست انتخابی است."
-            )
+            raise ValidationError("نوع فیلد ارتباط فقط عدد صحیح، عدد اعشاری، متن کوتاه یا فهرست انتخابی است.")
         config = item.get("config") or {}
         required = bool(config.get("required", item.get("required", False)))
         clean = {"required": required}
         for key in ("min", "max"):
             if key in config and kind in {"integer", "decimal"}:
-                if isinstance(config[key], bool) or not isinstance(
-                    config[key], (int, float)
-                ):
+                if isinstance(config[key], bool) or not isinstance(config[key], (int, float)):
                     raise ValidationError("حداقل و حداکثر فیلد عددی باید عدد باشد.")
                 clean[key] = config[key]
         lookup = item.get("lookup")
         if kind == "select":
             from plane.db.models import LookupCategory
 
-            if not LookupCategory.objects.filter(
-                workspace=workspace, code=lookup, is_active=True
-            ).exists():
+            if not LookupCategory.objects.filter(workspace=workspace, code=lookup, is_active=True).exists():
                 raise ValidationError("برای فیلد انتخابی ارتباط، یک فهرست فعال انتخاب کنید.")
         else:
             lookup = None
@@ -190,19 +175,20 @@ def normalize_link_data(relation, data):
                 UUID(str(value))
             except ValueError:
                 value = None
-            if not isinstance(value, str) or not LookupValue.objects.filter(
-                category__workspace=relation.left_entity.workspace,
-                category__code=field["lookup"],
-                is_active=True,
-                id=value,
-            ).exists():
+            if (
+                not isinstance(value, str)
+                or not LookupValue.objects.filter(
+                    category__workspace=relation.left_entity.workspace,
+                    category__code=field["lookup"],
+                    is_active=True,
+                    id=value,
+                ).exists()
+            ):
                 raise ValidationError(f"گزینه انتخاب‌شده برای «{field['title']}» معتبر نیست.")
             result[code] = value
             continue
         try:
-            result[code] = normalize(
-                {"kind": field["kind"], "config": field["config"]}, value
-            )
+            result[code] = normalize({"kind": field["kind"], "config": field["config"]}, value)
         except ValidationError:
             raise ValidationError(f"مقدار «{field['title']}» معتبر نیست.")
     return result
@@ -264,15 +250,24 @@ def sync_projection(relation, direction, identifiers):
                 )
             )
         )
-        rows = EntityRecord.objects.filter(
-            entity=entity, **{"source_id" if entity.adapter else "id": identifier}
-        )
+        rows = EntityRecord.objects.filter(entity=entity, **{"source_id" if entity.adapter else "id": identifier})
         for row in rows:
+            value = linked if multiple else (linked[0] if linked else None)
+            if row.data.get(field.code) == value:
+                continue
             row.data = {
                 **row.data,
-                field.code: linked if multiple else (linked[0] if linked else None),
+                field.code: value,
             }
-            row.revision += 1
+            if entity.adapter in {"ticket", "task"}:
+                from .ticket_core import advance_ticket_revision
+                from plane.db.models import Issue
+
+                issue = Issue.objects.get(workspace=entity.workspace, pk=identifier)
+                advance_ticket_revision(issue)
+                row.revision = issue.revision
+            else:
+                row.revision += 1
             row.save(update_fields=["data", "revision", "updated_at"])
 
 
@@ -296,9 +291,7 @@ def reaches(relation, start, goal, skip_left=None):
     return False
 
 
-def validate_relation_values(
-    entity, actor, values, old, fields, creating, request=None
-):
+def validate_relation_values(entity, actor, values, old, fields, creating, request=None):
     for code, field in fields.items():
         relation_id = field["config"].get("relation_id")
         if not relation_id:
@@ -316,14 +309,10 @@ def validate_relation_values(
         multiple = CARDINALITY[relation.kind][0 if direction == "left" else 1]
         reverse_multiple = CARDINALITY[relation.kind][1 if direction == "left" else 0]
         raw = values.get(code)
-        identifiers = [
-            str(item) for item in (raw if isinstance(raw, list) else [raw] if raw else [])
-        ]
+        identifiers = [str(item) for item in (raw if isinstance(raw, list) else [raw] if raw else [])]
         if entries is not None:
             if {entry["id"] for entry in entries} != set(identifiers):
-                raise ValidationError(
-                    {code: "داده ارتباط باید دقیقاً برای رکوردهای انتخاب‌شده ارسال شود."}
-                )
+                raise ValidationError({code: "داده ارتباط باید دقیقاً برای رکوردهای انتخاب‌شده ارسال شود."})
             keys = []
             for entry in entries:
                 try:
@@ -331,9 +320,7 @@ def validate_relation_values(
                 except ValidationError as exc:
                     raise ValidationError({code: exc.detail})
                 keys.append((entry["id"], json.dumps(entry["data"], sort_keys=True)))
-            if len(keys) != len(set(keys)) or (
-                not relation.allow_duplicates and len(entries) != len(set(identifiers))
-            ):
+            if len(keys) != len(set(keys)) or (not relation.allow_duplicates and len(entries) != len(set(identifiers))):
                 raise ValidationError(
                     {
                         code: "اتصال تکراری به یک رکورد فقط وقتی مجاز است که «امکان تکرار» روشن باشد و داده ارتباط متفاوت باشد."
@@ -348,25 +335,19 @@ def validate_relation_values(
             validate_work_project_links(entity, relation, direction, current, identifiers)
         except ValidationError as exc:
             raise ValidationError({code: exc.detail})
-        if entries is None and any(
-            item["config"].get("required") for item in relation.link_fields or []
-        ):
+        if entries is None and any(item["config"].get("required") for item in relation.link_fields or []):
             linked = (
                 set(
                     map(
                         str,
-                        relation.links.filter(**{f"{direction}_id": current}).values_list(
-                            f"{opposite}_id", flat=True
-                        ),
+                        relation.links.filter(**{f"{direction}_id": current}).values_list(f"{opposite}_id", flat=True),
                     )
                 )
                 if current
                 else set()
             )
             if set(identifiers) - linked:
-                raise ValidationError(
-                    {code: "برای رکوردهای تازه‌وصل‌شده، فیلدهای اجباری ارتباط را تکمیل کنید."}
-                )
+                raise ValidationError({code: "برای رکوردهای تازه‌وصل‌شده، فیلدهای اجباری ارتباط را تکمیل کنید."})
         self_relation = relation.left_entity_id == relation.right_entity_id
         if self_relation and current and current in identifiers:
             raise ValidationError({code: "رکورد نمی‌تواند به خودش وصل شود."})
@@ -378,19 +359,13 @@ def validate_relation_values(
                     else reaches(relation, current, target)
                 )
                 if cyclic:
-                    raise ValidationError(
-                        {code: "این اتصال در ارتباط سلسله‌مراتبی چرخه ایجاد می‌کند."}
-                    )
+                    raise ValidationError({code: "این اتصال در ارتباط سلسله‌مراتبی چرخه ایجاد می‌کند."})
         if not reverse_multiple:
             links = relation.links.filter(**{f"{opposite}_id__in": identifiers})
             if current:
                 links = links.exclude(**{f"{direction}_id": current})
             if links.exists():
-                raise ValidationError(
-                    {
-                        code: "قانون تعداد ارتباط اجازه اتصال دو رکورد به یک مقصد را نمی‌دهد."
-                    }
-                )
+                raise ValidationError({code: "قانون تعداد ارتباط اجازه اتصال دو رکورد به یک مقصد را نمی‌دهد."})
         if current and getattr(relation, f"{opposite}_required"):
             removed = relation.links.filter(**{f"{direction}_id": current}).exclude(
                 **{f"{opposite}_id__in": identifiers}
@@ -402,9 +377,7 @@ def validate_relation_values(
                     .exists()
                 ):
                     raise ValidationError(
-                        {
-                            code: "این اتصال در سمت مقابل اجباری است و نمی‌توان آخرین پیوند آن را جدا کرد."
-                        }
+                        {code: "این اتصال در سمت مقابل اجباری است و نمی‌توان آخرین پیوند آن را جدا کرد."}
                     )
         if request is not None and entries is not None:
             store = getattr(request, "_engine_relation_clean", {})
@@ -413,6 +386,7 @@ def validate_relation_values(
 
 
 def save_relation_links(entity, record, actor, values, fields, request=None):
+    any_changed = False
     identifier = record.source_id or record.id
     cleaned = getattr(request, "_engine_relation_clean", {}) if request else {}
     for code, field in fields.items():
@@ -427,16 +401,10 @@ def save_relation_links(entity, record, actor, values, fields, request=None):
         direction = side(relation, field)
         opposite = other(direction)
         raw = values.get(code)
-        targets = [
-            str(value)
-            for value in (raw if isinstance(raw, list) else [raw] if raw else [])
-        ]
+        targets = [str(value) for value in (raw if isinstance(raw, list) else [raw] if raw else [])]
         entries = cleaned.get(code)
         current = list(relation.links.filter(**{f"{direction}_id": identifier}))
-        before = [
-            {"id": str(getattr(link, f"{opposite}_id")), "data": link.data}
-            for link in current
-        ]
+        before = [{"id": str(getattr(link, f"{opposite}_id")), "data": link.data} for link in current]
         if entries is None:
             # Ids only: keep the data of links that stay, new links start empty.
             kept = {str(getattr(link, f"{opposite}_id")) for link in current}
@@ -452,8 +420,7 @@ def save_relation_links(entity, record, actor, values, fields, request=None):
                 (
                     link
                     for link in remaining
-                    if str(getattr(link, f"{opposite}_id")) == entry["id"]
-                    and link.data == entry["data"]
+                    if str(getattr(link, f"{opposite}_id")) == entry["id"] and link.data == entry["data"]
                 ),
                 None,
             )
@@ -465,11 +432,7 @@ def save_relation_links(entity, record, actor, values, fields, request=None):
         for entry in list(missing):
             # Without duplicates a pair has one link: change its data in place.
             match = next(
-                (
-                    link
-                    for link in remaining
-                    if str(getattr(link, f"{opposite}_id")) == entry["id"]
-                ),
+                (link for link in remaining if str(getattr(link, f"{opposite}_id")) == entry["id"]),
                 None,
             )
             if match and not relation.allow_duplicates:
@@ -480,9 +443,7 @@ def save_relation_links(entity, record, actor, values, fields, request=None):
                 missing.remove(entry)
                 changed.add(entry["id"])
         if remaining:
-            EntityRelationLink.objects.filter(id__in=[link.id for link in remaining]).update(
-                deleted_at=timezone.now()
-            )
+            EntityRelationLink.objects.filter(id__in=[link.id for link in remaining]).update(deleted_at=timezone.now())
         for entry in missing:
             EntityRelationLink.objects.create(
                 relation=relation,
@@ -492,12 +453,11 @@ def save_relation_links(entity, record, actor, values, fields, request=None):
                 created_by=actor,
             )
         touched = (
-            {str(getattr(link, f"{opposite}_id")) for link in remaining}
-            | {entry["id"] for entry in missing}
-            | changed
+            {str(getattr(link, f"{opposite}_id")) for link in remaining} | {entry["id"] for entry in missing} | changed
         )
         if not touched:
             continue
+        any_changed = True
         sync_projection(relation, opposite, touched)
         emit_definition(
             entity.workspace,
@@ -508,13 +468,13 @@ def save_relation_links(entity, record, actor, values, fields, request=None):
             {code: entries},
         )
 
+    return any_changed
+
 
 # ----------------------------------------------------------------- delete
 
 
-def before_delete(
-    entity, identifier, actor, request=None, apply=False, preview=False, mode="delete"
-):
+def before_delete(entity, identifier, actor, request=None, apply=False, preview=False, mode="delete"):
     """Apply (or describe) each relation's delete rule for one record.
 
     Returns one impact per relation side with links. Unless ``preview`` is set a
@@ -522,14 +482,10 @@ def before_delete(
     the delete into a deactivation instead.
     """
     impacts = []
-    for relation in EntityRelation.objects.filter(
-        Q(left_entity=entity) | Q(right_entity=entity)
-    ).select_related("left_entity", "right_entity", "left_field", "right_field"):
-        for direction in [
-            key
-            for key in ("left", "right")
-            if getattr(relation, f"{key}_entity_id") == entity.id
-        ]:
+    for relation in EntityRelation.objects.filter(Q(left_entity=entity) | Q(right_entity=entity)).select_related(
+        "left_entity", "right_entity", "left_field", "right_field"
+    ):
+        for direction in [key for key in ("left", "right") if getattr(relation, f"{key}_entity_id") == entity.id]:
             links = relation.links.filter(**{f"{direction}_id": identifier})
             count = links.count()
             if not count:
@@ -576,11 +532,7 @@ def records_without_links(relation, direction):
         from .entity_records import base_native_rows
 
         return base_native_rows(entity).exclude(id__in=linked).count()
-    return (
-        EntityRecord.objects.filter(entity=entity, is_active=True)
-        .exclude(id__in=linked)
-        .count()
-    )
+    return EntityRecord.objects.filter(entity=entity, is_active=True).exclude(id__in=linked).count()
 
 
 def has_cycle(relation):
@@ -629,23 +581,16 @@ def definition_conflict(relation, kind, required, allow_duplicates, hierarchical
         if required[direction] and not getattr(relation, f"{direction}_required"):
             count = records_without_links(relation, direction)
             if count:
-                return (
-                    f"اجباری کردن این سمت ممکن نیست: {fa_number(count)} رکورد هنوز پیوندی ندارند."
-                )
+                return f"اجباری کردن این سمت ممکن نیست: {fa_number(count)} رکورد هنوز پیوندی ندارند."
     if relation.allow_duplicates and not allow_duplicates:
-        count = (
-            links.values("left_id", "right_id")
-            .annotate(total=Count("id"))
-            .filter(total__gt=1)
-            .count()
-        )
+        count = links.values("left_id", "right_id").annotate(total=Count("id")).filter(total__gt=1).count()
         if count:
             return f"خاموش کردن امکان تکرار ممکن نیست: {fa_number(count)} جفت رکورد بیش از یک پیوند دارند."
     old = {field["code"]: field for field in relation.link_fields or []}
     new = {field["code"]: field for field in link_fields}
     for code, field in old.items():
-        changed = code not in new or new[code]["kind"] != field["kind"] or (
-            new[code].get("lookup") != field.get("lookup")
+        changed = (
+            code not in new or new[code]["kind"] != field["kind"] or (new[code].get("lookup") != field.get("lookup"))
         )
         if changed:
             count = links.filter(data__has_key=code).exclude(**{f"data__{code}": None}).count()
@@ -655,17 +600,10 @@ def definition_conflict(relation, kind, required, allow_duplicates, hierarchical
                     f"{fa_number(count)} پیوند برای آن داده دارند."
                 )
     for code, field in new.items():
-        if field["config"].get("required") and not (
-            old.get(code, {}).get("config", {}).get("required")
-        ):
-            count = links.exclude(data__has_key=code).count() + links.filter(
-                **{f"data__{code}": None}
-            ).count()
+        if field["config"].get("required") and not (old.get(code, {}).get("config", {}).get("required")):
+            count = links.exclude(data__has_key=code).count() + links.filter(**{f"data__{code}": None}).count()
             if count:
-                return (
-                    f"اجباری کردن فیلد ارتباط «{field['title']}» ممکن نیست: "
-                    f"{fa_number(count)} پیوند مقدار ندارند."
-                )
+                return f"اجباری کردن فیلد ارتباط «{field['title']}» ممکن نیست: {fa_number(count)} پیوند مقدار ندارند."
     if hierarchical and not relation.hierarchical and has_cycle(relation):
         return "سلسله‌مراتبی کردن ارتباط ممکن نیست: پیوندهای فعلی چرخه دارند."
     return None

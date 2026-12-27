@@ -32,13 +32,57 @@ from plane.db.models import (
     WorkflowDelayReport,
     WorkflowExtension,
     WorkflowInstance,
-    Workspace,
 )
-from .access_control import delegation_context, has_permission, management_relation
+from .access_control import has_permission
 from .work_calendar import add_available_time, available_minutes_between, calendar_zone, schedule_for
 
+
+def lock_ticket(workspace_id, issue_id):
+    """Fail fast before taking overlapping row locks; unrelated tickets stay concurrent."""
+    from django.db import connection
+    from .workflow_engine import Conflict
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))", [f"crm-ticket-write:{workspace_id}:{issue_id}"]
+        )
+        if not cursor.fetchone()[0]:
+            raise Conflict("این تیکت هم‌زمان در حال تغییر است؛ پس از دریافت نسخهٔ جدید دوباره تلاش کنید.")
+
+
+def sync_ticket_revision(issue):
+    from plane.db.models import EntityRecord
+
+    EntityRecord.all_objects.filter(
+        workspace_id=issue.workspace_id, source_id=issue.pk, entity__adapter__in=["ticket", "task"]
+    ).exclude(revision=issue.revision).update(revision=issue.revision)
+
+
+@transaction.atomic
+def advance_ticket_revision(issue):
+    """Related-table or explicit business changes share the native ticket revision."""
+    from django.db.models import F
+
+    lock_ticket(issue.workspace_id, issue.pk)
+    Issue.all_objects.filter(pk=issue.pk).update(revision=F("revision") + 1)
+    issue.revision = Issue.all_objects.values_list("revision", flat=True).get(pk=issue.pk)
+    issue._revision_before = issue.revision - 1
+    sync_ticket_revision(issue)
+
+
+def check_ticket_revision(issue, data):
+    """Legacy clients may omit a revision; supplied revisions are always enforced."""
+    revision = data.get("revision")
+    if revision is not None and (
+        isinstance(revision, bool) or not isinstance(revision, int) or revision != issue.revision
+    ):
+        from .workflow_engine import Conflict
+
+        raise Conflict("نسخهٔ تیکت تغییر کرده است؛ تغییرات خود را با نسخهٔ جدید ادغام کنید.")
+
+
 TODO, IN_PROGRESS, DONE = "todo", "in_progress", "done"
-CATEGORY_TITLES = {TODO: "انجام‌نشده", IN_PROGRESS: "در حال انجام", DONE: "انجام‌شده"}
+CATEGORY_TITLES = {TODO: "انجام‌نشده", IN_PROGRESS: "در حال انجام", DONE: "انجام‌شده", "unknown": "وضعیت سفارشی"}
 # Plane state groups → category. cancelled is "done" (decision 8): it closes the ticket.
 GROUP_CATEGORY = {
     "backlog": TODO,
@@ -50,6 +94,7 @@ GROUP_CATEGORY = {
 }
 # task-status codes (tickets without a project) → category; review/blocked are still in progress.
 from plane.utils.work_statuses import STATUS_CATEGORIES
+
 STATUS_CATEGORY = STATUS_CATEGORIES
 CLOCK_STOP_STATUSES = frozenset(code for code, category in STATUS_CATEGORY.items() if category == DONE)
 NEAR_DUE_PERCENT = 20  # decision 9
@@ -71,10 +116,10 @@ CALENDAR_HELP = {
 
 
 def work_category(*, group=None, status=None, project=True):
-    """The one mapping to انجام‌نشده / در حال انجام / انجام‌شده (unknown codes are "todo")."""
+    """A broad category never invents a precise status for a custom value."""
     if project:
-        return GROUP_CATEGORY.get(str(group or "").lower(), TODO)
-    return STATUS_CATEGORY.get(str(status or "").lower(), TODO)
+        return GROUP_CATEGORY.get(str(group or "").lower(), "unknown")
+    return STATUS_CATEGORY.get(str(status or "").lower(), "unknown")
 
 
 def category_of(issue):
@@ -92,13 +137,12 @@ def clock_finished(issue):
 def clock_running(issue):
     """Only the explicit in-progress status consumes the ticket's time budget."""
     if issue.project_id:
-        return bool(issue.state_id and issue.state.name.strip().lower() in {"در حال انجام", "in progress", "in_progress"})
+        return bool(issue.state_id and issue.state.semantic_code == IN_PROGRESS)
     return issue.status == IN_PROGRESS
 
 
 def clock_open_q():
-    return (Q(project__isnull=True, status=IN_PROGRESS)
-            | Q(project__isnull=False, state__name__in=["در حال انجام", "In Progress", "in_progress"]))
+    return Q(project__isnull=True, status=IN_PROGRESS) | Q(project__isnull=False, state__semantic_code=IN_PROGRESS)
 
 
 def category_expression():
@@ -107,10 +151,26 @@ def category_expression():
         When(project__isnull=True, status__in=[k for k, v in STATUS_CATEGORY.items() if v == cat], then=Value(cat))
         for cat in (IN_PROGRESS, DONE)
     ] + [
-        When(project__isnull=False, state__group__in=[k for k, v in GROUP_CATEGORY.items() if v == cat], then=Value(cat))
+        When(
+            project__isnull=False, state__group__in=[k for k, v in GROUP_CATEGORY.items() if v == cat], then=Value(cat)
+        )
         for cat in (IN_PROGRESS, DONE)
     ]
-    return Case(*whens, default=Value(TODO), output_field=CharField())
+    whens.extend(
+        [
+            When(
+                project__isnull=True,
+                status__in=[key for key, value in STATUS_CATEGORY.items() if value == TODO],
+                then=Value(TODO),
+            ),
+            When(
+                project__isnull=False,
+                state__group__in=[key for key, value in GROUP_CATEGORY.items() if value == TODO],
+                then=Value(TODO),
+            ),
+        ]
+    )
+    return Case(*whens, default=Value("unknown"), output_field=CharField())
 
 
 def open_q(prefix=""):
@@ -125,8 +185,9 @@ def open_q(prefix=""):
 
 def overdue_q(now=None):
     now = now or timezone.now()
-    return (open_q() & Q(target_minutes__isnull=True, target_date__lt=now.astimezone(calendar_zone(None)).date())
-            | clock_open_q() & Q(target_anchor_at__isnull=False, target_at__isnull=False, target_at__lt=now))
+    return open_q() & Q(
+        target_minutes__isnull=True, target_date__lt=now.astimezone(calendar_zone(None)).date()
+    ) | clock_open_q() & Q(target_anchor_at__isnull=False, target_at__isnull=False, target_at__lt=now)
 
 
 def unassigned_q():
@@ -225,6 +286,20 @@ def record(issue, actor, event_type, *, field="", before=None, after=None, reaso
     """Append one history row on the ticket (never updated or deleted)."""
     from .entity_records import json_value
 
+    from .ticket_batch_context import ticket_write_metadata
+
+    context = ticket_write_metadata.get() or {"source": "system"}
+    metadata = {
+        **context,
+        "actor_type": "user" if context.get("actor_id", getattr(actor, "id", actor)) else "system",
+        "correlation_id": context.get("request_id") or context.get("job_run_id") or str(issue.pk),
+        "project_id": str(issue.project_id) if issue.project_id else None,
+        "revision_before": getattr(issue, "_revision_before", issue.revision),
+        "revision_after": issue.revision,
+        **metadata,
+    }
+    if "actor_id" in context:
+        actor = context["actor_id"]
     event = EntityEvent(
         workspace_id=issue.workspace_id,
         entity=root_entity(issue.workspace_id),
@@ -243,7 +318,10 @@ def record(issue, actor, event_type, *, field="", before=None, after=None, reaso
 def _notify(issue, receivers, actor_id, title, message, kind, extension_id=None):
     from .crm_notifications import notify_members
 
-    notify_members(
+    from functools import partial
+
+    publish = partial(
+        notify_members,
         issue.workspace_id,
         [r for r in receivers if r],
         actor_id=actor_id,
@@ -253,8 +331,17 @@ def _notify(issue, receivers, actor_id, title, message, kind, extension_id=None)
         entity_id=issue.id,
         title=title,
         message=message,
-        data={"crm_event": {"kind": f"ticket_{kind}", "entity": "ticket", "record_id": str(issue.id), **({"extension_id": str(extension_id)} if extension_id else {})}},
+        data={
+            "crm_event": {
+                "kind": f"ticket_{kind}",
+                "entity": "ticket",
+                "record_id": str(issue.id),
+                **({"extension_id": str(extension_id)} if extension_id else {}),
+            }
+        },
     )
+
+    transaction.on_commit(publish, robust=True)
 
 
 def primary_assignee(issue):
@@ -283,9 +370,7 @@ def visible_ticket(workspace, user, issue_id, request=None):
     from .task_visibility import visible_issues
 
     try:
-        rows = visible_issues(
-            Issue.objects.filter(workspace=workspace), user, workspace.slug, request=request
-        )
+        rows = visible_issues(Issue.objects.filter(workspace=workspace), user, workspace.slug, request=request)
         return rows.select_related("state", "type", "workspace").get(id=issue_id)
     except (Issue.DoesNotExist, ValueError, TypeError):
         raise NotFound("تیکت پیدا نشد یا اجازهٔ دیدن آن را ندارید.")
@@ -298,6 +383,7 @@ def is_owner(issue, user, request=None):
     if is_workspace_administrator(user, issue.workspace):
         return True
     from .organizational_tasks import can_manage_ticket
+
     if can_manage_ticket(user, issue, request):
         return True
     if issue.created_by_id == user.id or has_permission(user, issue.workspace, "Issue.ViewAll", request=request):
@@ -312,14 +398,16 @@ def is_owner(issue, user, request=None):
 def participant_q(user, workspace=None):
     """Decision 6: read-only visibility for extension approvers and referral participants."""
     from .extension_access import can_review
+
     extension_access = Q(pk__in=[])
     if workspace is not None and can_review(user, workspace):
         extension_access = Q(Exists(WorkflowExtension.objects.filter(issue_id=OuterRef("pk"))))
-    return (
-        extension_access
-        | Q(Exists(TicketRoutingDecision.objects.filter(issue_id=OuterRef("pk"), outcome="referred").filter(
-            Q(assigned_user=user) | Q(referred_by=user)
-        )))
+    return extension_access | Q(
+        Exists(
+            TicketRoutingDecision.objects.filter(issue_id=OuterRef("pk"), outcome="referred").filter(
+                Q(assigned_user=user) | Q(referred_by=user)
+            )
+        )
     )
 
 
@@ -356,9 +444,15 @@ def _calendar_info(user, start, workspace):
 
 
 def _store(issue, **values):
-    for key, value in values.items():
+    changed = {key: value for key, value in values.items() if getattr(issue, key) != value}
+    if not changed:
+        return
+    for key, value in changed.items():
         setattr(issue, key, value)
-    Issue.objects.filter(pk=issue.pk).update(**values)
+    if {"target_minutes", "assignee_id", "target_date", "start_date"}.intersection(changed):
+        issue.save(update_fields=[*changed, "updated_at"])
+    else:
+        Issue.objects.filter(pk=issue.pk).update(**changed)
 
 
 def _deadline(issue, user, anchor, minutes):
@@ -390,7 +484,11 @@ def on_saved(issue, old_category, created, now=None):
         record(issue, actor, "ticket.reopened", before=CATEGORY_TITLES[DONE], after=CATEGORY_TITLES[new_category])
     stopped = (issue.target_calendar or {}).get("stopped_at")
     if clock_finished(issue):
-        if issue.target_anchor_at is not None or (issue.target_started_at and not stopped) or old_category != new_category:
+        if (
+            issue.target_anchor_at is not None
+            or (issue.target_started_at and not stopped)
+            or old_category != new_category
+        ):
             _close(issue, actor, now, created)
     elif starting:
         _start(issue, actor, now)
@@ -400,6 +498,7 @@ def on_saved(issue, old_category, created, now=None):
 
 def _start(issue, actor, now):
     from .shared_calendar import active
+
     if active(issue.workspace, now) and (issue.target_calendar or {}).get("mode") != "working":
         _store(issue, target_calendar={**(issue.target_calendar or {}), "mode": "working"})
     if (issue.target_calendar or {}).get("stopped_at"):
@@ -419,8 +518,13 @@ def _start(issue, actor, now):
 
             user = user or company_calendar_user()
             target = _deadline(issue, user, now, minutes)
-            calendar = {**(issue.target_calendar or {}), **_calendar_info(user, now, issue.workspace), "total": minutes, "origin": origin}
-            calendar['anchor_seconds'] = minutes * 60
+            calendar = {
+                **(issue.target_calendar or {}),
+                **_calendar_info(user, now, issue.workspace),
+                "total": minutes,
+                "origin": origin,
+            }
+            calendar["anchor_seconds"] = minutes * 60
             values.update(
                 target_anchor_at=now,
                 target_anchor_minutes=minutes,
@@ -445,9 +549,14 @@ def _start(issue, actor, now):
     user = calendar_user(issue)
     previous = issue.target_at
     remaining_seconds = (issue.target_calendar or {}).get("remaining_seconds")
-    target = _deadline(issue, user, now, remaining_seconds / 60 if remaining_seconds is not None else issue.target_anchor_minutes)
-    calendar = {**(issue.target_calendar or {}), 'anchor_seconds': remaining_seconds if remaining_seconds is not None else issue.target_anchor_minutes*60}
-    _store(issue,target_calendar=calendar)
+    target = _deadline(
+        issue, user, now, remaining_seconds / 60 if remaining_seconds is not None else issue.target_anchor_minutes
+    )
+    calendar = {
+        **(issue.target_calendar or {}),
+        "anchor_seconds": remaining_seconds if remaining_seconds is not None else issue.target_anchor_minutes * 60,
+    }
+    _store(issue, target_calendar=calendar)
     _store(issue, target_anchor_at=now, target_at=target, overdue_flagged_at=None, overdue_reminded_at=None)
     record(
         issue,
@@ -464,8 +573,10 @@ def resume_nonterminal_clocks(workspace=None, now=None):
     """Idempotently repair stopped clocks only on explicitly in-progress work."""
     now = now or timezone.now()
     candidates = Issue.objects.filter(
-        clock_open_q(), target_started_at__isnull=False,
-        target_calendar__has_key="stopped_at", is_draft=False,
+        clock_open_q(),
+        target_started_at__isnull=False,
+        target_calendar__has_key="stopped_at",
+        is_draft=False,
     )
     if workspace is not None:
         candidates = candidates.filter(workspace=workspace)
@@ -473,9 +584,12 @@ def resume_nonterminal_clocks(workspace=None, now=None):
     resumed = 0
     for identifier in identifiers:
         with transaction.atomic():
-            issue = candidates.select_for_update(skip_locked=True, of=("self",)).select_related(
-                "state", "workspace"
-            ).filter(pk=identifier).first()
+            issue = (
+                candidates.select_for_update(skip_locked=True, of=("self",))
+                .select_related("state", "workspace")
+                .filter(pk=identifier)
+                .first()
+            )
             if issue is None or not (issue.target_calendar or {}).get("stopped_at"):
                 continue
             _start(issue, None, now)
@@ -487,12 +601,19 @@ def reconcile_ticket_clocks(now=None):
     """Apply the current pause policy to existing tickets without rewriting history."""
     now = now or timezone.now()
     paused = 0
-    candidates = Issue.objects.filter(target_started_at__isnull=False, is_draft=False).exclude(clock_open_q()).exclude(
-        target_calendar__has_key="stopped_at"
+    candidates = (
+        Issue.objects.filter(target_started_at__isnull=False, is_draft=False)
+        .exclude(clock_open_q())
+        .exclude(target_calendar__has_key="stopped_at")
     )
     for identifier in candidates.values_list("id", flat=True).iterator():
         with transaction.atomic():
-            issue = candidates.select_for_update(skip_locked=True, of=("self",)).select_related("state", "workspace").filter(pk=identifier).first()
+            issue = (
+                candidates.select_for_update(skip_locked=True, of=("self",))
+                .select_related("state", "workspace")
+                .filter(pk=identifier)
+                .first()
+            )
             if issue is not None:
                 _pause(issue, now)
                 paused += 1
@@ -510,7 +631,8 @@ def _pause(issue, now):
             calendar["remaining_seconds"] = (issue.target_at - now).total_seconds()
         elif issue.target_at:
             from .ticket_clock import clock_snapshots
-            calendar['remaining_seconds'] = clock_snapshots([issue],issue.workspace,now)[issue.id]['seconds']
+
+            calendar["remaining_seconds"] = clock_snapshots([issue], issue.workspace, now)[issue.id]["seconds"]
     _store(issue, **values)
 
 
@@ -520,11 +642,20 @@ def _remaining(issue, now):
         return None
     if (issue.target_calendar or {}).get("mode") == "elapsed":
         return (issue.target_at - now) // timedelta(minutes=1)
-    if (issue.target_calendar or {}).get('mode') == 'working' and issue.target_anchor_at is not None and issue.target_anchor_minutes is not None:
+    if (
+        (issue.target_calendar or {}).get("mode") == "working"
+        and issue.target_anchor_at is not None
+        and issue.target_anchor_minutes is not None
+    ):
         from .work_time import available_windows, seconds_in
+
         user = calendar_user(issue)
-        seconds = seconds_in(available_windows(issue.workspace,[user],issue.target_anchor_at,now).get(user.id,[]),issue.target_anchor_at,now)
-        return ((issue.target_calendar or {}).get('anchor_seconds',issue.target_anchor_minutes*60)-seconds)//60
+        seconds = seconds_in(
+            available_windows(issue.workspace, [user], issue.target_anchor_at, now).get(user.id, []),
+            issue.target_anchor_at,
+            now,
+        )
+        return ((issue.target_calendar or {}).get("anchor_seconds", issue.target_anchor_minutes * 60) - seconds) // 60
     user = calendar_user(issue)
     if now <= issue.target_at:
         return available_minutes_between(user, now, issue.target_at, issue.workspace)
@@ -545,7 +676,11 @@ def _close(issue, actor, now, created=False):
 def planned_end(issue):
     if issue.target_minutes and issue.target_at:
         return issue.target_at
-    return datetime.combine(issue.target_date, time.max, tzinfo=calendar_zone(issue.workspace)) if issue.target_date else issue.target_at
+    return (
+        datetime.combine(issue.target_date, time.max, tzinfo=calendar_zone(issue.workspace))
+        if issue.target_date
+        else issue.target_at
+    )
 
 
 def planned_state(issue, now):
@@ -572,8 +707,6 @@ def schedule_payload(issue):
 def _set_schedule(issue, actor, data, reason=""):
     """The planned date range and creation-form due date use the same native columns."""
     from rest_framework.fields import DateField
-    from django.db.models import F
-    from plane.db.models import EntityRecord
 
     if not any(key in data for key in ("start_date", "due_date", "days")):
         return False
@@ -591,17 +724,15 @@ def _set_schedule(issue, actor, data, reason=""):
         end = computed_end
     if end and end < effective_start and ("start_date" in data or "days" in data):
         raise ValidationError({"due_date": "تاریخ پایان نباید پیش از تاریخ شروع باشد."})
-    before = {"start_date": str(issue.start_date) if issue.start_date else None,
-              "due_date": str(issue.target_date) if issue.target_date else None}
+    before = {
+        "start_date": str(issue.start_date) if issue.start_date else None,
+        "due_date": str(issue.target_date) if issue.target_date else None,
+    }
     after = {"start_date": str(start) if start else None, "due_date": str(end) if end else None}
     if before == after:
         return False
-    moment = timezone.now()
-    Issue.objects.filter(pk=issue.pk).update(start_date=start, target_date=end, updated_at=moment, updated_by=actor)
-    issue.start_date, issue.target_date = start, end
-    EntityRecord.objects.filter(source_id=issue.pk, entity__adapter="ticket").update(
-        revision=F("revision") + 1, updated_at=moment, updated_by=actor,
-    )
+    issue.start_date, issue.target_date, issue.updated_by = start, end, actor
+    issue.save(update_fields=["start_date", "target_date", "updated_at", "updated_by"])
     record(issue, actor, "ticket.deadline_changed", field="due_date", before=before, after=after, reason=reason)
     return True
 
@@ -615,10 +746,12 @@ def set_target(workspace, actor, issue_id, data, request=None, now=None):
     reason = _reason(data)
     if "duration" in data:
         from .ticket_duration import target_duration_minutes
+
         data = {**data, "minutes": target_duration_minutes(data["duration"], workspace, actor, now)}
     minutes = ensure_minutes(data.get("minutes"), allow_empty=True) if "minutes" in data else None
     with transaction.atomic():
         visible_ticket(workspace, actor, issue_id, request)
+        lock_ticket(workspace.id, issue_id)
         issue = Issue.objects.select_for_update(of=("self",)).select_related("state", "workspace").get(id=issue_id)
         due_changed = _set_schedule(issue, actor, data, reason)
         if "minutes" not in data:
@@ -629,11 +762,18 @@ def set_target(workspace, actor, issue_id, data, request=None, now=None):
         was_elapsed = (issue.target_calendar or {}).get("mode") == "elapsed"
         if "duration" in data:
             from .shared_calendar import active
-            issue.target_calendar = {**(issue.target_calendar or {}), "mode": "working" if active(workspace, now) else "elapsed", 'duration_spec':data['duration']}
+
+            issue.target_calendar = {
+                **(issue.target_calendar or {}),
+                "mode": "working" if active(workspace, now) else "elapsed",
+                "duration_spec": data["duration"],
+            }
             Issue.objects.filter(pk=issue.pk).update(target_calendar=issue.target_calendar)
         before_target = issue.target_at
-        issue.target_minutes = minutes
-        Issue.objects.filter(pk=issue.pk).update(target_minutes=minutes)
+        if issue.target_minutes != minutes:
+            issue.target_minutes = minutes
+            issue.updated_by = actor
+            issue.save(update_fields=["target_minutes", "updated_by", "updated_at"])
         after_minutes, after_origin = effective_minutes(issue)
         if before_minutes == after_minutes and not due_changed and ("duration" not in data or was_elapsed):
             raise ValidationError({"minutes": "مدت هدف جدید با مقدار فعلی یکی است."})
@@ -667,37 +807,55 @@ def _retarget(issue, before_minutes, after_minutes, origin, now):
         from .workflow_engine import company_calendar_user
 
         user = user or company_calendar_user()
-        calendar = {**calendar, **_calendar_info(user, issue.target_started_at, issue.workspace), "total": after_minutes}
+        calendar = {
+            **calendar,
+            **_calendar_info(user, issue.target_started_at, issue.workspace),
+            "total": after_minutes,
+        }
         values = {"target_anchor_minutes": after_minutes, "target_calendar": {**calendar, "origin": origin}}
         if clock_running(issue):
             values.update(
                 target_anchor_at=now,
-                target_at=_deadline(issue, user, issue.target_started_at + timedelta(seconds=calendar.get("paused_seconds", 0)), after_minutes),
+                target_at=_deadline(
+                    issue,
+                    user,
+                    issue.target_started_at + timedelta(seconds=calendar.get("paused_seconds", 0)),
+                    after_minutes,
+                ),
             )
         elif calendar.get("stopped_at"):
             stopped = datetime.fromisoformat(calendar["stopped_at"])
             elapsed = max(0, (stopped - issue.target_started_at).total_seconds() - calendar.get("paused_seconds", 0))
             remaining_seconds = after_minutes * 60 - elapsed
             calendar["remaining_seconds"] = remaining_seconds
-            values.update(target_at=stopped + timedelta(seconds=remaining_seconds), target_anchor_minutes=remaining_seconds // 60)
+            values.update(
+                target_at=stopped + timedelta(seconds=remaining_seconds), target_anchor_minutes=remaining_seconds // 60
+            )
         values["target_calendar"] = {**calendar, "origin": origin}
         _store(issue, **values)
         return
     calendar["total"] = (calendar.get("total") or 0) + delta
-    if 'anchor_seconds' in calendar:
-        calendar['anchor_seconds'] += delta * 60
+    if "anchor_seconds" in calendar:
+        calendar["anchor_seconds"] += delta * 60
     calendar["origin"] = origin
     anchor_minutes = issue.target_anchor_minutes + delta
     values = {"target_anchor_minutes": anchor_minutes, "target_calendar": calendar}
     if issue.target_anchor_at is not None:
-        values["target_at"] = (issue.target_at + timedelta(minutes=delta)
-                               if calendar.get("mode") == "elapsed" and issue.target_at
-                               else _deadline(issue, calendar_user(issue), issue.target_anchor_at, calendar.get('anchor_seconds',anchor_minutes*60)/60))
+        values["target_at"] = (
+            issue.target_at + timedelta(minutes=delta)
+            if calendar.get("mode") == "elapsed" and issue.target_at
+            else _deadline(
+                issue,
+                calendar_user(issue),
+                issue.target_anchor_at,
+                calendar.get("anchor_seconds", anchor_minutes * 60) / 60,
+            )
+        )
         values["overdue_flagged_at"] = None
         values["overdue_reminded_at"] = None
     elif issue.target_at and calendar.get("stopped_at"):
         # A changed budget updates the frozen display without restarting a paused ticket.
-        calendar["remaining_seconds"] = calendar.get("remaining_seconds", issue.target_anchor_minutes*60) + delta * 60
+        calendar["remaining_seconds"] = calendar.get("remaining_seconds", issue.target_anchor_minutes * 60) + delta * 60
         values["target_at"] = issue.target_at + timedelta(minutes=delta)
     _store(issue, **values)
 
@@ -738,7 +896,7 @@ def extension_recipient(owner, workspace, now=None):
 
 
 def requester_role(issue, actor, now=None):
-    """"assignee" (primary), "delegate" (active substitute of the primary) or None."""
+    """ "assignee" (primary), "delegate" (active substitute of the primary) or None."""
     from .workflow_engine import acting_delegate
 
     owner = primary_assignee(issue)
@@ -784,9 +942,14 @@ def preview_extension(workspace, actor, issue_id, data, request=None, now=None):
 
 def extension_recipients(workspace, actor, owner, data, now):
     from .extension_access import reviewers
+
     users = list(reviewers(workspace, now).exclude(id__in={actor.id, owner.id}))
     if not users:
-        raise ValidationError({"recipient_ids": "هیچ بررسی‌کننده‌ای تنظیم نشده است؛ ادمین باید مجوز «دریافت، مشاهده و بررسی درخواست افزایش مهلت تیکت» را به فرد یا نقش موردنظر بدهد."})
+        raise ValidationError(
+            {
+                "recipient_ids": "هیچ بررسی‌کننده‌ای تنظیم نشده است؛ ادمین باید مجوز «دریافت، مشاهده و بررسی درخواست افزایش مهلت تیکت» را به فرد یا نقش موردنظر بدهد."
+            }
+        )
     return users
 
 
@@ -797,16 +960,22 @@ def extension_target(issue, minutes, workspace):
 
 
 def _extension_minutes(issue, data):
-    if 'duration' in data:
+    if "duration" in data:
         from .ticket_duration import target_duration_minutes
-        return ensure_minutes(target_duration_minutes(data['duration'],issue.workspace,calendar_user(issue),issue.target_at or timezone.now()))
-    return ensure_minutes(data.get('minutes'))
+
+        return ensure_minutes(
+            target_duration_minutes(
+                data["duration"], issue.workspace, calendar_user(issue), issue.target_at or timezone.now()
+            )
+        )
+    return ensure_minutes(data.get("minutes"))
 
 
 def request_extension(workspace, actor, issue_id, data, request=None, now=None):
     now = now or timezone.now()
     with transaction.atomic():
         visible_ticket(workspace, actor, issue_id, request)
+        lock_ticket(workspace.id, issue_id)
         issue = Issue.objects.select_for_update(of=("self",)).select_related("state", "workspace").get(id=issue_id)
         owner = _extension_base(issue, actor, now)
         minutes = _extension_minutes(issue, data)
@@ -855,6 +1024,7 @@ def request_extension(workspace, actor, issue_id, data, request=None, now=None):
 def approver_ok(actor, extension, workspace, request=None, now=None):
     """Live grants authorize review; stored recipients never preserve revoked access."""
     from .extension_access import can_review
+
     issue = extension_ticket(extension, workspace)
     if issue is None:
         return False
@@ -884,26 +1054,41 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
     with transaction.atomic():
         try:
             extension = WorkflowExtension.objects.select_related("step_run__instance__entity").get(
-                Q(issue__workspace=workspace) | Q(step_run__instance__workspace=workspace, step_run__instance__entity__adapter__in=["ticket", "task"]), id=extension_id,
+                Q(issue__workspace=workspace)
+                | Q(
+                    step_run__instance__workspace=workspace, step_run__instance__entity__adapter__in=["ticket", "task"]
+                ),
+                id=extension_id,
             )
         except (WorkflowExtension.DoesNotExist, ValueError, TypeError):
             raise NotFound("درخواست تمدید پیدا نشد.")
         if not extension.issue_id:
             from . import workflow_actions, workflow_engine
+
             instance = WorkflowInstance.objects.select_for_update().get(pk=extension.step_run.instance_id)
             extension = WorkflowExtension.objects.select_for_update().get(pk=extension.pk)
             if not approver_ok(actor, extension, workspace, request, now):
                 raise PermissionDenied("مجوز بررسی این درخواست افزایش مهلت را ندارید.")
             if "duration" in data or "minutes" in data:
                 minutes = _extension_minutes(extension_ticket(extension, workspace), data)
-                previous = extension.step_run.target_at if extension.scope == WorkflowExtension.Scope.STEP else instance.target_at
+                previous = (
+                    extension.step_run.target_at
+                    if extension.scope == WorkflowExtension.Scope.STEP
+                    else instance.target_at
+                )
                 extension.minutes = minutes
-                extension.requested_target_at = workflow_engine.add_deadline_time(extension.step_run.assignee, previous, minutes, workspace)
+                extension.requested_target_at = workflow_engine.add_deadline_time(
+                    extension.step_run.assignee, previous, minutes, workspace
+                )
                 extension.save(update_fields=["minutes", "requested_target_at", "updated_at"])
-            return workflow_actions.decide_extension(workspace, actor, extension_id, {**data, "revision": instance.revision}, request, now)
+            return workflow_actions.decide_extension(
+                workspace, actor, extension_id, {**data, "revision": instance.revision}, request, now
+            )
         extension = WorkflowExtension.objects.select_for_update().get(pk=extension.pk)
-        issue = Issue.objects.select_for_update(of=("self",)).select_related("state", "workspace").get(
-            id=extension.issue_id
+        issue = (
+            Issue.objects.select_for_update(of=("self",))
+            .select_related("state", "workspace")
+            .get(id=extension.issue_id)
         )
         extension.issue = issue
         if extension.status != WorkflowExtension.Status.PENDING:
@@ -933,9 +1118,9 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
                 target = extension.requested_target_at
             calendar = dict(issue.target_calendar or {})
             calendar["total"] = (calendar.get("total") or 0) + (extension.minutes or 0)
-            if 'anchor_seconds' in calendar:
-                calendar['anchor_seconds'] += (extension.minutes or 0)*60
-            calendar.pop('duration_spec',None)
+            if "anchor_seconds" in calendar:
+                calendar["anchor_seconds"] += (extension.minutes or 0) * 60
+            calendar.pop("duration_spec", None)
             if calendar.get("remaining_seconds") is not None:
                 calendar["remaining_seconds"] += (extension.minutes or 0) * 60
             _store(
@@ -972,9 +1157,14 @@ def decide_extension(workspace, actor, extension_id, data, request=None, now=Non
 
 def pending_extensions_for(actor, workspace, now=None, *, status="pending"):
     """Inbox rows: pending ticket extensions this person may decide."""
-    rows = WorkflowExtension.objects.filter(
-        Q(issue__workspace=workspace) | Q(step_run__instance__workspace=workspace, step_run__instance__entity__adapter__in=["ticket", "task"])
-    ).select_related("issue", "requested_by", "approver", "step_run__instance__entity", "step_run__assignee").prefetch_related("recipients")
+    rows = (
+        WorkflowExtension.objects.filter(
+            Q(issue__workspace=workspace)
+            | Q(step_run__instance__workspace=workspace, step_run__instance__entity__adapter__in=["ticket", "task"])
+        )
+        .select_related("issue", "requested_by", "approver", "step_run__instance__entity", "step_run__assignee")
+        .prefetch_related("recipients")
+    )
     if status != "all":
         rows = rows.filter(status=status)
     return [row for row in rows if approver_ok(actor, row, workspace, now=now)]
@@ -997,6 +1187,7 @@ def delay_report(workspace, actor, issue_id, data, request=None, now=None):
     now = now or timezone.now()
     with transaction.atomic():
         visible_ticket(workspace, actor, issue_id, request)
+        lock_ticket(workspace.id, issue_id)
         issue = Issue.objects.select_for_update(of=("self",)).select_related("state", "workspace").get(id=issue_id)
         role, _ = requester_role(issue, actor, now)
         if role is None:
@@ -1009,7 +1200,12 @@ def delay_report(workspace, actor, issue_id, data, request=None, now=None):
         if expected <= now:
             raise ValidationError({"expected_at": "زمان پایان جدید باید در آینده باشد."})
         report = WorkflowDelayReport.objects.create(
-            issue=issue, reporter=actor, reason=reason, progress=progress, expected_at=expected, target_at=issue.target_at
+            issue=issue,
+            reporter=actor,
+            reason=reason,
+            progress=progress,
+            expected_at=expected,
+            target_at=issue.target_at,
         )
         record(
             issue,
@@ -1097,7 +1293,9 @@ def deadline_payload(issue, viewer, request=None, now=None):
         .first()
     )
     history = WorkflowExtension.objects.filter(issue=issue).select_related("approver", "decided_by", "requested_by")
-    last_report = WorkflowDelayReport.objects.filter(issue=issue).select_related("reporter").order_by("-created_at").first()
+    last_report = (
+        WorkflowDelayReport.objects.filter(issue=issue).select_related("reporter").order_by("-created_at").first()
+    )
     remaining = _remaining(issue, now) if issue.target_anchor_at is not None else issue.target_anchor_minutes
     total = calendar.get("total")
     if clock_finished(issue) and issue.target_started_at:
@@ -1120,6 +1318,7 @@ def deadline_payload(issue, viewer, request=None, now=None):
     owner = is_owner(issue, viewer, request)
     source = calendar.get("source")
     from .ticket_clock import clock_snapshots
+
     clock = clock_snapshots([issue], workspace, now).get(issue.id)
     spent = None
     if state == "closed" and total is not None and issue.target_anchor_minutes is not None:
@@ -1128,10 +1327,14 @@ def deadline_payload(issue, viewer, request=None, now=None):
         "state": state,
         "clock_mode": calendar.get("mode"),
         "clock": clock,
-        "duration_spec": calendar.get('duration_spec'),
+        "duration_spec": calendar.get("duration_spec"),
         "server_now": now.isoformat(),
         "stopped_at": calendar.get("stopped_at") if state in {"closed", "paused"} else None,
-        "clock_started_at": iso(issue.target_started_at + timedelta(seconds=calendar.get("paused_seconds", 0)), workspace) if issue.target_started_at else None,
+        "clock_started_at": iso(
+            issue.target_started_at + timedelta(seconds=calendar.get("paused_seconds", 0)), workspace
+        )
+        if issue.target_started_at
+        else None,
         "category": category,
         "category_title": CATEGORY_TITLES[category],
         **schedule_payload(issue),
@@ -1240,12 +1443,15 @@ def _replace_assignee(issue, user):
     for row in rows.exclude(assignee=user):
         row.delete()
     IssueAssignee.objects.get_or_create(
-        issue=issue, assignee=user, deleted_at__isnull=True,
+        issue=issue,
+        assignee=user,
+        deleted_at__isnull=True,
         defaults={"workspace_id": issue.workspace_id, "project_id": issue.project_id},
     )
     if not issue.project_id:
         Issue.objects.filter(pk=issue.pk).update(assignee=user)
     TicketRoleQueueEntry.objects.filter(issue=issue, status="open").update(status="closed")
+    issue.refresh_from_db()
     return previous
 
 
@@ -1270,9 +1476,13 @@ def _check_project_member(issue, user):
         if issue.created_by_id:
             subjects.add(issue.created_by_id)
         try:
-            validate_project_recipients(issue.workspace, issue.project_id, [user.pk], subjects=[User(pk=uid) for uid in subjects])
+            validate_project_recipients(
+                issue.workspace, issue.project_id, [user.pk], subjects=[User(pk=uid) for uid in subjects]
+            )
         except ValidationError as exc:
-            raise ValidationError({"user_id": "گیرنده باید عضو فعال پروژه یا مدیر سازمانی مرتبط با این تیکت باشد."}) from exc
+            raise ValidationError(
+                {"user_id": "گیرنده باید عضو فعال پروژه یا مدیر سازمانی مرتبط با این تیکت باشد."}
+            ) from exc
 
 
 def can_refer_to(workspace, actor, target, request=None, *, administrator=None):
@@ -1282,30 +1492,35 @@ def can_refer_to(workspace, actor, target, request=None, *, administrator=None):
 
 def refer(workspace, actor, issue_id, data, request=None, previous=None, *, reclaim=False):
     """Manual referral assigns the target immediately without a separate acceptance."""
-    set_deadline = data.get('set_deadline', False)
+    set_deadline = data.get("set_deadline", False)
     if not isinstance(set_deadline, bool):
-        raise ValidationError({'set_deadline':'نوع عملیات مهلت و ارجاع معتبر نیست.'})
-    if any(key in data for key in ("start_date", "due_date", "days")) or (any(key in data for key in ('target_minutes','target_duration')) and not set_deadline):
+        raise ValidationError({"set_deadline": "نوع عملیات مهلت و ارجاع معتبر نیست."})
+    if any(key in data for key in ("start_date", "due_date", "days")) or (
+        any(key in data for key in ("target_minutes", "target_duration")) and not set_deadline
+    ):
         raise ValidationError("مهلت انجام را فقط از باکس مهلت انجام تغییر دهید.")
-    progress = data.get('progress_percent')
-    if 'progress_percent' in data and (isinstance(progress,bool) or not isinstance(progress,int) or not 0 <= progress <= 100):
-        raise ValidationError({'progress_percent':'درصد پیشرفت باید عدد صحیح بین صفر و صد باشد.'})
+    progress = data.get("progress_percent")
+    if "progress_percent" in data and (
+        isinstance(progress, bool) or not isinstance(progress, int) or not 0 <= progress <= 100
+    ):
+        raise ValidationError({"progress_percent": "درصد پیشرفت باید عدد صحیح بین صفر و صد باشد."})
     from .task_policy import is_workspace_administrator, validate_other_assignees
 
     reason = _reason(data, required=False)
     with transaction.atomic():
-        if data.get("status") is not None:
-            Workspace.objects.select_for_update().get(pk=workspace.pk)
-            entity = root_entity(workspace.id)
-            if entity is not None:
-                EntityType.objects.select_for_update().get(pk=entity.pk)
+        lock_ticket(workspace.id, issue_id)
         visible_ticket(workspace, actor, issue_id, request)
+        lock_ticket(workspace.id, issue_id)
         issue = Issue.objects.select_for_update(of=("self",)).select_related("workspace", "state").get(id=issue_id)
+        check_ticket_revision(issue, data)
         pending = _active_referral(issue)
         if reclaim:
             from .ticket_reclaim import can_reclaim
+
             if not can_reclaim(issue, actor, allow_current=True) or str(data.get("user_id")) != str(actor.id):
-                raise PermissionDenied("فقط مدیر سامانه یا مسئول پروژه‌ای که این تیکت را ارجاع داده می‌تواند آن را پس بگیرد.")
+                raise PermissionDenied(
+                    "فقط مدیر سامانه یا مسئول پروژه‌ای که این تیکت را ارجاع داده می‌تواند آن را پس بگیرد."
+                )
             current = set(IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True))
             if current == {actor.id} or (not current and issue.assignee_id == actor.id):
                 return pending
@@ -1317,12 +1532,14 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
         if previous is None:
             assigned = IssueAssignee.objects.filter(issue=issue, assignee=actor, deleted_at__isnull=True).exists()
             manager = has_permission(actor, workspace, "Routing.Route", request=request) and (
-                is_owner(issue, actor, request) or has_permission(actor, workspace, "Routing.Queue.ViewAll", request=request)
+                is_owner(issue, actor, request)
+                or has_permission(actor, workspace, "Routing.Queue.ViewAll", request=request)
             )
             if not (assigned or manager or reclaim or is_workspace_administrator(actor, workspace)):
                 raise PermissionDenied("فقط مسئول تیکت یا مدیر دارای مجوز ارجاع می‌تواند تیکت را ارجاع دهد.")
             if pending is not None and not reclaim:
                 from .organizational_tasks import can_manage_ticket
+
                 if not (is_workspace_administrator(actor, workspace) or can_manage_ticket(actor, issue, request)):
                     raise ValidationError("این تیکت یک ارجاع در انتظار پاسخ دارد.")
                 pending.response = TicketRoutingDecision.Response.FORWARDED
@@ -1330,12 +1547,13 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
                 pending.save(update_fields=["response", "responded_at", "updated_at"])
         target = _member(workspace, data.get("user_id"))
         from .organizational_tasks import can_manage_ticket
+
         organization_manager = can_manage_ticket(actor, issue, request)
-        receivers = set(IssueAssignee.objects.filter(issue=issue).values_list('assignee_id', flat=True))
+        receivers = set(IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True))
         if not receivers and issue.assignee_id:
             receivers.add(issue.assignee_id)
         if organization_manager and target.id in receivers:
-            raise ValidationError({'user_id':'گیرندهٔ جدید باید با گیرندهٔ فعلی متفاوت باشد.'})
+            raise ValidationError({"user_id": "گیرندهٔ جدید باید با گیرندهٔ فعلی متفاوت باشد."})
         validate_other_assignees(actor, workspace, [target.id])
         if not can_refer_to(workspace, actor, target, request):
             raise ValidationError({"user_id": "یک عضو دیگر را به عنوان گیرنده انتخاب کنید."})
@@ -1343,60 +1561,88 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
 
         _set_schedule(issue, actor, data, reason)
         if set_deadline:
-            if not (is_workspace_administrator(actor, workspace) or organization_manager) or not has_permission(actor, workspace, 'Ticket.TargetSet', request=request):
-                raise PermissionDenied('تعیین مهلت همراه ارجاع فقط برای مدیران مجاز است.')
-            if 'target_duration' in data:
+            if not (is_workspace_administrator(actor, workspace) or organization_manager) or not has_permission(
+                actor, workspace, "Ticket.TargetSet", request=request
+            ):
+                raise PermissionDenied("تعیین مهلت همراه ارجاع فقط برای مدیران مجاز است.")
+            if "target_duration" in data:
                 from .ticket_duration import target_duration_minutes
-                minutes = ensure_minutes(target_duration_minutes(data['target_duration'],workspace,target))
+
+                minutes = ensure_minutes(target_duration_minutes(data["target_duration"], workspace, target))
             else:
                 minutes = ensure_minutes(data.get("target_minutes"))
             before_minutes, before_origin = effective_minutes(issue)
-            issue.target_minutes = minutes
-            Issue.objects.filter(pk=issue.pk).update(target_minutes=minutes)
+            if issue.target_minutes != minutes:
+                issue.target_minutes = minutes
+                issue.updated_by = actor
+                issue.save(update_fields=["target_minutes", "updated_by", "updated_at"])
             after_minutes, after_origin = effective_minutes(issue)
             if before_minutes != after_minutes:
                 calendar = dict(issue.target_calendar or {})
                 from .shared_calendar import active
-                calendar['mode'] = 'working' if active(workspace, timezone.now()) else 'elapsed'
+
+                calendar["mode"] = "working" if active(workspace, timezone.now()) else "elapsed"
                 _store(issue, target_calendar=calendar)
                 _retarget(issue, before_minutes, after_minutes, after_origin, timezone.now())
-                record(issue, actor, "ticket.target_changed", field="target_minutes",
-                       before=before_minutes, after=after_minutes, reason=reason,
-                       origin_before=before_origin, origin_after=after_origin)
+                record(
+                    issue,
+                    actor,
+                    "ticket.target_changed",
+                    field="target_minutes",
+                    before=before_minutes,
+                    after=after_minutes,
+                    reason=reason,
+                    origin_before=before_origin,
+                    origin_after=after_origin,
+                )
         require_production_deadline(
-            workspace, [target.id], minutes=effective_minutes(issue)[0], due_date=issue.target_date,
+            workspace,
+            [target.id],
+            minutes=effective_minutes(issue)[0],
+            due_date=issue.target_date,
         )
         from .workflow_actions import ticket_referral
 
         entity = root_entity(workspace.id)
         workflow_handled = entity is not None and ticket_referral(
-            entity, issue, actor, target, reason, request, data.get("workflow_transition"), advance=not reclaim,
+            entity,
+            issue,
+            actor,
+            target,
+            reason,
+            request,
+            data.get("workflow_transition"),
+            advance=not reclaim,
         )
-        if not workflow_handled:
-            _check_project_member(issue, target)
+        _check_project_member(issue, target)
         status_value = data.get("status")
         if status_value is not None:
             status = status_payload(issue, actor, request)
             if str(status_value) != str(status["current"]):
                 if workflow_handled:
-                    raise ValidationError({"status": "وضعیت پس از ارجاع را مرحلهٔ مقصد گردش‌کار تعیین می‌کند؛ وضعیت دیگری ارسال نکنید."})
-                if not status["can_change"] or not any(option["id"] == str(status_value) for option in status["options"]):
+                    raise ValidationError(
+                        {"status": "وضعیت پس از ارجاع را مرحلهٔ مقصد گردش‌کار تعیین می‌کند؛ وضعیت دیگری ارسال نکنید."}
+                    )
+                if not status["can_change"] or not any(
+                    option["id"] == str(status_value) for option in status["options"]
+                ):
                     raise ValidationError({"status": "تغییر وضعیت به این مقدار مجاز نیست."})
-                from plane.db.models import EntityRecord
                 from .entity_records import save_record
 
                 entity = root_entity(workspace.id)
-                row = EntityRecord.objects.get(entity=entity, source_id=issue.id)
                 save_record(
-                    entity, actor,
-                    {"revision": row.revision, "values": {status["field"]: str(status_value)}},
-                    request=request, identifier=issue.id,
+                    entity,
+                    actor,
+                    {"revision": issue.revision, "values": {status["field"]: str(status_value)}},
+                    request=request,
+                    identifier=issue.id,
                 )
                 issue.refresh_from_db()
         before = list(receivers) if workflow_handled else _replace_assignee(issue, target)
-        if progress is not None:
-            Issue.objects.filter(pk=issue.pk).update(progress_percent=progress)
+        if progress is not None and issue.progress_percent != progress:
             issue.progress_percent = progress
+            issue.updated_by = actor
+            issue.save(update_fields=["progress_percent", "updated_by", "updated_at"])
         decision = TicketRoutingDecision.objects.create(
             issue=issue,
             outcome=TicketRoutingDecision.Outcome.REFERRED,
@@ -1407,10 +1653,13 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
             reason=reason,
             response=TicketRoutingDecision.Response.ACCEPTED,
             responded_at=timezone.now(),
-            details={"previous_assignees": [str(x) for x in before], "reclaimed": reclaim,
-                     "progress_percent":issue.progress_percent,
-                     "status": status_payload(issue, actor, request),
-                     "due_date": str(issue.target_date) if issue.target_date else None},
+            details={
+                "previous_assignees": [str(x) for x in before],
+                "reclaimed": reclaim,
+                "progress_percent": issue.progress_percent,
+                "status": status_payload(issue, actor, request),
+                "due_date": str(issue.target_date) if issue.target_date else None,
+            },
         )
         record(
             issue,
@@ -1424,7 +1673,14 @@ def refer(workspace, actor, issue_id, data, request=None, previous=None, *, recl
             to_name=user_name(target),
             status=status_payload(issue, actor, request),
         )
-        _notify(issue, [target.id], actor.id, "تیکت به شما ارجاع شد", f"«{issue.name}»" + (f" — {reason}" if reason else ""), "referral")
+        _notify(
+            issue,
+            [target.id],
+            actor.id,
+            "تیکت به شما ارجاع شد",
+            f"«{issue.name}»" + (f" — {reason}" if reason else ""),
+            "referral",
+        )
         if reclaim:
             _notify(issue, before, actor.id, "تیکت توسط فرستنده پس گرفته شد", f"«{issue.name}»", "referral")
     return decision
@@ -1437,7 +1693,9 @@ def respond_referral(workspace, actor, issue_id, data, request=None):
         raise ValidationError({"action": "اقدام معتبر نیست."})
     with transaction.atomic():
         visible_ticket(workspace, actor, issue_id, request)
+        lock_ticket(workspace.id, issue_id)
         issue = Issue.objects.select_for_update(of=("self",)).select_related("workspace", "state").get(id=issue_id)
+        check_ticket_revision(issue, data)
         decision = _active_referral(issue)
         if decision is None:
             raise ValidationError("ارجاعی در انتظار پاسخ برای این تیکت نیست.")
@@ -1450,11 +1708,18 @@ def respond_referral(workspace, actor, issue_id, data, request=None):
                 response=TicketRoutingDecision.Response.FORWARDED, responded_at=now, response_reason=reason
             )
             return refer(
-                workspace, actor, issue.id,
-                {"user_id": data.get("user_id"), "reason": reason,
-                 "status": data.get("status"), "workflow_transition": data.get("workflow_transition"),
-                 **{key: data[key] for key in ("start_date", "due_date", "days", "target_minutes") if key in data}},
-                request, decision,
+                workspace,
+                actor,
+                issue.id,
+                {
+                    "user_id": data.get("user_id"),
+                    "reason": reason,
+                    "status": data.get("status"),
+                    "workflow_transition": data.get("workflow_transition"),
+                    **{key: data[key] for key in ("start_date", "due_date", "days", "target_minutes") if key in data},
+                },
+                request,
+                decision,
             )
         if action == "accept":
             TicketRoutingDecision.objects.filter(id=decision.id).update(
@@ -1468,6 +1733,7 @@ def respond_referral(workspace, actor, issue_id, data, request=None):
         TicketRoutingDecision.objects.filter(id=decision.id).update(
             response=TicketRoutingDecision.Response.REJECTED, responded_at=now, response_reason=reason
         )
+        _check_project_member(issue, referrer)
         _replace_assignee(issue, referrer)
         record(
             issue,
@@ -1480,7 +1746,9 @@ def respond_referral(workspace, actor, issue_id, data, request=None):
             decision_id=str(decision.id),
             to_name=user_name(referrer),
         )
-        _notify(issue, [referrer.id], actor.id, "ارجاع تیکت رد شد", f"«{issue.name}» به شما برگشت: {reason}", "referral")
+        _notify(
+            issue, [referrer.id], actor.id, "ارجاع تیکت رد شد", f"«{issue.name}» به شما برگشت: {reason}", "referral"
+        )
     return decision
 
 
@@ -1520,7 +1788,9 @@ def _close_ticket(issue, actor):
         return
     if issue.project_id:
         state = (
-            State.objects.filter(project_id=issue.project_id, group="completed").order_by("-default", "sequence").first()
+            State.objects.filter(workspace_id=issue.workspace_id, project_id=issue.project_id, semantic_code="done")
+            .order_by("sequence", "id")
+            .first()
         )
         if state is None:
             raise ValidationError("پروژهٔ این تیکت وضعیت «انجام‌شده» ندارد.")
@@ -1563,13 +1833,12 @@ def contact_resolve(workspace, actor, issue_id, data, request=None, now=None):
         # Ticket 7 (decision 7.10): optionally tell the customer through the portal thread.
         "notified_customer": data.get("notify_customer") is True,
     }
-    instance = (
-        WorkflowInstance.objects.filter(
-            workspace=workspace, record_id=issue.id, status=WorkflowInstance.Status.RUNNING,
-            definition__kind=WorkflowDefinition.Kind.FAST_PATH,
-        )
-        .first()
-    )
+    instance = WorkflowInstance.objects.filter(
+        workspace=workspace,
+        record_id=issue.id,
+        status=WorkflowInstance.Status.RUNNING,
+        definition__kind=WorkflowDefinition.Kind.FAST_PATH,
+    ).first()
     with transaction.atomic():
         if instance is not None:
             # The ticket runs ticket 4's fast path: the same contact goes through that engine.
@@ -1591,7 +1860,9 @@ def contact_resolve(workspace, actor, issue_id, data, request=None, now=None):
         elif resolved:
             from plane.db.models import EntityRecord
 
-            subtype = EntityRecord.objects.filter(workspace=workspace, source_id=issue.id).select_related("subtype").first()
+            subtype = (
+                EntityRecord.objects.filter(workspace=workspace, source_id=issue.id).select_related("subtype").first()
+            )
             from .workflow_engine import is_fast_path_ticket_type
 
             support_solved = is_fast_path_ticket_type(subtype.subtype if subtype else None, issue)
@@ -1599,13 +1870,18 @@ def contact_resolve(workspace, actor, issue_id, data, request=None, now=None):
                 from .support_activities import create as create_support_activity
 
                 activity = create_support_activity(
-                    workspace, actor,
+                    workspace,
+                    actor,
                     {
-                        "customer_id": data.get("customer_id"), "issue_id": str(issue.id),
+                        "customer_id": data.get("customer_id"),
+                        "issue_id": str(issue.id),
                         "kind": data.get("activity_kind") or ("phone" if channel == "phone" else "support"),
-                        "starts_at": data.get("starts_at"), "ends_at": data.get("ends_at"),
-                        "summary": summary, "confirm": data.get("confirm_activity"),
-                    }, request,
+                        "starts_at": data.get("starts_at"),
+                        "ends_at": data.get("ends_at"),
+                        "summary": summary,
+                        "confirm": data.get("confirm_activity"),
+                    },
+                    request,
                 )
                 contact["support_activity_id"] = str(activity.id)
                 contact["duration_minutes"] = activity.duration_minutes
@@ -1629,8 +1905,14 @@ def contact_resolve(workspace, actor, issue_id, data, request=None, now=None):
 
 
 EVENT_KINDS = {
-    "status": ("ticket.category_changed", "record.status_changed"),
-    "assignee": ("ticket.referred", "ticket.referral_rejected", "ticket.referral_accepted", "ticket.routed", "ticket.queued"),
+    "status": ("ticket.category_changed", "record.status_changed", "ticket.status_changed"),
+    "assignee": (
+        "ticket.referred",
+        "ticket.referral_rejected",
+        "ticket.referral_accepted",
+        "ticket.routed",
+        "ticket.queued",
+    ),
     "deadline": ("ticket.target_started", "ticket.target_changed", "ticket.target_restarted", "ticket.overdue_flagged"),
     "extension": ("ticket.extension_requested", "ticket.extension_approved", "ticket.extension_rejected"),
     "delay": ("ticket.delay_reported",),
@@ -1661,7 +1943,7 @@ EVENT_KINDS = {
 def history(issue, kind=None):
     workspace = issue.workspace
     rows = EntityEvent.objects.filter(workspace=workspace, record_id=issue.id).order_by("created_at", "id")
-    status_fields = ("ticket_state", "task_status", "status")
+    status_fields = ("ticket_state", "task_status", "status", "state_id")
     if kind:
         if kind not in EVENT_KINDS:
             raise ValidationError({"kind": "نوع رویداد معتبر نیست."})
@@ -1687,14 +1969,23 @@ def history(issue, kind=None):
                 return "assignee"
             return "fields"
         return kinds.get(row.event_type, "other")
+
     from plane.utils.work_statuses import WORK_STATUSES
+
     labels = {code: title for code, title, _ in WORK_STATUSES}
     if issue.project_id:
         labels.update({str(row.id): row.name for row in State.all_state_objects.filter(project_id=issue.project_id)})
 
     def status_label(value):
         if isinstance(value, dict):
-            value = next((value[key] for key in ("work_status", "ticket_state", "task_status", "state_id", "status") if value.get(key)), None)
+            value = next(
+                (
+                    value[key]
+                    for key in ("work_status", "ticket_state", "task_status", "state_id", "status")
+                    if value.get(key)
+                ),
+                None,
+            )
         if not isinstance(value, str) or not value:
             return None
         return labels.get(value, labels.get(value.lower().replace(" ", "_"), value))
@@ -1719,42 +2010,62 @@ def history(issue, kind=None):
     ]
     if not kind and not any(row["type"] == "record.created" for row in result):
         creator = User.objects.filter(id=issue.created_by_id).first()
-        result.insert(0, {
-            "id": f"created:{issue.id}", "type": "record.created", "kind": "other", "field": "",
-            "before": None, "after": None, "before_label": None, "after_label": None,
-            "metadata": {}, "reason": "", "actor": user_name(creator) or "سامانه",
-            "created_at": iso(issue.created_at, workspace), "created_text": fa_moment(issue.created_at, workspace),
-        })
+        result.insert(
+            0,
+            {
+                "id": f"created:{issue.id}",
+                "type": "record.created",
+                "kind": "other",
+                "field": "",
+                "before": None,
+                "after": None,
+                "before_label": None,
+                "after_label": None,
+                "metadata": {},
+                "reason": "",
+                "actor": user_name(creator) or "سامانه",
+                "created_at": iso(issue.created_at, workspace),
+                "created_text": fa_moment(issue.created_at, workspace),
+            },
+        )
     return result
 
 
 def deadline_states(issues, workspace, now=None, clocks=None):
     """Classify a page from the same batched working-time projection as its timers."""
     from .ticket_clock import clock_snapshots
+
     now = now or timezone.now()
     issues = list(issues)
     clocks = clock_snapshots(issues, workspace, now) if clocks is None else clocks
-    defaults = {row.type_id: row.type.target_minutes for row in issues if row.type_id and "type" in row._state.fields_cache}
+    defaults = {
+        row.type_id: row.type.target_minutes for row in issues if row.type_id and "type" in row._state.fields_cache
+    }
     missing = {row.type_id for row in issues if row.type_id and row.type_id not in defaults}
     if missing:
-        defaults.update(IssueType.objects.filter(id__in=missing).values_list('id','target_minutes'))
+        defaults.update(IssueType.objects.filter(id__in=missing).values_list("id", "target_minutes"))
     result = {}
     for issue in issues:
         minutes = issue.target_minutes or defaults.get(issue.type_id)
         if issue.target_started_at and not clock_running(issue):
-            result[issue.id] = 'closed' if clock_finished(issue) else 'paused'
+            result[issue.id] = "closed" if clock_finished(issue) else "paused"
         elif issue.target_date and not minutes:
             result[issue.id] = planned_state(issue, now)
         elif not issue.target_at and not minutes:
             continue
         elif issue.target_anchor_at is None or issue.target_at is None:
-            result[issue.id] = 'not_started'
+            result[issue.id] = "not_started"
         else:
             clock = clocks.get(issue.id, {})
-            remaining = clock['seconds'] if clock.get('direction') == -1 else (issue.target_at-now).total_seconds()
-            total = (issue.target_calendar or {}).get('total') or 0
-            result[issue.id] = ('overdue' if remaining < 0 or now > issue.target_at else
-                                'near_due' if remaining <= total*60*NEAR_DUE_PERCENT/100 else 'running')
+            remaining = clock["seconds"] if clock.get("direction") == -1 else (issue.target_at - now).total_seconds()
+            total = (issue.target_calendar or {}).get("total") or 0
+            result[issue.id] = (
+                "overdue"
+                if remaining < 0 or now > issue.target_at
+                else "near_due"
+                if remaining <= total * 60 * NEAR_DUE_PERCENT / 100
+                else "running"
+            )
     return result
 
 
@@ -1770,24 +2081,36 @@ def _uuid_or_none(value):
 def deadline_badges(issue_ids, workspace, now=None, *, rows=None):
     """Compact deadline state for a page of list/kanban rows (bounded by the page size)."""
     now = now or timezone.now()
-    rows = list(rows) if rows is not None else list(
-        Issue.objects.filter(id__in=[i for i in issue_ids if i], workspace=workspace).select_related(
-            "state", "workspace", "type"
-        ).defer("description_html", "description_json", "description_binary", "description_stripped")
+    rows = (
+        list(rows)
+        if rows is not None
+        else list(
+            Issue.objects.filter(id__in=[i for i in issue_ids if i], workspace=workspace)
+            .select_related("state", "workspace", "type")
+            .defer("description_html", "description_json", "description_binary", "description_stripped")
+        )
     )
     from .ticket_clock import clock_snapshots
+
     clocks = clock_snapshots(rows, workspace, now)
     states = deadline_states(rows, workspace, now, clocks=clocks)
     return {
         str(issue.id): {
-            "state": states.get(issue.id, "closed" if clock_finished(issue) else "running" if clock_running(issue) else "paused"),
+            "state": states.get(
+                issue.id, "closed" if clock_finished(issue) else "running" if clock_running(issue) else "paused"
+            ),
             "clock": clocks.get(issue.id),
             "target_at": iso(planned_end(issue), workspace),
             "target_text": fa_moment(planned_end(issue), workspace),
             "target_minutes": issue.target_minutes or (issue.type.target_minutes if issue.type_id else None),
             "started_at": iso(issue.target_started_at, workspace),
             "clock_target": iso(issue.target_at, workspace) if issue.target_started_at else None,
-            "clock_started_at": iso(issue.target_started_at + timedelta(seconds=(issue.target_calendar or {}).get("paused_seconds", 0)), workspace) if issue.target_started_at else None,
+            "clock_started_at": iso(
+                issue.target_started_at + timedelta(seconds=(issue.target_calendar or {}).get("paused_seconds", 0)),
+                workspace,
+            )
+            if issue.target_started_at
+            else None,
             "stopped_at": (issue.target_calendar or {}).get("stopped_at") if not clock_running(issue) else None,
         }
         for issue in rows
@@ -1925,7 +2248,12 @@ def status_payload(issue, viewer, request=None):
         field = next((code for code, item in fields.items() if item["binding"].get("source") == "work_status"), None)
     if issue.project_id:
         options = [
-            {"id": str(row.id), "title": row.name, "category": work_category(group=row.group)}
+            {
+                "id": str(row.id),
+                "code": row.semantic_code,
+                "title": row.name,
+                "category": work_category(group=row.group),
+            }
             for row in State.objects.filter(project_id=issue.project_id).exclude(group="triage").order_by("sequence")
         ]
         current = str(issue.state_id) if issue.state_id else None
@@ -1944,22 +2272,42 @@ def status_payload(issue, viewer, request=None):
         issue, viewer, request
     )
     if field:
-        can = can and can_field(fields[field], role_ids(viewer, issue.workspace), edit=True) and not fields[field]["config"].get("readonly")
+        can = (
+            can
+            and can_field(fields[field], role_ids(viewer, issue.workspace), edit=True)
+            and not fields[field]["config"].get("readonly")
+        )
     from . import workflow_engine as workflow
+
     instance = workflow.instance_for(entity, issue.pk, active_only=True) if entity else None
     workflow_managed = bool(instance and instance.status == "running")
     referral_routes = []
     if workflow_managed:
-        from plane.utils.work_statuses import canonical_status
-
         steps = workflow.steps_of(instance.version.graph)
         for edge in workflow.referral_transitions(instance):
             destination = steps[edge["to"]]
-            option = next((option for option in options if (canonical_status(option["title"]) if issue.project_id else option["id"]) == destination.get("status_code")), None)
-            referral_routes.append({"code": edge["code"], "title": edge.get("label") or destination.get("title"),
-                "status": option["id"] if option else None, "status_title": option["title"] if option else "بدون تغییر وضعیت",
-                "reason_required": bool(edge.get("reason_required") or edge.get("kind") in workflow.REASON_KINDS)})
-        options = [option for option in options if option["id"] == current or (field and workflow.status_input_allowed(instance, field, option["id"]))]
+            option = next(
+                (
+                    option
+                    for option in options
+                    if (option.get("code") if issue.project_id else option["id"]) == destination.get("status_code")
+                ),
+                None,
+            )
+            referral_routes.append(
+                {
+                    "code": edge["code"],
+                    "title": edge.get("label") or destination.get("title"),
+                    "status": option["id"] if option else None,
+                    "status_title": option["title"] if option else "بدون تغییر وضعیت",
+                    "reason_required": bool(edge.get("reason_required") or edge.get("kind") in workflow.REASON_KINDS),
+                }
+            )
+        options = [
+            option
+            for option in options
+            if option["id"] == current or (field and workflow.status_input_allowed(instance, field, option["id"]))
+        ]
         can = can and any(option["id"] != current for option in options)
     return {
         "field": field,
@@ -1975,7 +2323,7 @@ def status_payload(issue, viewer, request=None):
 
 def customers_of(issue, viewer, request=None):
     """Customer records linked through the existing relation, only those the viewer may see."""
-    from plane.db.models import EntityRecord, EntityRelationLink
+    from plane.db.models import EntityRelationLink
     from .entity_records import record_queryset
     from .customer_directory import customer_entity
 
@@ -1990,6 +2338,10 @@ def customers_of(issue, viewer, request=None):
         return []
     visible = record_queryset(customer, viewer, request).filter(id__in=ids)
     return [
-        {"id": str(row.id), "title": (row.data or {}).get(customer.title_field) or row.number or "مشتری", "entity": customer.code}
+        {
+            "id": str(row.id),
+            "title": (row.data or {}).get(customer.title_field) or row.number or "مشتری",
+            "entity": customer.code,
+        }
         for row in visible[:10]
     ]

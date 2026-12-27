@@ -6,8 +6,7 @@
 from django.utils import timezone
 from django.apps import apps
 from django.conf import settings
-from django.db import models
-from django.db.models.fields.related import OneToOneRel
+from django.db import transaction
 
 
 # Third party imports
@@ -15,7 +14,8 @@ from celery import shared_task
 
 
 @shared_task
-def soft_delete_related_objects(app_label, model_name, instance_pk, using=None):
+@transaction.atomic
+def soft_delete_related_objects(app_label, model_name, instance_pk, using=None, expected_deleted_at=None):
     """
     Soft delete related objects for a given model instance
     """
@@ -24,9 +24,20 @@ def soft_delete_related_objects(app_label, model_name, instance_pk, using=None):
 
     # Get the instance using all_objects to ensure we can get even if it's already soft deleted
     try:
-        instance = model_class.all_objects.get(pk=instance_pk)
+        if model_class._meta.concrete_model._meta.label_lower == "db.issue":
+            from plane.app.services.ticket_core import lock_ticket
+
+            workspace_id = model_class.all_objects.filter(pk=instance_pk).values_list("workspace_id", flat=True).first()
+            if workspace_id is not None:
+                lock_ticket(workspace_id, instance_pk)
+        instance = model_class.all_objects.select_for_update().get(pk=instance_pk)
     except model_class.DoesNotExist:
         return
+
+    if not getattr(instance, "deleted_at", None):
+        return  # A restored root must never be deleted again by a stale queued job.
+    if expected_deleted_at is not None and instance.deleted_at.isoformat() != expected_deleted_at:
+        return  # This is a different deletion generation.
 
     # Get all related fields that are reverse relationships
     all_related = [
@@ -44,22 +55,9 @@ def soft_delete_related_objects(app_label, model_name, instance_pk, using=None):
         # Get the on_delete behavior name
         on_delete_name = relation.on_delete.__name__ if hasattr(relation.on_delete, "__name__") else ""
 
-        if on_delete_name == "DO_NOTHING":
+        if on_delete_name != "CASCADE":
+            # Keep protected records and nullable audit/history references intact.
             continue
-
-        elif on_delete_name == "SET_NULL":
-            # Handle SET_NULL relationships
-            if isinstance(relation, OneToOneRel):
-                # For OneToOne relationships
-                related_obj = getattr(instance, related_name, None)
-                if related_obj and isinstance(related_obj, models.Model):
-                    setattr(related_obj, relation.remote_field.name, None)
-                    related_obj.save(update_fields=[relation.remote_field.name])
-            else:
-                # For other relationships
-                related_queryset = getattr(instance, related_name).all()
-                related_queryset.update(**{relation.remote_field.name: None})
-
         else:
             # Handle CASCADE and other delete behaviors
             try:
@@ -94,100 +92,84 @@ def soft_delete_related_objects(app_label, model_name, instance_pk, using=None):
                                     related_obj.pk,
                                     using,
                                 )
-            except Exception as e:
-                # Log the error or handle as needed
-                print(f"Error handling relation {related_name}: {str(e)}")
-                continue
+            except Exception as exc:
+                from plane.utils.exception_logger import log_exception
 
-    # Finally, soft delete the instance itself if it hasn't been deleted yet
-    if hasattr(instance, "deleted_at") and not instance.deleted_at:
-        instance.deleted_at = timezone.now()
-        instance.save()
+                log_exception(exc)
+                raise
 
 
-# @shared_task
-def restore_related_objects(app_label, model_name, instance_pk, using=None):
-    pass
+def _purge_is_safe(collector):
+    """Never cascade a retention purge into live records or append-only history."""
+
+    def protected(model, rows):
+        name = model._meta.model_name
+        if any(part in name for part in ("event", "activity", "history", "decision")):
+            return rows.exists() if hasattr(rows, "exists") else bool(rows)
+        has_deleted_at = any(field.name == "deleted_at" for field in model._meta.fields)
+        if not has_deleted_at:
+            return False
+        return (
+            rows.filter(deleted_at__isnull=True).exists()
+            if hasattr(rows, "filter")
+            else any(row.deleted_at is None for row in rows)
+        )
+
+    return not any(protected(model, rows) for model, rows in collector.data.items()) and not any(
+        protected(rows.model, rows) for rows in collector.fast_deletes
+    )
 
 
 @shared_task
 def hard_delete():
-    from plane.db.models import (
-        Workspace,
-        Project,
-        Cycle,
-        Module,
-        Issue,
-        Page,
-        IssueView,
-        Label,
-        State,
-        IssueActivity,
-        IssueComment,
-        IssueLink,
-        IssueReaction,
-        UserFavorite,
-        ModuleIssue,
-        CycleIssue,
-        Estimate,
-        EstimatePoint,
-    )
+    from django.db.models.deletion import Collector, ProtectedError, RestrictedError
+    from plane.app.services.workflow_engine import Conflict
+    import logging
 
-    days = settings.HARD_DELETE_AFTER_DAYS
-    # check delete workspace
-    _ = Workspace.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
+    logger = logging.getLogger(__name__)
+    cutoff = timezone.now() - timezone.timedelta(days=settings.HARD_DELETE_AFTER_DAYS)
+    result = {"purged": 0, "retained": 0, "conflicts": 0}
+    for model in apps.get_models():
+        if model._meta.proxy or not any(field.name == "deleted_at" for field in model._meta.fields):
+            continue
+        for identifier in (
+            model._base_manager.filter(deleted_at__lt=cutoff)
+            .order_by("pk")
+            .values_list("pk", flat=True)
+            .iterator(chunk_size=100)
+        ):
+            try:
+                with transaction.atomic():
+                    if model._meta.label_lower == "db.issue":
+                        from plane.app.services.ticket_core import lock_ticket
 
-    # check delete project
-    _ = Project.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    # check delete cycle
-    _ = Cycle.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    # check delete module
-    _ = Module.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    # check delete issue
-    _ = Issue.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    # check delete page
-    _ = Page.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    # check delete view
-    _ = IssueView.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    # check delete label
-    _ = Label.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    # check delete state
-    _ = State.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    _ = IssueActivity.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    _ = IssueComment.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    _ = IssueLink.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    _ = IssueReaction.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    _ = UserFavorite.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    _ = ModuleIssue.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    _ = CycleIssue.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    _ = Estimate.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    _ = EstimatePoint.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    # at last, check for every thing which ever is left and delete it
-    # Get all Django models
-    all_models = apps.get_models()
-
-    # Iterate through all models
-    for model in all_models:
-        # Check if the model has a 'deleted_at' field
-        if hasattr(model, "deleted_at"):
-            # Get all instances where 'deleted_at' is greater than 30 days ago
-            _ = model.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
-
-    return
+                        workspace_id = (
+                            model._base_manager.filter(pk=identifier).values_list("workspace_id", flat=True).first()
+                        )
+                        if workspace_id:
+                            lock_ticket(workspace_id, identifier)
+                    row = model._base_manager.select_for_update().filter(pk=identifier, deleted_at__lt=cutoff).first()
+                    if row is None:
+                        continue
+                    collector = Collector(using=row._state.db)
+                    collector.collect([row])
+                    if not _purge_is_safe(collector):
+                        result["retained"] += 1
+                        continue
+                    deleted, _ = collector.delete()
+                    result["purged"] += deleted
+                    logger.info(
+                        "Retention purge completed",
+                        extra={
+                            "model": model._meta.label_lower,
+                            "record_id": str(identifier),
+                            "source": "automation",
+                            "reason": "expired_soft_delete",
+                            "deleted_count": deleted,
+                        },
+                    )
+            except (ProtectedError, RestrictedError):
+                result["retained"] += 1
+            except Conflict:
+                result["conflicts"] += 1
+    return result

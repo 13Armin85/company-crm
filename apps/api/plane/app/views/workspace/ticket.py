@@ -26,6 +26,7 @@ class TicketBulkEndpoint(TicketAPIView):
     @require_permission("Issue.View")
     def post(self, request, slug):
         from plane.app.services.ticket_actions import bulk_update
+
         return Response(bulk_update(self.workspace(slug), request.user, request.data, request))
 
 
@@ -33,7 +34,10 @@ class TicketActionCenterEndpoint(TicketAPIView):
     @require_permission("Issue.View")
     def get(self, request, slug):
         from plane.app.services.ticket_actions import action_center
-        return Response(action_center(self.workspace(slug), request.user, request), headers={"Cache-Control": "private, no-store"})
+
+        return Response(
+            action_center(self.workspace(slug), request.user, request), headers={"Cache-Control": "private, no-store"}
+        )
 
 
 def _card(workspace, user, issue, request):
@@ -47,21 +51,20 @@ def _card(workspace, user, issue, request):
     eligible = None
     administrator = is_workspace_administrator(user, workspace)
     from plane.app.services.organizational_tasks import can_manage_ticket
+
     organization_manager = can_manage_ticket(user, issue, request)
-    current_receivers = set(issue.issue_assignee.values_list('assignee_id',flat=True))
+    current_receivers = set(issue.issue_assignee.values_list("assignee_id", flat=True))
     if not current_receivers and issue.assignee_id:
         current_receivers.add(issue.assignee_id)
     if issue.project_id:
-        eligible = set(map(str, ProjectMember.objects.filter(project_id=issue.project_id, is_active=True, role__gte=15).values_list("member_id", flat=True)))
-        from plane.db.models import User
-        from plane.app.services.project_assignment import organizational_recipient_ids, project_manager_recipient_ids
-        subjects = current_receivers | ({issue.created_by_id} if issue.created_by_id else set())
-        eligible.update(organizational_recipient_ids(workspace, [User(pk=uid) for uid in subjects], request))
-        eligible.update(project_manager_recipient_ids(workspace, issue.project_id, request))
-        from plane.app.services.workflow_actions import configured_ticket_referral_targets
-        entity = core.root_entity(workspace.id)
-        if entity is not None:
-            eligible.update(configured_ticket_referral_targets(entity, issue))
+        eligible = set(
+            map(
+                str,
+                ProjectMember.objects.filter(project_id=issue.project_id, is_active=True, role__gte=15).values_list(
+                    "member_id", flat=True
+                ),
+            )
+        )
     referral_targets = [
         str(row.member_id)
         for row in WorkspaceMember.objects.filter(
@@ -73,9 +76,17 @@ def _card(workspace, user, issue, request):
     ]
     return {
         "id": str(issue.id),
-        "phone_period": {"date": phone_values.get("ticket_phone_date"), "from": phone_values.get("ticket_phone_from"), "to": phone_values.get("ticket_phone_to")} if stored.get("subtype__code") in {"ticket-phone", "phone-call"} else None,
+        "revision": issue.revision,
+        "phone_period": {
+            "date": phone_values.get("ticket_phone_date"),
+            "from": phone_values.get("ticket_phone_from"),
+            "to": phone_values.get("ticket_phone_to"),
+        }
+        if stored.get("subtype__code") in {"ticket-phone", "phone-call"}
+        else None,
         "title": issue.name,
-        "number": number or (f"{issue.project.identifier}-{issue.sequence_id}" if issue.project_id else f"#{issue.sequence_id}"),
+        "number": number
+        or (f"{issue.project.identifier}-{issue.sequence_id}" if issue.project_id else f"#{issue.sequence_id}"),
         "progress_percent": issue.progress_percent,
         "due_date": issue.target_date.isoformat() if issue.target_date else None,
         "deadline": core.deadline_payload(issue, user, request),
@@ -102,9 +113,11 @@ def _card(workspace, user, issue, request):
         "portal": bool(issue.portal_account_id),
         "can": {
             "replace_referral": administrator or organization_manager,
-            "refer_with_deadline": (administrator or organization_manager) and has_permission(user, workspace, 'Ticket.TargetSet', request=request),
+            "refer_with_deadline": (administrator or organization_manager)
+            and has_permission(user, workspace, "Ticket.TargetSet", request=request),
             "reclaim": can_reclaim(issue, user),
-            "refer": administrator or core.is_owner(issue, user, request)
+            "refer": administrator
+            or core.is_owner(issue, user, request)
             and (
                 issue.issue_assignee.filter(assignee=user, deleted_at__isnull=True).exists()
                 or has_permission(user, workspace, "Routing.Route", request=request)
@@ -143,14 +156,21 @@ class TicketTypeListEndpoint(TicketAPIView):
 
         rows = list(IssueType.objects.filter(workspace=workspace, is_active=True, is_epic=False))
         priority = {name: index for index, name in enumerate(self.DEFAULT_ORDER)}
-        return sorted(rows, key=lambda row: (row.level if row.level > 0 else priority.get(row.name, 100), row.name, str(row.id)))
+        return sorted(
+            rows, key=lambda row: (row.level if row.level > 0 else priority.get(row.name, 100), row.name, str(row.id))
+        )
 
     def payload(self, workspace, request):
         can_set_target = has_permission(request.user, workspace, "Ticket.TargetSet", request=request)
         can_reorder = has_permission(request.user, workspace, "EntityType.Edit", request=request)
         return [
-            {"id": str(row.id), "name": row.name, "target_minutes": row.target_minutes,
-             "can_set_target": can_set_target, "can_reorder": can_reorder}
+            {
+                "id": str(row.id),
+                "name": row.name,
+                "target_minutes": row.target_minutes,
+                "can_set_target": can_set_target,
+                "can_reorder": can_reorder,
+            }
             for row in self.rows(workspace)
         ]
 
@@ -171,7 +191,8 @@ class TicketTypeListEndpoint(TicketAPIView):
         rows = self.rows(workspace)
         before = [str(row.id) for row in rows]
         if (
-            not isinstance(order, list) or len(order) != len(before)
+            not isinstance(order, list)
+            or len(order) != len(before)
             or not all(isinstance(identifier, str) for identifier in order)
             or set(order) != set(before)
         ):
@@ -179,8 +200,12 @@ class TicketTypeListEndpoint(TicketAPIView):
         for position, identifier in enumerate(order, 1):
             IssueType.objects.filter(id=identifier, workspace=workspace).update(level=position)
         EntityEvent(
-            workspace=workspace, entity=core.root_entity(workspace.id), event_type="ticket.type_order_changed",
-            before=before, after=order, metadata={"actor_id": str(request.user.id)},
+            workspace=workspace,
+            entity=core.root_entity(workspace.id),
+            event_type="ticket.type_order_changed",
+            before=before,
+            after=order,
+            metadata={"actor_id": str(request.user.id)},
         ).save(created_by_id=request.user.id)
         return Response(self.payload(workspace, request))
 
@@ -216,13 +241,37 @@ class TicketExtensionDecisionEndpoint(TicketAPIView):
     def get(self, request, slug, extension_id):
         workspace = self.workspace(slug)
         from django.db.models import Q
-        row = get_object_or_404(WorkflowExtension.objects.select_related("issue", "requested_by", "approver", "decided_by", "step_run__instance__entity", "step_run__assignee").prefetch_related("recipients").filter(Q(issue__workspace=workspace) | Q(step_run__instance__workspace=workspace, step_run__instance__entity__adapter__in=["ticket", "task"])), id=extension_id)
+
+        row = get_object_or_404(
+            WorkflowExtension.objects.select_related(
+                "issue", "requested_by", "approver", "decided_by", "step_run__instance__entity", "step_run__assignee"
+            )
+            .prefetch_related("recipients")
+            .filter(
+                Q(issue__workspace=workspace)
+                | Q(step_run__instance__workspace=workspace, step_run__instance__entity__adapter__in=["ticket", "task"])
+            ),
+            id=extension_id,
+        )
         if not core.approver_ok(request.user, row, workspace, request):
             raise PermissionDenied("این درخواست برای بررسی شما ارسال نشده است.")
         from plane.db.models import EntityRecord
+
         issue = core.extension_ticket(row, workspace)
-        number = EntityRecord.objects.filter(workspace=workspace, entity__code="ticket", source_id=issue.id).values_list("number", flat=True).first()
-        return Response({"id": str(issue.id), "title": issue.name, "number": number or f"#{issue.sequence_id}", "extension": core.serialize_extension(row, workspace), "can_decide": row.status == "pending"})
+        number = (
+            EntityRecord.objects.filter(workspace=workspace, entity__code="ticket", source_id=issue.id)
+            .values_list("number", flat=True)
+            .first()
+        )
+        return Response(
+            {
+                "id": str(issue.id),
+                "title": issue.name,
+                "number": number or f"#{issue.sequence_id}",
+                "extension": core.serialize_extension(row, workspace),
+                "can_decide": row.status == "pending",
+            }
+        )
 
     def post(self, request, slug, extension_id):
         workspace = self.workspace(slug)
@@ -234,9 +283,13 @@ class TicketExtensionInboxEndpoint(TicketAPIView):
     def get(self, request, slug):
         workspace = self.workspace(slug)
         from plane.db.models import WorkspaceMember, EntityRecord
-        if not WorkspaceMember.objects.filter(workspace=workspace, member=request.user, is_active=True, member__is_active=True).exists():
+
+        if not WorkspaceMember.objects.filter(
+            workspace=workspace, member=request.user, is_active=True, member__is_active=True
+        ).exists():
             raise PermissionDenied()
         from plane.app.services.extension_access import can_review
+
         if not can_review(request.user, workspace):
             raise PermissionDenied("مجوز مشاهدهٔ درخواست‌های افزایش مهلت تیکت را ندارید.")
         status_filter = request.query_params.get("status", "pending")
@@ -244,7 +297,11 @@ class TicketExtensionInboxEndpoint(TicketAPIView):
             raise ValidationError({"status": "فیلتر وضعیت درخواست معتبر نیست."})
         rows = core.pending_extensions_for(request.user, workspace, status=status_filter)
         tickets = {row.id: core.extension_ticket(row, workspace) for row in rows}
-        numbers = dict(EntityRecord.objects.filter(workspace=workspace, entity__code="ticket", source_id__in=[issue.id for issue in tickets.values()]).values_list("source_id", "number"))
+        numbers = dict(
+            EntityRecord.objects.filter(
+                workspace=workspace, entity__code="ticket", source_id__in=[issue.id for issue in tickets.values()]
+            ).values_list("source_id", "number")
+        )
         return Response(
             [
                 {
@@ -294,7 +351,7 @@ class TicketReferEndpoint(TicketAPIView):
         except NotFound:
             # A workflow-only recipient can lose record scope by handing the
             # ticket on. The completed referral must still return success.
-            return Response({"id":str(issue_id),"visible":False},status=status.HTTP_201_CREATED)
+            return Response({"id": str(issue_id), "visible": False}, status=status.HTTP_201_CREATED)
         return Response(_card(workspace, request.user, issue, request), status=status.HTTP_201_CREATED)
 
 

@@ -62,17 +62,25 @@ def ensure_directory_record(entity, native, subtype=None):
     )
 
     with transaction.atomic():
-        Workspace.objects.select_for_update().get(id=entity.workspace_id)
+        if entity.adapter in {"ticket", "task"}:
+            from .ticket_core import lock_ticket
+
+            lock_ticket(entity.workspace_id, native.id)
+        else:
+            Workspace.objects.select_for_update().get(id=entity.workspace_id)
         # Source identity is unique even after soft deletion. Rejoining an active
         # account reuses its directory record; revoked roles and memberships are
         # maintained by their own tables and are never restored here.
         row = EntityRecord.all_objects.filter(entity=entity, source_id=native.id).first()
         if row:
             if (
-                entity.adapter == "user" and (row.deleted_at is not None or not row.is_active)
+                entity.adapter == "user"
+                and (row.deleted_at is not None or not row.is_active)
                 and WorkspaceMember.objects.filter(
-                    workspace_id=entity.workspace_id, member_id=native.id,
-                    is_active=True, member__is_active=True,
+                    workspace_id=entity.workspace_id,
+                    member_id=native.id,
+                    is_active=True,
+                    member__is_active=True,
                 ).exists()
             ):
                 row.deleted_at = None
@@ -88,6 +96,7 @@ def ensure_directory_record(entity, native, subtype=None):
             subtype=subtype,
             number=allocate_record_number(entity),
             data={},
+            revision=native.revision if entity.adapter in {"ticket", "task"} else 1,
             form_version=form.published if form else None,
         )
         from .entity_numbering import assign_numbers
@@ -98,9 +107,9 @@ def ensure_directory_record(entity, native, subtype=None):
         from django.utils import timezone
 
         _, fields = schema_fields(entity)
-        FieldDefinition.objects.filter(
-            workspace=entity.workspace, code__in=fields, used_at__isnull=True
-        ).update(used_at=timezone.now())
+        FieldDefinition.objects.filter(workspace=entity.workspace, code__in=fields, used_at__isnull=True).update(
+            used_at=timezone.now()
+        )
         return row
 
 
@@ -114,9 +123,7 @@ def delete_directory(entity, native, request):
             OrganizationUnitDetailEndpoint,
         )
 
-        response = OrganizationUnitDetailEndpoint().delete(
-            request, slug=entity.workspace.slug, unit_id=native.id
-        )
+        response = OrganizationUnitDetailEndpoint().delete(request, slug=entity.workspace.slug, unit_id=native.id)
         if response.status_code >= 400:
             raise ValidationError(response.data)
 
@@ -125,18 +132,14 @@ def check_directory_deletion(workspace, adapter, identifier, actor=None, request
     from plane.db.models import EntityType
     from .entity_relations import before_delete
 
-    entity = EntityType.objects.filter(
-        workspace=workspace, adapter=adapter, parent__isnull=True
-    ).first()
+    entity = EntityType.objects.filter(workspace=workspace, adapter=adapter, parent__isnull=True).first()
     if entity:
         before_delete(entity, identifier, actor, request, apply=True)
 
 
 def save_directory(entity, actor, data, native, request):
     if request is None:
-        raise ValidationError(
-            "ثبت اطلاعات کاربر و واحد باید از مسیر احراز هویت‌شده سامانه انجام شود."
-        )
+        raise ValidationError("ثبت اطلاعات کاربر و واحد باید از مسیر احراز هویت‌شده سامانه انجام شود.")
     proxy = NativePayloadRequest(request, data)
     proxy._engine_directory_bridge = True
     if entity.adapter == "user":
@@ -148,21 +151,15 @@ def save_directory(entity, actor, data, native, request):
         if native:
             # Password changes have their own permission and endpoint.
             data.pop("password", None)
-            response = OrganizationUserProfileEndpoint().patch(
-                proxy, slug=entity.workspace.slug, user_id=native.id
-            )
+            response = OrganizationUserProfileEndpoint().patch(proxy, slug=entity.workspace.slug, user_id=native.id)
             identifier = native.id
         else:
-            response = WorkSpaceMemberViewSet().create(
-                proxy, slug=entity.workspace.slug
-            )
+            response = WorkSpaceMemberViewSet().create(proxy, slug=entity.workspace.slug)
             member = response.data.get("member") if response.status_code < 400 else None
             identifier = member.get("id") if isinstance(member, dict) else None
             if not identifier and response.status_code < 400:
                 identifier = (
-                    User.objects.filter(email__iexact=data.get("email", ""))
-                    .values_list("id", flat=True)
-                    .first()
+                    User.objects.filter(email__iexact=data.get("email", "")).values_list("id", flat=True).first()
                 )
         model = User
     else:
@@ -172,9 +169,7 @@ def save_directory(entity, actor, data, native, request):
         )
 
         response = (
-            OrganizationUnitDetailEndpoint().patch(
-                proxy, slug=entity.workspace.slug, unit_id=native.id
-            )
+            OrganizationUnitDetailEndpoint().patch(proxy, slug=entity.workspace.slug, unit_id=native.id)
             if native
             else OrganizationUnitListEndpoint().post(proxy, slug=entity.workspace.slug)
         )

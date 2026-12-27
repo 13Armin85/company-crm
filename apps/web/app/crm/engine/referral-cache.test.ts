@@ -28,7 +28,7 @@ describe("current receiver synchronization", () => {
     state.invalidate.mockClear();
     const mutation = useReferTicket("ticket-one") as unknown as { onSuccess: () => void };
     mutation.onSuccess();
-    expect(state.invalidate).toHaveBeenCalledWith({ queryKey: ["entity-engine"] });
+    expect(state.invalidate).toHaveBeenCalledWith({ queryKey: ["entity-engine", "amard"] });
     expect(state.invalidate).toHaveBeenCalledWith({ queryKey: ["issues", "amard"] });
     expect(state.invalidate).toHaveBeenCalledWith({ queryKey: ["workflow-record", "amard"] });
   });
