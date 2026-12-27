@@ -42,6 +42,9 @@ import { useDebouncedValue, useTablePaging } from "../table-query";
 import { TablePagination } from "../table-pagination";
 import { tableAccessScope } from "../table-cache";
 import { ErrorState } from "../error-state";
+import type { Issue } from "../types";
+
+const EMPTY_WORK: Issue[] = [];
 
 export default function IssuesPage() {
   return <WorkListPage />;
@@ -87,7 +90,10 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
       : undefined;
   const catalog = useEngineCatalog();
   const ticketTypes = useMemo(() => ticketTypeOptions(catalog.data?.entities ?? []), [catalog.data?.entities]);
-  const selectedTypes = catalog.data ? validTicketTypeSelection(storedTypes, ticketTypes) : storedTypes;
+  const selectedTypes = useMemo(
+    () => (catalog.data ? validTicketTypeSelection(storedTypes, ticketTypes) : storedTypes),
+    [catalog.data, storedTypes, ticketTypes]
+  );
   const invalidTypes = Boolean(
     catalog.data && storedTypes?.length && JSON.stringify(selectedTypes) !== JSON.stringify(storedTypes)
   );
@@ -220,7 +226,24 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
     countsOnly: true,
     enabled: (personal ? Boolean(access) : canViewAll) && filterOpen && !deadlineFilterError(draft),
   });
-  const filtered = table.data?.rows ?? [];
+  const filtered = table.data?.rows ?? EMPTY_WORK;
+  const exportParams = useMemo(
+    () =>
+      taskTableParams({
+        ticketTypes: selectedTypes ?? undefined,
+        workGroup,
+        dashboardFilter,
+        dashboardView,
+        view: scope,
+        tab: activeTab,
+        unifiedTabs: true,
+        columnFilters,
+        q: search,
+        filters,
+        today,
+      }),
+    [selectedTypes, workGroup, dashboardFilter, dashboardView, scope, activeTab, columnFilters, search, filters, today]
+  );
   const counts = counters.data?.tab_counts ?? {};
   const loading = table.isLoading;
   const pager = (
@@ -455,33 +478,26 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
               }}
             />
           )}
-          {loading ? (
-            <Skeleton rows={7} />
-          ) : table.error ? (
-            <ErrorState message="دریافت کارها انجام نشد." onRetry={() => void table.refetch()} />
-          ) : view === "list" ? (
-            <div className="table-card issue-list-card">
+          {table.error && <ErrorState message="دریافت کارها انجام نشد." onRetry={() => void table.refetch()} />}
+          {view === "list" ? (
+            <div className="table-card issue-list-card" aria-busy={table.isFetching}>
+              {table.isFetching && (
+                <p role="status" className="text-sm text-custom-text-200">
+                  در حال دریافت کارها…
+                </p>
+              )}
               <TableColumnFilterContext.Provider value={columnFilterContext}>
                 <WorkTable
                   issues={filtered}
                   code={personal ? "task" : "ticket"}
                   personal={personal}
-                  exportParams={taskTableParams({
-                    ticketTypes: selectedTypes ?? undefined,
-                    workGroup,
-                    ...drilldown,
-                    view: scope,
-                    tab: activeTab,
-                    unifiedTabs: true,
-                    columnFilters,
-                    q: search,
-                    filters,
-                    today,
-                  })}
+                  exportParams={exportParams}
                 />
               </TableColumnFilterContext.Provider>
               {pager}
             </div>
+          ) : loading ? (
+            <Skeleton rows={7} />
           ) : (
             <>
               <p className="kanban-scroll-hint">

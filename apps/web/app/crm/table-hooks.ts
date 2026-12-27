@@ -103,6 +103,9 @@ export type TaskTableOptions = {
   dashboardView?: string;
 };
 
+/** Revisiting a work filter must validate its cached rows against the server. */
+export const WORK_TABLE_REFRESH = { staleTime: 0, refetchOnWindowFocus: true } as const;
+
 export function taskTableParams({
   ticketTypes,
   workGroup,
@@ -177,6 +180,7 @@ export function useTasksTable({
     }
   >({
     key: "issues",
+    ...WORK_TABLE_REFRESH,
     refetchInterval: countsOnly ? undefined : 60_000,
     path: (slug) => `/api/workspaces/${slug}/tasks/table/`,
     params: taskTableParams({

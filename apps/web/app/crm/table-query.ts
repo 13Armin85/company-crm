@@ -113,6 +113,8 @@ export function usePagedTable<Row, Mapped = Row, Extra extends object = object>(
   pageSize: number;
   enabled?: boolean;
   refetchInterval?: number;
+  staleTime?: number;
+  refetchOnWindowFocus?: boolean;
   map?: (rows: Row[], envelope: PageEnvelope<Row> & Extra) => Mapped[] | Promise<Mapped[]>;
 }) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
@@ -141,10 +143,10 @@ export function usePagedTable<Row, Mapped = Row, Extra extends object = object>(
   const data = useQuery<PageEnvelope<Row> & Extra & { rows: Mapped[] }>({
     queryKey: [options.key, slug, "page", query, options.page, options.pageSize, scope],
     enabled: Boolean(slug && scope) && options.enabled !== false,
-    staleTime: 5_000,
+    staleTime: options.staleTime ?? 5_000,
     gcTime: 60_000,
     retry: false,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: options.refetchOnWindowFocus ?? false,
     refetchInterval: options.refetchInterval ?? false,
     refetchIntervalInBackground: false,
     placeholderData: (previous, previousQuery) =>
@@ -188,6 +190,7 @@ export function usePagedTable<Row, Mapped = Row, Extra extends object = object>(
     if (
       !scope ||
       options.enabled === false ||
+      options.staleTime === 0 ||
       !data.data ||
       data.isPlaceholderData ||
       data.isFetching ||
@@ -227,6 +230,7 @@ export function usePagedTable<Row, Mapped = Row, Extra extends object = object>(
     options.page,
     options.pageSize,
     options.enabled,
+    options.staleTime,
     data.data,
     data.isFetching,
     data.isPlaceholderData,
