@@ -40,6 +40,7 @@ import { toFa } from "../utils";
 import { taskTableParams, useTasksTable } from "../table-hooks";
 import { useDebouncedValue, useTablePaging } from "../table-query";
 import { TablePagination } from "../table-pagination";
+import { StableTableFooter } from "../stable-table-footer";
 import { tableAccessScope } from "../table-cache";
 import { ErrorState } from "../error-state";
 import type { Issue } from "../types";
@@ -509,7 +510,7 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
                     exportParams={exportParams}
                   />
                 </TableColumnFilterContext.Provider>
-                {pager}
+                <StableTableFooter>{pager}</StableTableFooter>
               </div>
             </div>
           ) : loading ? (

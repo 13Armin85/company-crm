@@ -1376,12 +1376,14 @@ h4 {
 .issue-list-card {
   overflow: visible;
   isolation: isolate;
+  overflow-anchor: none;
 }
 .work-table-fetch-status {
   min-height: 1.5rem;
   margin: 0;
 }
 .issue-list-card .main-table-scroll {
+  position: relative;
   height: min(640px, 60dvh);
 }
 .issue-list-head {
