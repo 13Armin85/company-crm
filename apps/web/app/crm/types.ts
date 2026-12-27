@@ -50,6 +50,12 @@ export interface Project {
   createdAt?: string;
 }
 export interface Issue {
+  referralAccess?: {
+    refer: boolean;
+    refer_with_deadline: boolean;
+    replace_referral: boolean;
+    has_pending_referral: boolean;
+  };
   id: string;
   revision?: number;
   /** Ticket 5: server-side deadline state of this row (absent when the ticket has no target). */

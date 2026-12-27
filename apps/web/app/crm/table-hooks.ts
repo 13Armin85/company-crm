@@ -212,6 +212,7 @@ export function useTasksTable({
         category: row.category ?? null,
         ticketType: row.item.ticket_type ?? null,
         hasUnreadNotes: row.item.has_unread_notes === true,
+        referralAccess: row.item.referral_access as Issue["referralAccess"],
       }));
     },
   });

@@ -9,7 +9,7 @@ from plane.db.models import Issue, IssueAssignee, State, WorkspaceTask
 from .work_table_dto import ProjectTableSerializer, StandaloneTableSerializer, TablePeople
 
 
-def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history=None):
+def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history=None, request=None):
     from .ticket_core import category_of, deadline_badges
 
     ids = [row.id for row in chunk]
@@ -116,6 +116,10 @@ def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history
     native_rows = [*project_items.values(), *tasks]
     for item in native_rows:
         item.workspace = workspace
+    from .ticket_core import page_referral_capabilities
+    referral_access = {str(identifier): value for identifier, value in page_referral_capabilities(native_rows, workspace, user, request).items()}
+    for identifier, data in [*project_data.items(), *task_data.items()]:
+        data["referral_access"] = referral_access.get(identifier)
     deadlines = deadline_badges(ids, workspace, rows=native_rows) if ids else {}
     categories = {row.id: category_of(row) for row in native_rows}
     for row in chunk:

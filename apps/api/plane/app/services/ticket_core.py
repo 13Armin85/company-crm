@@ -376,6 +376,13 @@ def visible_ticket(workspace, user, issue_id, request=None):
         raise NotFound("تیکت پیدا نشد یا اجازهٔ دیدن آن را ندارید.")
 
 
+def ticket_assigned_to(issue, user):
+    assignments = getattr(issue, "current_assignments", None)
+    if assignments is not None:
+        return any(row.assignee_id == user.id for row in assignments)
+    return IssueAssignee.objects.filter(issue=issue, assignee=user, deleted_at__isnull=True).exists()
+
+
 def is_owner(issue, user, request=None):
     """Full (not read-only) relation: creator, assignee, project owner/lead or Issue.ViewAll."""
     from .task_policy import is_workspace_administrator
@@ -388,7 +395,7 @@ def is_owner(issue, user, request=None):
         return True
     if issue.created_by_id == user.id or has_permission(user, issue.workspace, "Issue.ViewAll", request=request):
         return True
-    if IssueAssignee.objects.filter(issue=issue, assignee=user, deleted_at__isnull=True).exists():
+    if ticket_assigned_to(issue, user):
         return True
     return bool(issue.project_id) and (
         issue.project.created_by_id == user.id or issue.project.project_lead_id == user.id
@@ -1500,7 +1507,7 @@ def referral_capabilities(issue, actor, request=None):
     from .task_policy import is_workspace_administrator
 
     administrator = is_workspace_administrator(actor, issue.workspace)
-    assigned = IssueAssignee.objects.filter(issue=issue, assignee=actor, deleted_at__isnull=True).exists()
+    assigned = ticket_assigned_to(issue, actor)
     can_route = administrator or assigned or (
         has_permission(actor, issue.workspace, "Routing.Route", request=request)
         and (
@@ -1514,6 +1521,35 @@ def referral_capabilities(issue, actor, request=None):
         and has_permission(actor, issue.workspace, "Ticket.TargetSet", request=request),
         "replace_referral": administrator or can_manage_ticket(actor, issue, request),
     }
+
+
+def page_referral_capabilities(issues, workspace, actor, request=None):
+    """Authorize an already-visible, hydrated page without per-row queries."""
+    from types import SimpleNamespace
+    from .organizational_tasks import manager_ticket_q, manager_scope
+    from .task_policy import is_workspace_administrator
+
+    issues = list(issues)
+    if not issues:
+        return {}
+    request = request if request is not None else SimpleNamespace()
+    identifiers = [issue.id for issue in issues]
+    managed = set()
+    administrator = is_workspace_administrator(actor, workspace)
+    if not administrator and manager_scope(actor, workspace, request):
+        managed = set(Issue.objects.filter(workspace=workspace, id__in=identifiers)
+                      .filter(manager_ticket_q(actor, workspace, request)).values_list("id", flat=True))
+    cache = getattr(request, "_crm_unit_ticket_actions", {})
+    if not administrator:
+        for issue in issues:
+            cache[(str(actor.pk), str(issue.pk))] = issue.pk in managed
+    request._crm_unit_ticket_actions = cache
+    pending = set(TicketRoutingDecision.objects.filter(
+        issue_id__in=identifiers, outcome=TicketRoutingDecision.Outcome.REFERRED,
+        response=TicketRoutingDecision.Response.PENDING,
+    ).values_list("issue_id", flat=True))
+    return {issue.id: {**referral_capabilities(issue, actor, request), "has_pending_referral": issue.id in pending}
+            for issue in issues}
 
 
 def refer(workspace, actor, issue_id, data, request=None, previous=None, *, reclaim=False):

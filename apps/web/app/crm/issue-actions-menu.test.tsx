@@ -6,6 +6,7 @@ import type { Issue } from "./types";
 import type { TicketCard } from "./api/ticket";
 
 const state = vi.hoisted(() => ({
+  cardCalls: 0,
   allowed: true,
   pending: false,
   card: undefined as TicketCard | undefined,
@@ -13,7 +14,10 @@ const state = vi.hoisted(() => ({
   targetAllowed: true,
 }));
 vi.mock("./api/ticket", () => ({
-  useTicketCard: () => ({ data: state.card, isError: state.cardError }),
+  useTicketCard: () => {
+    state.cardCalls++;
+    return { data: state.card, isError: state.cardError };
+  },
 }));
 vi.mock("./api", async (original) => ({
   ...(await original<object>()),
@@ -57,11 +61,29 @@ const render = (values: Partial<Issue> = {}, options: { readOnly?: boolean; show
 
 describe("compact status picker in row and kanban menus", () => {
   beforeEach(() => {
+    state.cardCalls = 0;
     state.allowed = true;
     state.pending = false;
     state.card = undefined;
     state.cardError = false;
     state.targetAllowed = true;
+  });
+  it("renders cached page capabilities immediately without reading a ticket card on repeated opens", () => {
+    const referralAccess = {
+      refer: true,
+      refer_with_deadline: true,
+      replace_referral: true,
+      has_pending_referral: false,
+    };
+    state.cardError = true;
+    for (let index = 0; index < 3; index++) expect(render({ referralAccess })).toContain("انتخاب مهلت و ارجاع");
+    expect(state.cardCalls).toBe(0);
+    expect(render({ referralAccess: { ...referralAccess, refer: false } })).not.toContain("انتخاب مهلت و ارجاع");
+    expect(
+      render({ referralAccess: { ...referralAccess, has_pending_referral: true, replace_referral: false } })
+    ).not.toContain("انتخاب مهلت و ارجاع");
+    expect(render({ referralAccess }, { readOnly: true })).not.toContain("انتخاب مهلت و ارجاع");
+    expect(state.cardCalls).toBe(0);
   });
   it("uses one searchable dropdown and retains the exact current status", () => {
     const html = render();

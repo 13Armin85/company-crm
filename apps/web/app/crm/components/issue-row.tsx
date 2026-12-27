@@ -143,18 +143,36 @@ export function IssueRow({
   );
 }
 
-/** Mounted inside the open menu, so rows never prefetch ticket cards on table load. */
 function ReferralMenuItems({ issue, onSelect }: { issue: Issue; onSelect: (kind: RowDialog) => void }) {
+  if (issue.referralAccess) return <ReferralButtons issue={issue} access={issue.referralAccess} onSelect={onSelect} />;
+  return <LegacyReferralMenuItems issue={issue} onSelect={onSelect} />;
+}
+
+/** Compatibility for non-table screens that do not return page capabilities. */
+function LegacyReferralMenuItems({ issue, onSelect }: { issue: Issue; onSelect: (kind: RowDialog) => void }) {
   const issueId = issue.id;
   const { data: card, isError } = useTicketCard(issueId);
   if (!card || isError || !card.can.refer || (card.active_referral && !card.can.replace_referral)) return null;
+  return <ReferralButtons issue={issue} access={card.can} onSelect={onSelect} />;
+}
+
+function ReferralButtons({
+  issue,
+  access,
+  onSelect,
+}: {
+  issue: Issue;
+  access: { refer: boolean; refer_with_deadline?: boolean; replace_referral?: boolean; has_pending_referral?: boolean };
+  onSelect: (kind: RowDialog) => void;
+}) {
+  if (!access.refer || (access.has_pending_referral && !access.replace_referral)) return null;
   return (
     <>
       <button className="issue-action-item" role="menuitem" onClick={() => onSelect("refer")}>
         <Share2 size={15} aria-hidden="true" />
         {issue.assignee ? "ارجاع" : "ارجاع تیکت بدون مسئول"}
       </button>
-      {card.can.refer_with_deadline && (
+      {access.refer_with_deadline && (
         <button className="issue-action-item" role="menuitem" onClick={() => onSelect("refer_with_deadline")}>
           <Clock3 size={15} aria-hidden="true" />
           انتخاب مهلت و ارجاع

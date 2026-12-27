@@ -384,6 +384,7 @@ class TaskTableEndpoint(BaseAPIView):
                 slug,
                 project_states,
                 assignment_history=was_assigned,
+                request=request,
             )
 
         if exporting:
