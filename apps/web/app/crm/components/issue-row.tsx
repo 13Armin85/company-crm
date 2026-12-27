@@ -16,6 +16,7 @@ import { stateNameFa, statusDisplayFa } from "../issue-status";
 import { WORK_STATUS_LABELS, WORK_STATUS_UI } from "../work-statuses";
 import { issueReference, matchesRecordSearch } from "../identifiers";
 import { canChangeIssueStatus } from "../task-access";
+import { usePositionedPanel } from "../use-positioned-panel";
 import { Avatar, StatusBadge, PriorityBadge } from "./primitives";
 
 export function IssueRow({
@@ -201,6 +202,7 @@ export function IssueActionsMenu({
   showStatus?: boolean;
 }) {
   const slug = useUIStore((state) => state.workspaceSlug) ?? "";
+  const actionPanelRef = usePositionedPanel();
   const { data: access } = useWorkspaceAccess();
   const { data: currentUser } = useCurrentUser();
   const can = (code: string) => access?.can(code) === true;
@@ -241,7 +243,8 @@ export function IssueActionsMenu({
               <MoreHorizontal size={16} />
             </PopoverButton>
             <PopoverPanel
-              className="action-menu issue-action-menu"
+              ref={actionPanelRef}
+              className="action-menu issue-action-menu positioned-action-menu"
               role="menu"
               anchor={{ to: "bottom end", gap: 6, padding: 12 }}
               modal={false}
