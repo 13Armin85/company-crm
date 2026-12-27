@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("react", () => ({ useCallback: (callback: unknown) => callback }));
+vi.mock("react", () => ({ useCallback: (callback: unknown) => callback, useRef: (current: unknown) => ({ current }) }));
 import { usePositionedPanel } from "./use-positioned-panel";
 
 let changed: () => void;
@@ -33,6 +33,16 @@ const paint = () => {
 };
 
 describe("floating menu first paint", () => {
+  it("cleans up when a composed ref reports null instead of calling the returned disposer", () => {
+    const ref = usePositionedPanel();
+    const node = { isConnected: true, style: { top: "280px", left: "120px" }, dataset: {} as Record<string, string> };
+    ref(node as unknown as HTMLDivElement);
+    ref(null);
+    paint();
+    expect(disconnected).toHaveBeenCalledOnce();
+    expect(frames.size).toBe(0);
+    expect(node.dataset.positionReady).toBeUndefined();
+  });
   it("keeps the initial origin hidden and reveals only resolved coordinates", () => {
     const node = { isConnected: true, style: { top: "0px", left: "0px" }, dataset: {} as Record<string, string> };
     const dispose = usePositionedPanel()(node as unknown as HTMLDivElement);

@@ -1,8 +1,12 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 
 /** A portalled menu must not paint at the floating engine's initial (0, 0). */
 export function usePositionedPanel() {
+  const cleanup = useRef<(() => void) | null>(null);
   return useCallback((element: HTMLDivElement | null) => {
+    // Composed refs may ignore React 19's returned disposer and send null.
+    cleanup.current?.();
+    cleanup.current = null;
     if (!element) return;
     let frame = 0;
     const reveal = () => {
@@ -18,9 +22,15 @@ export function usePositionedPanel() {
     const observer = new MutationObserver(reveal);
     observer.observe(element, { attributes: true, attributeFilter: ["style"] });
     reveal();
-    return () => {
+    let disposed = false;
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
       observer.disconnect();
       cancelAnimationFrame(frame);
+      if (cleanup.current === dispose) cleanup.current = null;
     };
+    cleanup.current = dispose;
+    return dispose;
   }, []);
 }
