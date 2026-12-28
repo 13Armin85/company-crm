@@ -34,7 +34,7 @@ import { FULL_LEAVE_TEXT, KINDS, PRESENCE_LABEL, emptyItem, reportInterval, sour
 
 export type Tone = "success" | "warning" | "danger" | "neutral" | "info";
 
-function WorkTime({ item }: { item: ReportItem }) {
+export function WorkTime({ item }: { item: ReportItem }) {
   if (item.kind === "created") return null;
   if (item.time_source === "phone" && item.start_time && item.end_time)
     return (

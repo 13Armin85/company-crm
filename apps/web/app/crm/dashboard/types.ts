@@ -1,3 +1,5 @@
+import type { DayStatus, Person } from "../api/reports";
+
 export type WidgetType =
   | "counter"
   | "table"
@@ -46,7 +48,20 @@ export interface DashboardPayload {
   gallery?: { type: WidgetType; title: string }[];
   can_share?: boolean;
   can_team?: boolean;
+  can_unit_reports?: boolean;
+  can_manage_personal?: boolean;
   can_manage_defaults?: boolean;
+}
+
+export interface UnitReportDay {
+  date: string;
+  date_text: string;
+  count: number;
+  page: number;
+  page_size: number;
+  pages: number;
+  summary: Partial<Record<DayStatus, number>>;
+  results: { person: Person; status: DayStatus; status_label: string; has_report: boolean }[];
 }
 
 export interface TeamCard {

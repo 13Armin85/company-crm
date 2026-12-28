@@ -34,6 +34,7 @@ import type { DashboardTab, DashboardWidget, WidgetType } from "./types";
 import { WidgetContent } from "./widget";
 import { DashboardWidgetSettings } from "./settings";
 import { dashboardPreviewRoles } from "./preview-roles";
+import { UnitReportsWidget } from "./unit-reports";
 import "../../../styles/dashboard.css";
 const duplicate = <T,>(value: T): T => structuredClone(value);
 const galleryGroup: Record<WidgetType, string> = {
@@ -313,6 +314,13 @@ export default function DashboardPage() {
         onRetry={() => void dashboard.refetch()}
       />
     );
+  const showUnitReports = access?.can("Dashboard.UnitReports.View") && !roleId;
+  if (dashboard.data?.can_manage_personal === false)
+    return (
+      <main className="custom-dashboard" dir="rtl">
+        {showUnitReports && <UnitReportsWidget />}
+      </main>
+    );
   return (
     <div className={`custom-dashboard ${editing ? "is-editing" : ""}`} dir="rtl">
       <header className="dashboard-hero">
@@ -496,6 +504,7 @@ export default function DashboardPage() {
         </div>
       )}
       {sharedActive && <p className="dashboard-shared-label">تب اشتراکی: {sharedActive.title} · فقط‌خواندنی</p>}
+      {showUnitReports && !sharedActive && <UnitReportsWidget />}
       {active && (
         <div className="dashboard-widget-grid">
           {active.widgets.map((widget) => {

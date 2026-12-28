@@ -526,7 +526,7 @@ REQUIREMENT_TEXT = {
 }
 
 
-def day_payload(workspace, viewer, target, day, request=None, now=None):
+def day_payload(workspace, viewer, target, day, request=None, now=None, *, unit_widget=False):
     from .work_calendar_actions import visible_events
 
     now = now or timezone.now()
@@ -566,6 +566,20 @@ def day_payload(workspace, viewer, target, day, request=None, now=None):
     report = get_report(workspace, target, day)
     items = list(report.items.select_related("project").order_by("kind", "position", "created_at")) if report else []
     labels = _ticket_labels(viewer, workspace, [i.issue_id for i in items], request)
+    if unit_widget:
+        from .project_visibility import visible_projects
+
+        project_ids = {item.project_id for item in items if item.project_id}
+        allowed_projects = set(
+            visible_projects(Project.objects.filter(pk__in=project_ids), viewer, workspace).values_list("pk", flat=True)
+        )
+        event_ids = {str(event.id) for event in events}
+        items = [
+            item
+            for item in items
+            if (not item.project_id or item.project_id in allowed_projects)
+            and (item.source_kind != "event" or item.source_id in event_ids)
+        ]
     mine = target.id == viewer.id
     need = requirement(schedule, leaves, day, today, zone, [period for _, period in absences])
     locked = False

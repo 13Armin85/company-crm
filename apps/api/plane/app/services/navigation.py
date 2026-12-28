@@ -20,7 +20,7 @@ DESIGN_PERMISSIONS = (
     "Workflow.Design",
 )
 PAGE_PERMISSIONS = {
-    "/": ("Dashboard.Personal.Manage",),
+    "/": ("Dashboard.Personal.Manage", "Dashboard.UnitReports.View"),
     "/inbox": (),
     "/my-work": ("Issue.View",),
     "/daily-report": ("DailyReport.Submit", "DailyReport.Team.View"),

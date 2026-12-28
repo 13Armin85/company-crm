@@ -374,6 +374,7 @@ export const useSaveDay = (date: string) => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ["daily-history", slug, date] }),
         client.invalidateQueries({ queryKey: ["daily-team", slug] }),
+        client.invalidateQueries({ queryKey: ["dashboard-unit-reports", slug] }),
         client.invalidateQueries({ queryKey: ["report-run", slug] }),
       ]);
       toastSuccess(body.submit ? "گزارش روزانه ثبت شد." : "تغییرات گزارش ذخیره شد.");

@@ -11,6 +11,7 @@ from plane.app.views.workspace.dashboard import (
     DashboardTeamDetailEndpoint,
     DashboardTeamAssignEndpoint,
     DashboardTeamRemindEndpoint,
+    DashboardUnitReportsEndpoint,
 )
 from plane.app.views.workspace.entity_import import EngineRecordImportEndpoint
 from plane.app.views.workspace.entity_governance import EngineFieldUsageEndpoint, EngineDeletePreviewEndpoint
@@ -60,6 +61,8 @@ urlpatterns = [
     path("workspaces/<str:slug>/engine/pages/", EnginePageEndpoint.as_view()),
     path("workspaces/<str:slug>/navigation/", NavigationEndpoint.as_view()),
     path("workspaces/<str:slug>/dashboard/", DashboardEndpoint.as_view()),
+    path("workspaces/<str:slug>/dashboard/daily-reports/", DashboardUnitReportsEndpoint.as_view()),
+    path("workspaces/<str:slug>/dashboard/daily-reports/<uuid:user_id>/", DashboardUnitReportsEndpoint.as_view()),
     path("workspaces/<str:slug>/dashboard/tabs/", DashboardTabCreateEndpoint.as_view()),
     path("workspaces/<str:slug>/dashboard/defaults/<uuid:role_id>/tabs/", DashboardTabCreateEndpoint.as_view()),
     path("workspaces/<str:slug>/dashboard/defaults/<uuid:role_id>/", DashboardRoleEndpoint.as_view()),

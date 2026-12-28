@@ -128,16 +128,18 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
         or not WorkspaceMember.objects.filter(workspace_id=workspace_id, member=user, is_active=True).exists()
     ):
         return {"permissions": [], "explanations": [], "role_grants": [], "is_admin": False}
-    system_roles = set(UserOrganizationRole.objects.filter(
-        workspace_id=workspace_id, user=user, is_active=True,
-        role__is_active=True, role__deleted_at__isnull=True,
-    ).values_list("role__system_key", flat=True))
+    from .unit_reports import UNIT_REPORTS_PERMISSION, active_roles, has_manager_role
+
+    roles = list(active_roles(user, workspace_row))
+    system_roles = {key for key, _ in roles}
     # Built-in administrators retain full access in their own workspace.
     if admin_override and "admin" in system_roles:
         from .permission_registry import EXPLICIT_ROUTING_PERMISSIONS
         from .extension_access import reviewers
         routed = set(EXPLICIT_ROUTING_PERMISSIONS) if reviewers(workspace_row, now).filter(pk=user.pk).exists() else set()
         granted = (set(registry) - EXPLICIT_ROUTING_PERMISSIONS) | routed
+        if not user.is_bot:
+            granted.add(UNIT_REPORTS_PERMISSION)
         explanations = [{**permission, "source": "role" if permission["code"] in granted else "no_access", "granted": permission["code"] in granted} for permission in catalog]
         return {"permissions": sorted(granted), "explanations": explanations,
                 "role_grants": explanations, "is_admin": True}
@@ -259,8 +261,11 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
         }
         for permission in catalog
     ]
+    granted = {row["code"] for row in explanations if row["granted"]}
+    if not user.is_bot and (organizational or has_manager_role(roles)):
+        granted.add(UNIT_REPORTS_PERMISSION)
     return {
-        "permissions": sorted(row["code"] for row in explanations if row["granted"]),
+        "permissions": sorted(granted),
         "explanations": explanations,
         "role_grants": role_grants,
         "is_admin": "admin" in system_roles,
@@ -269,6 +274,7 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
 
 def has_permission(user, workspace, permission_code, *, request=None):
     from .entity_schema import schema_request_cache
+    from .unit_reports import UNIT_REPORTS_PERMISSION
 
     read_cache = schema_request_cache.get()
     if isinstance(workspace, str):
@@ -281,7 +287,7 @@ def has_permission(user, workspace, permission_code, *, request=None):
         workspace = workspaces[workspace]
         if workspace is None:
             return False
-    if permission_code not in PERMISSION_REGISTRY:
+    if permission_code != UNIT_REPORTS_PERMISSION and permission_code not in PERMISSION_REGISTRY:
         from plane.db.models import EntityType
 
         parts = permission_code.split(".")

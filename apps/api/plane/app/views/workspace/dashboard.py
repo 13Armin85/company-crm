@@ -8,12 +8,15 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from plane.app.services import daily_reports
 from plane.app.services.access_control import has_permission
 from plane.app.services.dashboard_layout import add_tab, add_widget, default_layout, gallery, make_tab, personal_layout, reset_layout, save_layout, shared_tabs, starter_widgets
 from plane.app.services.dashboard_team import settings_for, save_team_settings, subordinate_units, team_cards, team_scope, validate_rules, color_for
 from plane.app.services.dashboard_widgets import widget_data
 from plane.app.services.work_calendar import calendar_zone
 from plane.app.services.entity_records import emit_definition, get_record, record_payload, save_record
+from plane.app.services.unit_reports import UNIT_REPORTS_PERMISSION, report_people
+from plane.app.services.table_page import paginate
 from plane.db.models import (
     DashboardConfiguration, EntityType, EntityEvent, Issue, Notification,
     OrganizationRole, OrganizationUnitMember, WorkspaceMember,
@@ -24,7 +27,13 @@ from .entity import EngineAPIView
 class DashboardEndpoint(EngineAPIView):
     def get(self, request, slug):
         workspace = self.workspace(slug)
+        can_unit_reports = has_permission(request.user, workspace, UNIT_REPORTS_PERMISSION, request=request)
         if not has_permission(request.user, workspace, "Dashboard.Personal.Manage", request=request):
+            if can_unit_reports:
+                return Response(
+                    {"tabs": [], "revision": 0, "can_unit_reports": True, "can_manage_personal": False},
+                    headers={"Cache-Control": "private, no-store"},
+                )
             raise PermissionDenied()
         config, added = personal_layout(workspace, request.user)
         can_team = has_permission(request.user, workspace, "Dashboard.Team.View", request=request)
@@ -39,6 +48,7 @@ class DashboardEndpoint(EngineAPIView):
             "gallery": gallery(request, workspace),
             "can_share": has_permission(request.user, workspace, "Dashboard.Share", request=request),
             "can_team": can_team,
+            "can_unit_reports": can_unit_reports,
             "can_manage_defaults": has_permission(request.user, workspace, "Dashboard.Default.Manage", request=request),
         }, headers={"Cache-Control": "private, no-store"})
 
@@ -51,6 +61,56 @@ class DashboardEndpoint(EngineAPIView):
         workspace = self.workspace(slug)
         row = reset_layout(workspace, request.user, request.data.get("revision"), request=request)
         return Response({"tabs": row.tabs, "revision": row.revision})
+
+
+class DashboardUnitReportsEndpoint(EngineAPIView):
+    def get(self, request, slug, user_id=None):
+        workspace = self.workspace(slug)
+        self.require(request, workspace, UNIT_REPORTS_PERMISSION)
+        day = daily_reports.parse_day(request.query_params.get("date"), workspace)
+        people = WorkspaceMember.objects.filter(
+            workspace=workspace,
+            is_active=True,
+            member__is_active=True,
+            member__is_bot=False,
+        ).exclude(member=request.user)
+        allowed = report_people(request.user, workspace, request)
+        if allowed is not None:
+            people = people.filter(member_id__in=allowed)
+        if user_id is not None:
+            target = get_object_or_404(people.select_related("member"), member_id=user_id).member
+            return Response(
+                daily_reports.day_payload(workspace, request.user, target, day, request, unit_widget=True),
+                headers={"Cache-Control": "private, no-store"},
+            )
+        rows = daily_reports.day_statuses(
+            workspace, people.values_list("member_id", flat=True), day, day, include_items=False
+        )
+        summary = {status: 0 for status in daily_reports.DAY_STATUS_TITLES}
+        for row in rows:
+            if row["report"] and row["report"].status == "draft":
+                row["status"] = "draft"
+            summary[row["status"]] += 1
+
+        def serialize(page):
+            return [
+                {
+                    "person": daily_reports.person(row["user"]),
+                    "status": row["status"],
+                    "status_label": daily_reports.DAY_STATUS_TITLES[row["status"]],
+                    "has_report": row["report"] is not None,
+                }
+                for row in page
+            ]
+
+        response = paginate(
+            request,
+            rows,
+            serialize,
+            {"date": day.isoformat(), "date_text": daily_reports.fa_date(day), "summary": summary},
+        )
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class DashboardRoleEndpoint(EngineAPIView):

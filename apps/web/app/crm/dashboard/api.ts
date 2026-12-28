@@ -1,10 +1,33 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
+import type { DayPayload } from "../api/reports";
 import { useUIStore } from "../store";
 import { canKeepSearchResults, useDebouncedValue } from "../table-query";
-import type { DashboardPayload, DashboardTab, DashboardWidget, TeamData, WidgetType } from "./types";
+import type { DashboardPayload, DashboardTab, DashboardWidget, TeamData, UnitReportDay, WidgetType } from "./types";
 
 const base = (slug: string) => `/api/workspaces/${slug}/dashboard/`;
+
+export function useUnitReportDay(date: string, page: number, pageSize: number) {
+  const slug = useUIStore((state) => state.workspaceSlug) || "";
+  return useQuery({
+    queryKey: ["dashboard-unit-reports", slug, date, page, pageSize],
+    enabled: Boolean(slug),
+    retry: false,
+    queryFn: async ({ signal }): Promise<UnitReportDay> =>
+      (await api.get(`${base(slug)}daily-reports/`, { params: { date, page, page_size: pageSize }, signal })).data,
+  });
+}
+
+export function useUnitReportDetail(date: string, userId: string) {
+  const slug = useUIStore((state) => state.workspaceSlug) || "";
+  return useQuery({
+    queryKey: ["dashboard-unit-reports", slug, date, userId],
+    enabled: Boolean(slug && date && userId),
+    retry: false,
+    queryFn: async ({ signal }): Promise<DayPayload> =>
+      (await api.get(`${base(slug)}daily-reports/${userId}/`, { params: { date }, signal })).data,
+  });
+}
 
 export function useDashboard(roleId?: string) {
   const slug = useUIStore((state) => state.workspaceSlug) || "";
