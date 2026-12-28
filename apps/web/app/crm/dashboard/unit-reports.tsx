@@ -113,7 +113,8 @@ export function UnitReportsWidget() {
             disabled={!selectedDate}
             onClick={() => selectedDate && changeDate(shiftDate(selectedDate, -1))}
           >
-            <ChevronRight size={20} aria-hidden="true" />
+            <ChevronRight size={22} aria-hidden="true" />
+            <span>روز قبل</span>
           </button>
           <PersianDatePicker
             id={`${id}-date`}
@@ -130,7 +131,8 @@ export function UnitReportsWidget() {
             disabled={!selectedDate}
             onClick={() => selectedDate && changeDate(shiftDate(selectedDate, 1))}
           >
-            <ChevronLeft size={20} aria-hidden="true" />
+            <span>روز بعد</span>
+            <ChevronLeft size={22} aria-hidden="true" />
           </button>
         </div>
         <button type="button" className="unit-reports-today" onClick={() => changeDate("today")}>

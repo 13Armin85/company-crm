@@ -83,6 +83,8 @@ describe("unit daily reports in the dashboard", () => {
     expect(html).toContain("۷ دی ۱۴۰۵");
     expect(html).toContain('aria-label="روز قبل"');
     expect(html).toContain('aria-label="روز بعد"');
+    expect(html).toContain("<span>روز قبل</span>");
+    expect(html).toContain("<span>روز بعد</span>");
     expect(html).toContain('aria-label="تاریخ گزارش"');
     expect(html).toContain("امروز");
   });
