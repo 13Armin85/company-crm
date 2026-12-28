@@ -43,6 +43,8 @@ def test_unit_managers_without_report_or_dashboard_grants_can_open_widget(org, r
     page = client.get(dashboard(org))
     assert page.status_code == 200 and page.data["can_unit_reports"]
     assert page.data["can_manage_personal"] is False
+    assert [item["type"] for item in page.data["gallery"]] == ["unit-reports"]
+    assert [item["type"] for item in page.data["tabs"][0]["widgets"]] == ["unit-reports"]
     assert client.put(dashboard(org), {"tabs": [], "revision": 0}, format="json").status_code == 403
     reports = client.get(dashboard(org) + "daily-reports/")
     assert reports.status_code == 200
@@ -50,6 +52,75 @@ def test_unit_managers_without_report_or_dashboard_grants_can_open_widget(org, r
     assert str(org["employee"].id) in found
     assert (str(org["manager"].id) in found) == (role == "upper")
     assert str(org["outsider"].id) not in found
+
+
+@pytest.mark.parametrize("role", ["admin", "manager", "upper"])
+def test_reports_widget_is_an_editable_personal_card_and_removal_survives_reload(org, role):
+    viewer = org[role]
+    client = client_for(viewer)
+    path = dashboard(org)
+    layout = client.get(path).data
+    assert "unit-reports" in {item["type"] for item in layout["gallery"]}
+    tab = layout["tabs"][0]
+    report = next(w for w in tab["widgets"] if w["type"] == "unit-reports")
+    assert not report.get("locked")
+    assert report["config"] == {}
+    tab["widgets"].remove(report)
+    result = client.put(path, {"tabs": layout["tabs"], "revision": layout["revision"]}, format="json")
+    assert result.status_code == 200, result.data
+    refreshed = client.get(path).data
+    assert all(w["type"] != "unit-reports" for t in refreshed["tabs"] for w in t["widgets"])
+    assert refreshed["revision"] == result.data["revision"]
+    payload = {"type": "unit-reports", "tab_id": tab["id"], "revision": refreshed["revision"], "tabs": refreshed["tabs"]}
+    added = client.post(path + "widgets/", payload, format="json")
+    assert added.status_code == 201, added.data
+    assert client.post(path + "widgets/", payload, format="json").status_code == 400
+    widgets = added.data["tabs"][0]["widgets"]
+    card = widgets.pop()
+    assert card["id"] == added.data["widget_id"] and card["type"] == "unit-reports"
+    card.update(w=6, h=5, x=0, y=0, title="گزارش اعضای تیم")
+    widgets.insert(0, card)
+    saved = client.put(path, {"tabs": added.data["tabs"], "revision": added.data["revision"]}, format="json")
+    assert saved.status_code == 200, saved.data
+    assert client.get(path).data["tabs"][0]["widgets"][0] == card
+
+
+def test_limited_manager_can_remove_and_restore_only_the_report_card(org):
+    viewer, workspace = org["manager"], org["workspace"]
+    client = client_for(viewer)
+    path = dashboard(org)
+    original = client.get(path).data["tabs"]
+    permission = OrganizationPermission.objects.get(workspace=workspace, code="Dashboard.Personal.Manage")
+    denial = UserPermissionException.objects.create(workspace=workspace, user=viewer, permission=permission, effect="DENY")
+    limited = client.get(path).data
+    payload = {"tabs": limited["tabs"], "revision": limited["revision"]}
+    assert client.post(path + "widgets/", {**payload, "type": "note"}, format="json").status_code == 403
+    payload["tabs"][0]["widgets"] = []
+    saved = client.put(path, payload, format="json")
+    assert saved.status_code == 200
+    assert client.get(path).data["tabs"][0]["widgets"] == []
+    added = client.post(path + "widgets/", {**saved.data, "type": "unit-reports"}, format="json")
+    assert added.status_code == 201, added.data
+    assert [w["type"] for w in added.data["tabs"][0]["widgets"]] == ["unit-reports"]
+    confirmed = client.put(path, added.data, format="json")
+    assert confirmed.status_code == 200 and confirmed.data["revision"] == added.data["revision"]
+    denial.is_active = False
+    denial.save(update_fields=["is_active"])
+    restored = client.get(path).data["tabs"]
+    assert [w for t in restored for w in t["widgets"] if w["type"] != "unit-reports"] == [
+        w for t in original for w in t["widgets"] if w["type"] != "unit-reports"
+    ]
+
+
+def test_gallery_and_layout_writes_reject_unauthorized_report_widgets(org):
+    client = client_for(org["employee"])
+    path = dashboard(org)
+    layout = client.get(path).data
+    assert "unit-reports" not in {item["type"] for item in layout["gallery"]}
+    data = {"tabs": layout["tabs"], "revision": layout["revision"]}
+    assert client.post(path + "widgets/", {**data, "type": "unit-reports"}, format="json").status_code == 403
+    data["tabs"][0]["widgets"].append({"id": "injected", "type": "unit-reports"})
+    assert client.put(path, data, format="json").status_code == 403
 
 
 def test_employee_cannot_use_list_or_detail(org):

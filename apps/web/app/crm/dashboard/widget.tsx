@@ -7,6 +7,7 @@ import { useWidgetData } from "./api";
 import { DashboardCalendar } from "./calendar";
 import { EventsWidget } from "./events";
 import { TeamWidget } from "./team";
+import { UnitReportsWidget } from "./unit-reports";
 import { ReferredWidget } from "./referred-widget";
 import type { DashboardWidget } from "./types";
 import { dashboardNotes, NoteWidget } from "./notes";
@@ -41,6 +42,8 @@ export function WidgetContent({
     <ReferredWidget rows={Number(widget.config.rows || 8)} />
   ) : widget.type === "team-cards" ? (
     <TeamWidget />
+  ) : widget.type === "unit-reports" ? (
+    <UnitReportsWidget />
   ) : widget.type === "calendar" ? (
     <DashboardCalendar widget={widget} />
   ) : widget.type === "events" ? (

@@ -10,7 +10,21 @@ from rest_framework.response import Response
 
 from plane.app.services import daily_reports
 from plane.app.services.access_control import has_permission
-from plane.app.services.dashboard_layout import add_tab, add_widget, default_layout, gallery, make_tab, personal_layout, reset_layout, save_layout, shared_tabs, starter_widgets
+from plane.app.services.dashboard_layout import (
+    add_tab,
+    add_widget,
+    default_layout,
+    edit_report_cards,
+    gallery,
+    make_tab,
+    personal_layout,
+    reports_only_tab,
+    reset_layout,
+    save_layout,
+    shared_tabs,
+    starter_widgets,
+    visible_report_tabs,
+)
 from plane.app.services.dashboard_team import settings_for, save_team_settings, subordinate_units, team_cards, team_scope, validate_rules, color_for
 from plane.app.services.dashboard_widgets import widget_data
 from plane.app.services.work_calendar import calendar_zone
@@ -30,14 +44,21 @@ class DashboardEndpoint(EngineAPIView):
         can_unit_reports = has_permission(request.user, workspace, UNIT_REPORTS_PERMISSION, request=request)
         if not has_permission(request.user, workspace, "Dashboard.Personal.Manage", request=request):
             if can_unit_reports:
+                layout, _ = personal_layout(workspace, request.user)
                 return Response(
-                    {"tabs": [], "revision": 0, "can_unit_reports": True, "can_manage_personal": False},
+                    {
+                        "tabs": [reports_only_tab(layout)],
+                        "revision": layout.revision,
+                        "gallery": [item for item in gallery(request, workspace) if item["type"] == "unit-reports"],
+                        "can_unit_reports": True,
+                        "can_manage_personal": False,
+                    },
                     headers={"Cache-Control": "private, no-store"},
                 )
             raise PermissionDenied()
         config, added = personal_layout(workspace, request.user)
         can_team = has_permission(request.user, workspace, "Dashboard.Team.View", request=request)
-        tabs = config.tabs
+        tabs = visible_report_tabs(config.tabs, can_unit_reports)
         shared = shared_tabs(workspace, request.user)
         if not can_team:
             tabs = [{**tab, "widgets": [widget for widget in tab.get("widgets", []) if widget.get("type") != "team-cards"]} for tab in tabs]
@@ -54,6 +75,11 @@ class DashboardEndpoint(EngineAPIView):
 
     def put(self, request, slug):
         workspace = self.workspace(slug)
+        if not has_permission(request.user, workspace, "Dashboard.Personal.Manage", request=request):
+            row = edit_report_cards(
+                workspace, request.user, request.data.get("tabs"), request.data.get("revision"), request
+            )
+            return Response({"tabs": [reports_only_tab(row)], "revision": row.revision})
         row = save_layout(workspace, request.user, request.data.get("tabs"), request.data.get("revision"), request=request)
         return Response({"tabs": row.tabs, "revision": row.revision})
 
@@ -122,9 +148,12 @@ class DashboardRoleEndpoint(EngineAPIView):
         row = DashboardConfiguration.objects.filter(workspace=workspace, role=role).first()
         starter = make_tab("پیش‌فرض نقش")
         starter["widgets"] = starter_widgets()
+        can_unit_reports = has_permission(request.user, workspace, UNIT_REPORTS_PERMISSION, request=request)
         return Response({
-            "role": str(role.id), "tabs": row.tabs if row else [starter], "revision": row.revision if row else 0,
+            "role": str(role.id), "tabs": visible_report_tabs(row.tabs, can_unit_reports) if row else [starter],
+            "revision": row.revision if row else 0,
             "gallery": gallery(request, workspace),
+            "can_unit_reports": can_unit_reports,
             "can_team": has_permission(request.user, workspace, "Dashboard.Team.View", request=request),
             "can_manage_defaults": True,
         })
@@ -158,6 +187,19 @@ class DashboardWidgetCreateEndpoint(EngineAPIView):
     def post(self, request, slug, role_id=None):
         workspace = self.workspace(slug)
         role = get_object_or_404(OrganizationRole, workspace=workspace, id=role_id, is_active=True) if role_id else None
+        if (
+            not role
+            and request.data.get("type") == "unit-reports"
+            and not has_permission(request.user, workspace, "Dashboard.Personal.Manage", request=request)
+        ):
+            row = edit_report_cards(
+                workspace, request.user, request.data.get("tabs"), request.data.get("revision"), request, add=True
+            )
+            tab = reports_only_tab(row)
+            return Response(
+                {"tabs": [tab], "revision": row.revision, "widget_id": tab["widgets"][0]["id"], "tab_id": tab["id"]},
+                status=201,
+            )
         row, widget, tab = add_widget(
             workspace, request.user, request.data.get("type"), request.data.get("tab_id"),
             request.data.get("tabs"), request.data.get("revision"), role=role, request=request,

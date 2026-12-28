@@ -17,6 +17,7 @@ export type WidgetType =
   | "age"
   | "unassigned"
   | "team-cards"
+  | "unit-reports"
   | "assistant"
   | "referred-by-me";
 

@@ -31,7 +31,7 @@ export function DashboardWidgetSettings({
   const periodStartId = useId();
   const periodEndId = useId();
   const entity = String(widget.config.entity || "ticket");
-  const configurableSource = !["referred-by-me", "events", "assistant"].includes(widget.type);
+  const configurableSource = !["referred-by-me", "events", "assistant", "unit-reports"].includes(widget.type);
   const views = useQuery({
     queryKey: ["dashboard-views", slug, entity],
     enabled: Boolean(slug && entity) && configurableSource,
@@ -58,7 +58,7 @@ export function DashboardWidgetSettings({
     }
     set("filter", { field: filter?.field || "", op: filter?.op || "eq", value: filter?.value || "", [key]: value });
   }
-  if (widget.type === "events" || widget.type === "assistant")
+  if (widget.type === "events" || widget.type === "assistant" || widget.type === "unit-reports")
     return (
       <div className="dashboard-settings">
         <label>

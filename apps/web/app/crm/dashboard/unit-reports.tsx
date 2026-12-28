@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { ChevronLeft, ChevronRight, ClipboardList } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PersianDatePicker } from "@plane/ui";
 import { Link } from "react-router";
 import { AccessModal } from "../access/components";
@@ -103,14 +103,8 @@ export function UnitReportsWidget() {
     setSelected(undefined);
   };
   return (
-    <article className="dashboard-widget dashboard-unit-reports" aria-labelledby={`${id}-title`}>
+    <div className="dashboard-unit-reports">
       <div className="unit-reports-header">
-        <h2 id={`${id}-title`}>
-          <span className="dashboard-widget-icon" aria-hidden="true">
-            <ClipboardList size={17} />
-          </span>
-          گزارش روزانهٔ واحد
-        </h2>
         <div className="unit-reports-date">
           <Button
             variant="secondary"
@@ -199,6 +193,6 @@ export function UnitReportsWidget() {
         )}
       </div>
       {selected && <UnitReportDialog {...selected} onClose={() => setSelected(undefined)} />}
-    </article>
+    </div>
   );
 }

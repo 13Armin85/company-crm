@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CalendarCheck,
   Check,
+  ClipboardList,
   Copy,
   Expand,
   GripVertical,
@@ -34,7 +35,6 @@ import type { DashboardTab, DashboardWidget, WidgetType } from "./types";
 import { WidgetContent } from "./widget";
 import { DashboardWidgetSettings } from "./settings";
 import { dashboardPreviewRoles } from "./preview-roles";
-import { UnitReportsWidget } from "./unit-reports";
 import "../../../styles/dashboard.css";
 const duplicate = <T,>(value: T): T => structuredClone(value);
 const galleryGroup: Record<WidgetType, string> = {
@@ -53,6 +53,7 @@ const galleryGroup: Record<WidgetType, string> = {
   events: "زمان و تیم",
   absences: "زمان و تیم",
   "team-cards": "زمان و تیم",
+  "unit-reports": "زمان و تیم",
   links: "شخصی",
   note: "شخصی",
   assistant: "شاخص و نمودار",
@@ -63,6 +64,7 @@ const galleryPreview: Partial<Record<WidgetType, string>> = {
   progress: "۷۵٪",
   table: "☷ ☷ ☷",
   "team-cards": "● ● ●",
+  "unit-reports": "✓  ☷",
   workload: "▃▅▇",
   age: "۱ / ۳ / ۵",
   calendar: "۱ ۲ ۳",
@@ -82,6 +84,7 @@ const widgetIcons: Record<WidgetType, typeof LayoutDashboard> = {
   events: CalendarCheck,
   absences: CalendarDays,
   "team-cards": UsersRound,
+  "unit-reports": ClipboardList,
   activity: Activity,
   links: LayoutDashboard,
   note: LayoutDashboard,
@@ -267,7 +270,7 @@ export default function DashboardPage() {
       setTabs(duplicate(result.tabs));
       setRevision(result.revision);
       setActiveId(result.tab_id);
-      setConfiguredId(result.widget_id);
+      setConfiguredId(reportsOnly ? "" : result.widget_id);
       setGallery(false);
       toast("ویجت افزوده و ذخیره شد", "success");
     } catch (error) {
@@ -314,13 +317,7 @@ export default function DashboardPage() {
         onRetry={() => void dashboard.refetch()}
       />
     );
-  const showUnitReports = access?.can("Dashboard.UnitReports.View") && !roleId;
-  if (dashboard.data?.can_manage_personal === false)
-    return (
-      <main className="custom-dashboard" dir="rtl">
-        {showUnitReports && <UnitReportsWidget />}
-      </main>
-    );
+  const reportsOnly = dashboard.data?.can_manage_personal === false;
   return (
     <div className={`custom-dashboard ${editing ? "is-editing" : ""}`} dir="rtl">
       <header className="dashboard-hero">
@@ -359,7 +356,7 @@ export default function DashboardPage() {
               />
             </div>
           )}
-          {!roleId && !editing && !sharedActive && (
+          {!reportsOnly && !roleId && !editing && !sharedActive && (
             <Button
               variant="ghost"
               icon={RotateCcw}
@@ -398,7 +395,7 @@ export default function DashboardPage() {
           <div
             key={tab.id}
             className={`dashboard-tab ${!sharedActive && tab.id === activeId ? "active" : ""}`}
-            draggable={editing}
+            draggable={editing && !reportsOnly}
             onDragStart={(event) => event.dataTransfer.setData("dashboard-tab", tab.id)}
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => {
@@ -426,7 +423,7 @@ export default function DashboardPage() {
             >
               <span>{tab.title}</span>
             </button>
-            {editing && (
+            {editing && !reportsOnly && (
               <div className="dashboard-tab-tools">
                 <button
                   aria-label="تغییر نام تب"
@@ -461,7 +458,7 @@ export default function DashboardPage() {
             )}
           </div>
         ))}
-        {!sharedActive &&
+        {!reportsOnly && !sharedActive &&
           (addingTab ? (
             <div className="dashboard-new-tab">
               <input
@@ -504,7 +501,6 @@ export default function DashboardPage() {
         </div>
       )}
       {sharedActive && <p className="dashboard-shared-label">تب اشتراکی: {sharedActive.title} · فقط‌خواندنی</p>}
-      {showUnitReports && !sharedActive && <UnitReportsWidget />}
       {active && (
         <div className="dashboard-widget-grid">
           {active.widgets.map((widget) => {
@@ -512,13 +508,14 @@ export default function DashboardPage() {
             return (
               <article
                 key={widget.id}
+                aria-label={widget.title || widget.type}
                 data-widget-id={widget.id}
                 className={`dashboard-widget dashboard-widget-${widget.type} ${fullId === widget.id ? "dashboard-widget-full" : ""}`}
                 style={{
                   gridColumn: editing ? `span ${widget.w}` : `${widget.x + 1} / span ${widget.w}`,
                   gridRow: editing ? `span ${widget.h}` : `${widget.y + 1} / span ${widget.h}`,
                 }}
-                draggable={editing && !sharedActive}
+                draggable={editing && !sharedActive && !reportsOnly}
                 onDragStart={(event) => event.dataTransfer.setData("dashboard-widget", widget.id)}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={(event) => {
@@ -528,7 +525,7 @@ export default function DashboardPage() {
               >
                 <header>
                   <div>
-                    {editing && !sharedActive && <GripVertical size={17} />}
+                    {editing && !sharedActive && !reportsOnly && <GripVertical size={17} />}
                     <span className="dashboard-widget-icon" aria-hidden="true">
                       <WidgetIcon size={17} strokeWidth={1.9} />
                     </span>
@@ -540,7 +537,7 @@ export default function DashboardPage() {
                     {widget.locked && <small>قفل</small>}
                   </div>
                   <div>
-                    {!sharedActive && (
+                    {!sharedActive && !reportsOnly && (
                       <button aria-label="تنظیم ویجت" onClick={() => setConfiguredId(widget.id)}>
                         <Settings2 size={16} />
                       </button>
@@ -551,6 +548,8 @@ export default function DashboardPage() {
                         void client.invalidateQueries({ queryKey: ["dashboard-widget", slug, widget.id] });
                         if (widget.type === "team-cards")
                           void client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
+                        if (widget.type === "unit-reports")
+                          void client.invalidateQueries({ queryKey: ["dashboard-unit-reports", slug] });
                         if (widget.type === "events")
                           void client.invalidateQueries({ queryKey: ["work-event-widget", slug] });
                         if (widget.type === "calendar") {
@@ -569,7 +568,7 @@ export default function DashboardPage() {
                     >
                       {fullId === widget.id && widget.type === "note" ? <X size={16} /> : <Expand size={16} />}
                     </button>
-                    {editing && !sharedActive && roleId && (
+                    {editing && !sharedActive && roleId && widget.type !== "unit-reports" && (
                       <button
                         aria-label={widget.locked ? "باز کردن قفل ویجت" : "قفل کردن ویجت"}
                         onClick={() => modifyWidget(widget.id, (item) => ({ ...item, locked: !item.locked }))}
@@ -614,7 +613,7 @@ export default function DashboardPage() {
                       : undefined
                   }
                 />
-                {editing && !sharedActive && (
+                {editing && !sharedActive && !reportsOnly && (
                   <footer className="dashboard-resize">
                     <button
                       onClick={() => modifyWidget(widget.id, (item) => ({ ...item, w: Math.max(3, item.w - 3) }))}

@@ -10,6 +10,7 @@ from plane.db.models import DashboardConfiguration, OrganizationRole
 from .access_control import has_permission
 from .entity_records import emit_definition
 from .entity_schema import role_ids
+from .unit_reports import UNIT_REPORTS_PERMISSION
 
 
 WIDGETS = {
@@ -30,6 +31,7 @@ WIDGETS = {
     "age": "سن رکوردها",
     "unassigned": "رکوردهای بدون مسئول",
     "team-cards": "کارت‌های تیم",
+    "unit-reports": "گزارش روزانهٔ واحد",
     "assistant": "جست و جوی هوشمند",
 }
 
@@ -38,8 +40,73 @@ def gallery(request, workspace):
     from .assistant import enabled
 
     can_assistant = enabled(request, workspace)
-    return [{"type": kind, "title": title} for kind, title in WIDGETS.items()
-            if kind != "assistant" or can_assistant]
+    return [
+        {"type": kind, "title": title}
+        for kind, title in WIDGETS.items()
+        if (kind != "assistant" or can_assistant)
+        and (kind != "unit-reports" or has_permission(request.user, workspace, UNIT_REPORTS_PERMISSION, request=request))
+    ]
+
+
+def visible_report_tabs(tabs, can_unit_reports):
+    """A saved template or a shared tab cannot confer reporting access."""
+    if can_unit_reports:
+        return tabs
+    return [
+        {**tab, "widgets": [w for w in tab.get("widgets", []) if w["type"] != "unit-reports"]}
+        for tab in tabs
+    ]
+
+
+def reports_only_tab(layout):
+    """Expose just the report cards when personal dashboard management is denied."""
+    widgets = [
+        widget for tab in layout.tabs for widget in tab.get("widgets", [])
+        if widget["type"] == "unit-reports"
+    ]
+    return arrange_tabs([{"id": "reports", "title": "گزارش‌ها", "widgets": widgets}])[0]
+
+
+@transaction.atomic
+def edit_report_cards(workspace, user, tabs, revision, request, *, add=False):
+    """Keep the original tabs and every unrelated widget private and unmodified."""
+    if not has_permission(user, workspace, UNIT_REPORTS_PERMISSION, request=request):
+        raise PermissionDenied()
+    layout, _ = personal_layout(workspace, user)
+    current = reports_only_tab(layout)
+    if not isinstance(tabs, list) or len(tabs) != 1 or not isinstance(tabs[0], dict):
+        raise PermissionDenied()
+    if type(revision) is not int or revision != layout.revision:
+        raise ValidationError("داشبورد در دستگاه دیگری تغییر کرده است؛ دوباره بارگذاری کنید.")
+    if not add and tabs[0] == current:
+        # The gallery saves immediately. The editor can then submit the same layout.
+        return layout
+    if add:
+        if tabs[0] != current:
+            raise PermissionDenied()
+        if not layout.tabs:
+            layout.tabs = [make_tab()]
+        target = next((tab for tab in layout.tabs if len(tab.get("widgets", [])) < 50), None)
+        if not target:
+            raise ValidationError("فضای کافی برای افزودن ویجت وجود ندارد.")
+        widgets = target.setdefault("widgets", [])
+        widgets.append(make_widget("unit-reports", widgets))
+    else:
+        remaining = tabs[0].get("widgets", [])
+        if not isinstance(remaining, list) or len(remaining) >= len(current["widgets"]):
+            raise PermissionDenied()
+        retained = {w["id"] for w in remaining if isinstance(w, dict) and isinstance(w.get("id"), str)}
+        expected = [w for w in current["widgets"] if w["id"] in retained]
+        if tabs[0] != {**current, "widgets": expected}:
+            raise PermissionDenied()
+        for tab in layout.tabs:
+            tab["widgets"] = [
+                w for w in tab.get("widgets", []) if w["type"] != "unit-reports" or w["id"] in retained
+            ]
+    layout.tabs = arrange_tabs(layout.tabs)
+    layout.revision += 1
+    layout.save(update_fields=["tabs", "revision"])
+    return layout
 
 
 def validate_tabs(tabs, *, allow_locked=False):
@@ -132,9 +199,9 @@ def make_widget(kind, existing):
         "title": WIDGETS[kind],
         "x": 0,
         "y": max([widget.get("y", 0) + widget.get("h", 1) for widget in existing] or [0]),
-        "w": 12 if kind in {"team-cards", "table"} else 6,
-        "h": 5 if kind == "team-cards" else 3,
-        "config": {} if kind == "assistant" else {
+        "w": 12 if kind in {"team-cards", "table", "unit-reports"} else 6,
+        "h": 6 if kind == "unit-reports" else 5 if kind == "team-cards" else 3,
+        "config": {} if kind in {"assistant", "unit-reports"} else {
             "entity": "leave" if kind == "absences" else "ticket",
             "operation": "count",
             "chart": "bar",
@@ -155,6 +222,21 @@ def _copy_defaults(default):
             if default:
                 widget["origin"] = widget["id"]
     return tabs
+
+
+def _initialize_reports(tabs, workspace, user):
+    """Offer the former standalone report once, preserving each account's later removal."""
+    if not tabs or any(tab.get("unit_reports_initialized") for tab in tabs):
+        return False
+    if not has_permission(user, workspace, UNIT_REPORTS_PERMISSION):
+        return False
+    tabs[0]["unit_reports_initialized"] = True
+    if not any(w["type"] == "unit-reports" for t in tabs for w in t.get("widgets", [])):
+        target = next((tab for tab in tabs if len(tab.get("widgets", [])) < 50), None)
+        if target:
+            widgets = target.setdefault("widgets", [])
+            widgets.append(make_widget("unit-reports", widgets))
+    return True
 
 
 def _initial_tabs(workspace, user, default):
@@ -219,8 +301,9 @@ def personal_layout(workspace, user):
         config.inherited_revision = default.revision
         config.revision += 1
         config.save(update_fields=["tabs", "inherited_revision", "revision"])
+    initialized = _initialize_reports(config.tabs, workspace, user)
     arranged = arrange_tabs(config.tabs)
-    if arranged != config.tabs:
+    if initialized or arranged != config.tabs:
         config.tabs = arranged
         config.revision += 1
         config.save(update_fields=["tabs", "revision"])
@@ -235,7 +318,9 @@ def reset_layout(workspace, user, revision=None, request=None):
     if revision is not None and (type(revision) is not int or revision != row.revision):
         raise ValidationError("داشبورد در دستگاه دیگری تغییر کرده است؛ دوباره بارگذاری کنید.")
     default = default_layout(workspace, user)
-    row.tabs = arrange_tabs(_initial_tabs(workspace, user, default))
+    tabs = _initial_tabs(workspace, user, default)
+    _initialize_reports(tabs, workspace, user)
+    row.tabs = arrange_tabs(tabs)
     row.inherited_revision = default.revision if default else 0
     row.revision += 1
     row.save(update_fields=["tabs", "inherited_revision", "revision"])
@@ -250,7 +335,7 @@ def shared_tabs(workspace, user):
             share = tab.get("share", {})
             if str(user.id) in share.get("users", []) or roles.intersection(share.get("roles", [])):
                 result.append({"id": tab["id"], "title": tab["title"], "widgets": tab.get("widgets", []), "mode": share.get("mode", "read"), "owner": str(config.user_id)})
-    return result
+    return visible_report_tabs(result, has_permission(user, workspace, UNIT_REPORTS_PERMISSION)) if result else result
 
 
 @transaction.atomic
@@ -269,6 +354,13 @@ def save_layout(workspace, user, tabs, revision, *, role=None, request=None):
     if target and revision != target.revision:
         raise ValidationError("داشبورد در دستگاه دیگری تغییر کرده است؛ دوباره بارگذاری کنید.")
     clean = arrange_tabs(validate_tabs(tabs, allow_locked=True))
+    reports = [widget for tab in clean for widget in tab.get("widgets", []) if widget["type"] == "unit-reports"]
+    if reports and not has_permission(user, workspace, UNIT_REPORTS_PERMISSION, request=request):
+        raise PermissionDenied()
+    if any(widget.get("locked") for widget in reports):
+        raise ValidationError("ویجت گزارش روزانه باید قابل حذف باشد.")
+    if not role and clean and any(tab.get("unit_reports_initialized") for tab in target.tabs):
+        clean[0]["unit_reports_initialized"] = True
     if not role:
         defaults = default_layout(workspace, user)
         required = {w["id"] for tab in (defaults.tabs if defaults else []) for w in tab.get("widgets", []) if w.get("locked")}
@@ -336,6 +428,8 @@ def add_widget(workspace, user, kind, tab_id, tabs, revision, *, role=None, requ
     if kind not in WIDGETS:
         raise ValidationError("نوع ویجت معتبر نیست.")
     if kind == "team-cards" and not has_permission(user, workspace, "Dashboard.Team.View", request=request):
+        raise PermissionDenied()
+    if kind == "unit-reports" and not has_permission(user, workspace, UNIT_REPORTS_PERMISSION, request=request):
         raise PermissionDenied()
     if kind == "assistant":
         from .assistant import require_enabled
