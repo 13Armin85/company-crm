@@ -54,7 +54,7 @@ def remember_category(sender, instance, raw=False, **kwargs):
 def apply_ticket_lifecycle(sender, instance, created, raw=False, **kwargs):
     if raw:
         return
-    from plane.app.services.ticket_core import on_field_changes, on_saved
+    from plane.app.services.ticket_core import on_field_changes, on_saved, sync_ticket_revision, record
 
     changes = getattr(instance, "_t5_changes", {})
     if changes and not created:
@@ -64,7 +64,25 @@ def apply_ticket_lifecycle(sender, instance, created, raw=False, **kwargs):
         on_saved(instance, old, created)
     from plane.app.services.ticket_work_sessions import reconcile
 
-    reconcile(instance)
+    reconcile(
+        instance, activate=created or old != "unchanged" or "assignee_id" in getattr(instance, "_revision_changes", {})
+    )
+    sync_ticket_revision(instance)
+    native_status = "state_id" if instance.project_id else "status"
+    delta = getattr(instance, "_revision_changes", {}).get(native_status)
+    if delta:
+        from plane.app.services.ticket_batch_context import ticket_write_metadata
+
+        metadata = ticket_write_metadata.get() or {}
+        record(
+            instance,
+            instance.updated_by_id or instance.created_by_id,
+            "ticket.status_changed",
+            field=native_status,
+            before=delta[0],
+            after=delta[1],
+            reason=metadata.get("reason", "تغییر وضعیت تیکت"),
+        )
     for field in ("state_id", "status", *HISTORY_FIELDS):
         instance._original_values[field] = getattr(instance, field)
     instance._t5_changes = {}
@@ -76,10 +94,15 @@ from plane.db.models import IssueAssignee
 
 @receiver(post_save, sender=IssueAssignee)
 @receiver(post_delete, sender=IssueAssignee)
-def reconcile_assignment_sessions(sender, instance, raw=False, **kwargs):
+def reconcile_assignment_sessions(sender, instance, raw=False, created=False, **kwargs):
     if raw:
         return
     from plane.app.services.ticket_work_sessions import reconcile
 
     if Issue.objects.filter(pk=instance.issue_id).exists():
-        reconcile(instance.issue)
+        from plane.app.services.ticket_core import advance_ticket_revision
+
+        issue = instance.issue
+        if getattr(instance, "_assignment_changed", True):
+            advance_ticket_revision(issue)
+        reconcile(issue, activate=created)

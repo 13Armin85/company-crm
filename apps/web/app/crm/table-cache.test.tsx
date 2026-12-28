@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rollbackCachedWork, tableAccessScope, updateCachedWork } from "./table-cache";
+import { reconcileCachedWork, rollbackCachedWork, tableAccessScope, updateCachedWork } from "./table-cache";
 import { canKeepTablePage } from "./table-query";
 import { gridPinOffsets, gridSlots } from "@plane/ui";
 import { DataGrid } from "@plane/ui";
@@ -54,6 +54,28 @@ describe("table envelopes and access-scoped cache", () => {
       })
     ).toBe(false);
     expect(canKeepTablePage(key, "issues", "workspace", "mine", undefined, undefined, undefined, "other")).toBe(false);
+  });
+  it("rolls back only its fields when another mutation changes the same ticket", () => {
+    const before = [issueRow("first")];
+    const optimistic = updateCachedWork(before, "first", (row) => ({ ...row, status: "Done" }));
+    const concurrent = updateCachedWork(optimistic, "first", (row) => ({ ...row, priority: "High" }));
+    expect(rollbackCachedWork(concurrent, before, optimistic, "first")).toMatchObject([
+      { status: "Todo", priority: "High" },
+    ]);
+  });
+  it("rejects an older server response and accepts the final newer record", () => {
+    const latest = [{ ...issueRow("first"), revision: 5, status: "Done" as const }];
+    expect(reconcileCachedWork(latest, { ...issueRow("first"), revision: 4 })).toBe(latest);
+    expect(reconcileCachedWork(latest, { ...issueRow("first"), revision: 6, status: "Review" })).toMatchObject([
+      { revision: 6, status: "Review" },
+    ]);
+  });
+  it("restores the original value when two overlapping edits to the same field both fail", () => {
+    const before = [issueRow("first")];
+    const first = updateCachedWork(before, "first", (row) => ({ ...row, status: "Done" }));
+    const second = updateCachedWork(first, "first", (row) => ({ ...row, status: "Review" }));
+    const secondFailed = rollbackCachedWork(second, first, second, "first");
+    expect(rollbackCachedWork(secondFailed, before, first, "first")).toMatchObject([{ status: "Todo" }]);
   });
 });
 describe("horizontal virtual tracks", () => {

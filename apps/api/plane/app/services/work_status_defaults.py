@@ -4,7 +4,7 @@ from plane.db.models import State
 
 
 def add_project_defaults(schema, workspace):
-    from plane.utils.work_statuses import canonical_status
+    from plane.utils.work_statuses import state_status_code
 
     fields = [
         field
@@ -21,6 +21,6 @@ def add_project_defaults(schema, workspace):
         semantic = field["config"].get("condition_aliases", {}).get(str(value), value)
         defaults = {"": semantic}
         for state in states:
-            if canonical_status(state.name, state.group) == semantic:
+            if state_status_code(state) == semantic:
                 defaults.setdefault(str(state.project_id), str(state.id))
         field["config"]["scope_defaults"] = defaults

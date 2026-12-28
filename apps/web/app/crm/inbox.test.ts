@@ -2,6 +2,22 @@ import { describe, expect, it } from "vitest";
 import { mapNotification } from "./api";
 
 describe("notification presentation", () => {
+  it.each([
+    ["ticket_extension", "ticket", true],
+    ["workflow_extension", "ticket", true],
+    ["workflow_extension", "leave_request", false],
+  ])("opens extension details only for ticket notices (%s, %s)", (kind, entity, opensDetails) => {
+    const extensionId = "82c90ccc-26ff-45c8-a6e4-3d94b7f04d1d";
+    const item = mapNotification({
+      id: "extension-result",
+      title: "نتیجهٔ درخواست تمدید",
+      message_stripped: "درخواست تمدید شما تأیید شد.",
+      data: { crm_event: { kind, entity, extension_id: extensionId } },
+    });
+    expect(item.ticketExtensionId).toBe(opensDetails ? extensionId : undefined);
+    expect(item.description).toBe("درخواست تمدید شما تأیید شد.");
+  });
+
   it("distinguishes a priority update sent to an assignee from a new assignment", () => {
     const item = mapNotification({
       id: "assigned-update",

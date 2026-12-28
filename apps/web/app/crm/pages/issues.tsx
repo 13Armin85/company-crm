@@ -7,7 +7,13 @@ import { Navigate, useSearchParams } from "react-router";
 import { WORK_LIST_TABS } from "../work-list-tabs";
 import { selectedWorkGroup } from "../work-group-tabs";
 import { WorkTypeFilters } from "../work-type-filters";
-import { selectedTicketTypes, ticketTypeFilterParams, ticketTypeOptions, ticketTypeQueryValue } from "../ticket-types";
+import {
+  selectedTicketTypes,
+  ticketTypeFilterParams,
+  ticketTypeOptions,
+  ticketTypeQueryValue,
+  validTicketTypeSelection,
+} from "../ticket-types";
 import { useEngineCatalog } from "../engine/api";
 import { TableTabPicker, useHiddenTabs } from "../engine/table-tab-picker";
 import { TableColumnFilterContext } from "../engine/table-column-filter";
@@ -34,8 +40,12 @@ import { toFa } from "../utils";
 import { taskTableParams, useTasksTable } from "../table-hooks";
 import { useDebouncedValue, useTablePaging } from "../table-query";
 import { TablePagination } from "../table-pagination";
+import { StableTableFooter } from "../stable-table-footer";
 import { tableAccessScope } from "../table-cache";
 import { ErrorState } from "../error-state";
+import type { Issue } from "../types";
+
+const EMPTY_WORK: Issue[] = [];
 
 export default function IssuesPage() {
   return <WorkListPage />;
@@ -65,15 +75,16 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
     const actual = routerParams.toString();
     if (firstUrlSync.current) {
       firstUrlSync.current = false;
-      if (searchParams.toString() !== actual) setRouterParams(searchParams, { replace: true });
+      if (searchParams.toString() !== actual)
+        setRouterParams(searchParams, { replace: true, preventScrollReset: true });
     } else if (actual !== lastRouterParams.current) setLocalParams(routerParams);
     lastRouterParams.current = actual;
   }, [routerParams, searchParams, setRouterParams]);
   const setSearchParams = (next: URLSearchParams) => {
     setLocalParams(next);
-    setRouterParams(next);
+    setRouterParams(next, { preventScrollReset: true });
   };
-  const selectedTypes = useMemo(() => selectedTicketTypes(searchParams), [searchParams]);
+  const storedTypes = useMemo(() => selectedTicketTypes(searchParams), [searchParams]);
   const legacyGroup = searchParams.get("work_group");
   const workGroup =
     !searchParams.has("ticket_types") && (legacyGroup === "tickets" || legacyGroup === "administrative")
@@ -81,6 +92,13 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
       : undefined;
   const catalog = useEngineCatalog();
   const ticketTypes = useMemo(() => ticketTypeOptions(catalog.data?.entities ?? []), [catalog.data?.entities]);
+  const selectedTypes = useMemo(
+    () => (catalog.data ? validTicketTypeSelection(storedTypes, ticketTypes) : storedTypes),
+    [catalog.data, storedTypes, ticketTypes]
+  );
+  const invalidTypes = Boolean(
+    catalog.data && storedTypes?.length && JSON.stringify(selectedTypes) !== JSON.stringify(storedTypes)
+  );
   const shownTypes =
     workGroup === "administrative"
       ? ["ticket-administrative"]
@@ -210,7 +228,35 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
     countsOnly: true,
     enabled: (personal ? Boolean(access) : canViewAll) && filterOpen && !deadlineFilterError(draft),
   });
-  const filtered = table.data?.rows ?? [];
+  const filtered = table.data?.rows ?? EMPTY_WORK;
+  const displayScope = JSON.stringify([storageKey, tableAccessScope(currentUser?.id, access), scope]);
+  const lastPage = useRef<{ scope: string; rows: Issue[] } | null>(null);
+  useEffect(() => {
+    if (table.data) lastPage.current = { scope: displayScope, rows: table.data.rows };
+    else if (lastPage.current?.scope !== displayScope) lastPage.current = null;
+  }, [displayScope, table.data]);
+  // Keep the previous geometry while a new filter loads, but mask its contents
+  // and interactions. Never retain rows across account/permission boundaries.
+  const retained = lastPage.current?.scope === displayScope ? lastPage.current.rows : EMPTY_WORK;
+  const displayRows = table.data?.rows ?? (table.isFetching && !table.error ? retained : EMPTY_WORK);
+  const pendingRows = !table.data && table.isFetching;
+  const exportParams = useMemo(
+    () =>
+      taskTableParams({
+        ticketTypes: selectedTypes ?? undefined,
+        workGroup,
+        dashboardFilter,
+        dashboardView,
+        view: scope,
+        tab: activeTab,
+        unifiedTabs: true,
+        columnFilters,
+        q: search,
+        filters,
+        today,
+      }),
+    [selectedTypes, workGroup, dashboardFilter, dashboardView, scope, activeTab, columnFilters, search, filters, today]
+  );
   const counts = counters.data?.tab_counts ?? {};
   const loading = table.isLoading;
   const pager = (
@@ -341,6 +387,14 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
   if (!personal && !canViewAll) return <Navigate to="/my-work" replace />;
   return (
     <div className={personal ? "my-work-page" : "issues-page"}>
+      {invalidTypes && (
+        <p role="status" className="text-sm text-custom-text-200">
+          بعضی نوع‌های ذخیره‌شده غیرفعال یا حذف شده‌اند؛ فیلتر با نوع‌های معتبر اجرا می‌شود.
+          <Button variant="ghost" onClick={() => setSearchParams(ticketTypeFilterParams(searchParams, selectedTypes))}>
+            اصلاح فیلتر ذخیره‌شده
+          </Button>
+        </p>
+      )}
       <section className="panel work-list-panel" aria-label={personal ? "فهرست کارهای من" : "فهرست کارها"}>
         <div className="work-list-top">
           <div className="work-list-title">
@@ -437,33 +491,30 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
               }}
             />
           )}
-          {loading ? (
-            <Skeleton rows={7} />
-          ) : table.error ? (
-            <ErrorState message="دریافت کارها انجام نشد." onRetry={() => void table.refetch()} />
-          ) : view === "list" ? (
-            <div className="table-card issue-list-card">
-              <TableColumnFilterContext.Provider value={columnFilterContext}>
-                <WorkTable
-                  issues={filtered}
-                  code={personal ? "task" : "ticket"}
-                  personal={personal}
-                  exportParams={taskTableParams({
-                    ticketTypes: selectedTypes ?? undefined,
-                    workGroup,
-                    ...drilldown,
-                    view: scope,
-                    tab: activeTab,
-                    unifiedTabs: true,
-                    columnFilters,
-                    q: search,
-                    filters,
-                    today,
-                  })}
-                />
-              </TableColumnFilterContext.Provider>
-              {pager}
+          {table.error && <ErrorState message="دریافت کارها انجام نشد." onRetry={() => void table.refetch()} />}
+          {view === "list" ? (
+            <div className="table-card issue-list-card" aria-busy={table.isFetching}>
+              <p role="status" className="work-table-fetch-status text-sm text-custom-text-200">
+                {table.isFetching ? "در حال دریافت کارها…" : "\u00a0"}
+              </p>
+              <div
+                aria-hidden={pendingRows || undefined}
+                inert={pendingRows}
+                style={{ visibility: pendingRows ? "hidden" : undefined }}
+              >
+                <TableColumnFilterContext.Provider value={columnFilterContext}>
+                  <WorkTable
+                    issues={displayRows}
+                    code={personal ? "task" : "ticket"}
+                    personal={personal}
+                    exportParams={exportParams}
+                  />
+                </TableColumnFilterContext.Provider>
+                <StableTableFooter>{pager}</StableTableFooter>
+              </div>
             </div>
+          ) : loading ? (
+            <Skeleton rows={7} />
           ) : (
             <>
               <p className="kanban-scroll-hint">

@@ -2,7 +2,8 @@ import { visibleFormLayout } from "./form-layout";
 import { changedCreationScope, creationFormValues } from "./form-defaults";
 import { DurationInput } from "../ticket/duration-input";
 import { durationError } from "../ticket/duration";
-import { reconcileReadonlyFields } from "./record-sync";
+import { reconcileReadonlyFields, recordChanges, mergeRecordChanges } from "./record-sync";
+import { isAxiosError } from "axios";
 import { ErrorNotice, ErrorState } from "../error-state";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
@@ -197,7 +198,12 @@ export function EngineRecordForm({
     [readyKey, setReadyKey] = useState("");
   // Values and revision the form was loaded from: an external change (e.g. a workflow step)
   // reloads an untouched form instead of making it look edited.
-  const [baseline, setBaseline] = useState<{ values: FormValues; revision?: number }>({ values: {} });
+  const [baseline, setBaseline] = useState<{
+    values: FormValues;
+    revision?: number;
+    relations: Record<string, LinkEntry[]>;
+  }>({ values: {}, relations: {} });
+  const [showServerVersion, setShowServerVersion] = useState(false);
   const [savedWithWarning, setSavedWithWarning] = useState<EngineRecord | null>(null);
   const [links, setLinks] = useState<Record<string, LinkEntry[]>>({});
   const [quickCreate, setQuickCreate] = useState<SchemaField | null>(null);
@@ -209,7 +215,9 @@ export function EngineRecordForm({
   const dirty =
     readyKey === key &&
     (JSON.stringify(values) !== JSON.stringify(baseline.values) ||
+      JSON.stringify(links) !== JSON.stringify(baseline.relations) ||
       (code === "ticket" && !id && (Number(durationDays) !== 0 || Number(durationHours) !== 0)));
+  const serverChanged = Boolean(id && dirty && record && record.revision !== baseline.revision);
   useEffect(() => {
     if (!schema || (id && !record)) return;
     const loaded = record ? { ...schema.defaults, ...record.values } : creationFormValues(schema, initialValues);
@@ -227,7 +235,8 @@ export function EngineRecordForm({
       return;
     }
     setValues(loaded);
-    setBaseline({ values: loaded, revision: record?.revision });
+    setBaseline({ values: loaded, revision: record?.revision, relations: record?.relation_data || {} });
+    setShowServerVersion(false);
     setLinks(record?.relation_data || {});
     setReadyKey(key);
     setErrors({});
@@ -253,6 +262,16 @@ export function EngineRecordForm({
   const failure = schemaQuery.error || recordQuery.error || mutation.error;
   if (schemaQuery.isLoading || (id && recordQuery.isLoading) || (readyKey !== key && !failure))
     return <Skeleton rows={4} />;
+  if (
+    [schemaQuery.error, recordQuery.error].some(
+      (error) => isAxiosError(error) && [401, 403, 404].includes(error.response?.status || 0)
+    )
+  )
+    return (
+      <ErrorState
+        message={errorMessage(schemaQuery.error || recordQuery.error, "دسترسی به این رکورد دیگر برقرار نیست.")}
+      />
+    );
   if (!schema)
     return <ErrorState message={errorMessage(failure, "فرم منتشرشده دریافت نشد. دوباره صفحه را بارگذاری کنید.")} />;
   function relationData() {
@@ -261,7 +280,7 @@ export function EngineRecordForm({
         .filter(
           (field) =>
             linkFieldsOf(field).length &&
-            (!id || JSON.stringify(linkEntries(field)) !== JSON.stringify(record?.relation_data?.[field.code] || []))
+            (!id || JSON.stringify(linkEntries(field)) !== JSON.stringify(baseline.relations[field.code] || []))
         )
         .map((field) => [field.code, linkEntries(field)])
     );
@@ -273,7 +292,7 @@ export function EngineRecordForm({
         className="engine-record-form"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (!canEdit || mutation.isPending) return;
+          if (!canEdit || mutation.isPending || serverChanged) return;
           const invalid = validateRecordEdit(schema, values, id ? baseline.values : undefined);
           if (code === "ticket" && !id && !phoneTicket) {
             const durationMessage = durationError(durationDays, durationHours, true);
@@ -293,13 +312,14 @@ export function EngineRecordForm({
             }
           }
           for (const field of relationFields) {
-            if (id && JSON.stringify(linkEntries(field)) === JSON.stringify(record?.relation_data?.[field.code] || []))
+            if (id && JSON.stringify(linkEntries(field)) === JSON.stringify(baseline.relations[field.code] || []))
               continue;
             const message = missingLinkData(linkFieldsOf(field), linkEntries(field));
             if (message && !invalid[field.code]) invalid[field.code] = message;
           }
           setErrors(invalid);
           if (Object.keys(invalid).length) return;
+          const localChanges = id ? recordChanges(values, baseline.values) : values;
           const payload = Object.fromEntries(
             schema.fields
               .filter(
@@ -310,11 +330,10 @@ export function EngineRecordForm({
                   fieldVisible(f, values, schema) &&
                   f.kind !== "computed" &&
                   !f.config.readonly &&
-                  (id
-                    ? JSON.stringify(values[f.code]) !== JSON.stringify(record?.values[f.code])
-                    : values[f.code] !== undefined)
+                  Object.hasOwn(localChanges, f.code) &&
+                  localChanges[f.code] !== undefined
               )
-              .map((f) => [f.code, values[f.code]])
+              .map((f) => [f.code, localChanges[f.code]])
           );
           try {
             const result = (await mutation.mutateAsync({
@@ -326,7 +345,7 @@ export function EngineRecordForm({
                   ? { target_duration: { days: Number(durationDays), hours: Number(durationHours) } }
                   : {}),
                 ...(relationData() ? { relation_data: relationData() } : {}),
-                ...(id ? { revision: record?.revision } : {}),
+                ...(id ? { revision: baseline.revision } : {}),
                 ...(subtype ? { subtype } : {}),
               },
             })) as EngineRecord;
@@ -336,12 +355,55 @@ export function EngineRecordForm({
             else onSaved?.(result);
           } catch (error) {
             setErrors(fieldErrors(error));
+            if (isAxiosError(error) && error.response?.status === 409) await recordQuery.refetch();
           }
         }}
       >
         <ErrorNotice
           message={failure && errorMessage(failure, "ذخیره انجام نشد؛ مقادیر و دسترسی خود را بررسی کنید.")}
         />
+        {serverChanged && record && (
+          <section className="engine-preview" aria-label="تعارض نسخهٔ رکورد">
+            <p role="alert">
+              این رکورد در سرور تغییر کرده است. تغییرات شما حفظ شده‌اند؛ پیش از ذخیره، نسخهٔ جدید را بررسی و ادغام کنید.
+            </p>
+            <Button variant="secondary" onClick={() => setShowServerVersion(!showServerVersion)}>
+              {showServerVersion ? "بستن نسخهٔ سرور" : "مشاهدهٔ نسخهٔ جدید سرور"}
+            </Button>
+            {showServerVersion && (
+              <SchemaDrivenForm
+                schema={entityDisplaySchema(schema)}
+                values={{ ...schema.defaults, ...record.values }}
+                onChange={() => {}}
+                disabled
+                {...transport}
+              />
+            )}
+            <Button
+              variant="secondary"
+              disabled={mutation.isPending || !canEdit}
+              onClick={() => {
+                const incoming = { ...schema.defaults, ...record.values };
+                const editedLinks = Object.fromEntries(
+                  relationFields
+                    .filter(
+                      (field) =>
+                        JSON.stringify(linkEntries(field)) !== JSON.stringify(baseline.relations[field.code] || [])
+                    )
+                    .map((field) => [field.code, linkEntries(field)])
+                );
+                setValues(mergeRecordChanges(values, baseline.values, incoming));
+                setLinks({ ...record.relation_data, ...editedLinks });
+                setBaseline({ values: incoming, revision: record.revision, relations: record.relation_data || {} });
+                setErrors({});
+                setShowServerVersion(false);
+                mutation.reset();
+              }}
+            >
+              ادغام تغییرات من با نسخهٔ جدید
+            </Button>
+          </section>
+        )}
         <DuplicateFeedback details={duplicateDetails(mutation.error)} />
         {savedWithWarning && (
           <>
@@ -423,7 +485,7 @@ export function EngineRecordForm({
         )}
         <footer className="engine-form-footer">
           {canEdit && (
-            <Button type="submit" disabled={mutation.isPending || Boolean(savedWithWarning)}>
+            <Button type="submit" disabled={mutation.isPending || Boolean(savedWithWarning) || serverChanged}>
               {mutation.isPending ? (
                 "در حال ذخیره…"
               ) : (

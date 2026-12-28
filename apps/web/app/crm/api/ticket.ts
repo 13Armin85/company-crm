@@ -6,7 +6,7 @@ import type { WorkingClock } from "../types";
 import { api, toastError, toastSuccess, unwrap, useSlug } from "./client";
 
 export type DeadlineState = "none" | "not_started" | "running" | "near_due" | "overdue" | "closed" | "paused";
-export type WorkCategory = "todo" | "in_progress" | "done";
+export type WorkCategory = "todo" | "in_progress" | "done" | "unknown";
 export type CalendarSource = "person" | "exception" | "team" | "company" | null;
 
 export interface TicketExtension {
@@ -114,6 +114,7 @@ export interface TicketStatusOption {
 export interface TicketCard {
   phone_period?: { date: string | null; from: string | null; to: string | null } | null;
   id: string;
+  revision?: number;
   progress_percent?: number;
   due_date?: string | null;
   title?: string;
@@ -223,7 +224,7 @@ function useTicketMutation<TBody, TResult = unknown>(
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["ticket-core", slug, id] });
       void client.invalidateQueries({ queryKey: ["ticket-history", slug, id] });
-      void client.invalidateQueries({ queryKey: ["entity-engine"] });
+      void client.invalidateQueries({ queryKey: ["entity-engine", slug] });
       void client.invalidateQueries({ queryKey: ["issues", slug] });
       void client.invalidateQueries({ queryKey: ["task-history", slug] });
       void client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
@@ -234,7 +235,10 @@ function useTicketMutation<TBody, TResult = unknown>(
       void client.invalidateQueries({ queryKey: ["ticket-action-center", slug] });
       toastSuccess(messages.success);
     },
-    onError: (error) => toastError(error, messages.error),
+    onError: (error) => {
+      void client.invalidateQueries({ queryKey: ["ticket-core", slug, id] });
+      toastError(error, messages.error);
+    },
   });
 }
 
@@ -268,19 +272,17 @@ export function useChangeTicketStatus(id: string) {
   const slug = useSlug() ?? "";
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ field, value }: { field: string; value: string }) => {
+    mutationFn: async ({ field, value, revision }: { field: string; value: string; revision?: number }) => {
       const path = `/api/workspaces/${slug}/engine/entities/ticket/records/${id}/`;
-      const record = (await api.get<{ revision: number }>(path)).data;
-      return (await api.patch(path, { revision: record.revision, values: { [field]: value } })).data;
+      return (await api.patch(path, { revision, values: { [field]: value } })).data;
     },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["ticket-core", slug, id] });
       void client.invalidateQueries({ queryKey: ["ticket-history", slug, id] });
-      void client.invalidateQueries({ queryKey: ["entity-engine"] });
+      void client.invalidateQueries({ queryKey: ["entity-engine", slug] });
       void client.invalidateQueries({ queryKey: ["issues", slug] });
       void client.invalidateQueries({ queryKey: ["task-history", slug] });
       void client.invalidateQueries({ queryKey: ["dashboard-team", slug] });
-      void client.invalidateQueries({ queryKey: ["issues"] });
       toastSuccess("وضعیت تغییر کرد");
     },
     onError: (error) => toastError(error, "تغییر وضعیت انجام نشد"),
@@ -324,6 +326,7 @@ export const useReferTicket = (id: string) =>
   useTicketMutation<{
     user_id: string;
     reason: string;
+    revision?: number;
     workflow_transition?: string;
     status?: string;
     due_date?: string | null;
@@ -340,6 +343,7 @@ export const useReferTicket = (id: string) =>
 export const useRespondReferral = (id: string) =>
   useTicketMutation<{
     action: "accept" | "reject" | "forward";
+    revision?: number;
     reason?: string;
     user_id?: string;
     workflow_transition?: string;

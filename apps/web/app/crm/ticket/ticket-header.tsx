@@ -79,8 +79,7 @@ export function TicketHeader({
     [
       "refer_with_deadline",
       "انتخاب مهلت و ارجاع",
-      !card.read_only &&
-        card.can.refer &&
+      card.can.refer &&
         card.can.refer_with_deadline === true &&
         (!card.active_referral || card.can.replace_referral === true),
     ],
@@ -103,7 +102,10 @@ export function TicketHeader({
                 aria-describedby={!status.can_change ? `status-why-${card.id}` : undefined}
                 value={status.current ?? ""}
                 disabled={!status.can_change || change.isPending}
-                onChange={(event) => status.field && change.mutate({ field: status.field, value: event.target.value })}
+                onChange={(event) =>
+                  status.field &&
+                  change.mutate({ field: status.field, value: event.target.value, revision: card.revision })
+                }
               >
                 {status.options.map((option) => (
                   <option key={option.id} value={option.id}>
@@ -118,7 +120,7 @@ export function TicketHeader({
               )}
             </label>
           )}
-          {!card.read_only && card.can.refer && (!card.active_referral || card.can.replace_referral) && (
+          {card.can.refer && (!card.active_referral || card.can.replace_referral) && (
             <Button icon={Share2} onClick={() => onAction("refer")}>
               ارجاع
             </Button>

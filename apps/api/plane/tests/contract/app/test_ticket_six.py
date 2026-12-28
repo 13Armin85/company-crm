@@ -85,9 +85,7 @@ def relation(engine, left, right, **changes):
     ],
 )
 def test_uniqueness_normalizes_all_required_forms(engine, a, b):
-    entity, _ = make_entity(
-        engine, [{"code": "national_id", "title": "کد ملی", "kind": "short_text"}]
-    )
+    entity, _ = make_entity(engine, [{"code": "national_id", "title": "کد ملی", "kind": "short_text"}])
     post(
         engine,
         "entities/sample/unique-rules/",
@@ -138,9 +136,7 @@ def test_independent_and_composite_groups_and_empty_values(engine):
 
 def test_warn_allows_creation_and_inactive_match_is_labelled(engine):
     entity, _ = make_entity(engine)
-    rule = post(
-        engine, "entities/sample/unique-rules/", {"fields": ["title"], "mode": "warn"}
-    )
+    rule = post(engine, "entities/sample/unique-rules/", {"fields": ["title"], "mode": "warn"})
     first = create_record(engine, entity, {"title": "تکرار"})
     EntityRecord.objects.filter(id=first["id"]).update(is_active=False)
     second = create_record(engine, entity, {"title": "تکرار"})
@@ -172,12 +168,7 @@ def test_numbering_sequence_padding_delete_and_prefix_changes(engine):
         "TT001922",
         "TT001923",
     ]
-    assert (
-        client.delete(
-            endpoint(workspace, f"entities/sample/records/{records[1]['id']}/")
-        ).status_code
-        == 204
-    )
+    assert client.delete(endpoint(workspace, f"entities/sample/records/{records[1]['id']}/")).status_code == 204
     response = client.patch(
         endpoint(workspace, f"entities/sample/numbering-rules/{rule['id']}/"),
         {"prefix": "SP"},
@@ -186,9 +177,7 @@ def test_numbering_sequence_padding_delete_and_prefix_changes(engine):
     assert response.status_code == 200, response.data
     last = create_record(engine, entity, {"title": "چهارم"})
     assert last["values"]["ticket_number"] == "SP001924"
-    original = client.get(
-        endpoint(workspace, f"entities/sample/records/{records[0]['id']}/")
-    )
+    original = client.get(endpoint(workspace, f"entities/sample/records/{records[0]['id']}/"))
     assert original.data["values"]["ticket_number"] == "TT001921"
     response = client.patch(
         endpoint(workspace, f"entities/sample/numbering-rules/{rule['id']}/"),
@@ -217,9 +206,7 @@ def test_multiple_numbered_columns_and_confirmed_backfill(engine):
     result = query(
         engine,
         entity,
-        spec(
-            "title", "serial", filter={"field": "serial", "op": "eq", "value": "TT1922"}
-        ),
+        spec("title", "serial", filter={"field": "serial", "op": "eq", "value": "TT1922"}),
     )
     assert result.status_code == 200, result.data
     assert result.data["count"] == 1
@@ -242,9 +229,7 @@ def test_backfill_token_cannot_be_reused_after_data_or_settings_change(engine):
         {**settings, "confirmation_token": preview["confirmation_token"]},
         400,
     )
-    assert not FieldDefinition.objects.filter(
-        workspace=engine[0], code="serial"
-    ).exists()
+    assert not FieldDefinition.objects.filter(workspace=engine[0], code="serial").exists()
 
 
 def test_hidden_from_form_preserves_query_export_and_summary_but_blocks_writes(engine):
@@ -274,17 +259,10 @@ def test_hidden_from_form_preserves_query_export_and_summary_but_blocks_writes(e
     create_record(engine, entity, {"title": "API", "amount": "10"}, 403)
     result = query(engine, entity, spec("title", "amount"))
     assert result.status_code == 200, result.data
-    assert (
-        next(row for row in result.data["results"] if row["id"] == old["id"])["values"][
-            "amount"
-        ]
-        == "120"
-    )
+    assert next(row for row in result.data["results"] if row["id"] == old["id"])["values"]["amount"] == "120"
     entity.view_settings = {"summary": [{"field": "amount"}]}
     entity.save()
-    summary = client.get(
-        endpoint(workspace, f"entities/sample/records/{old['id']}/summary/")
-    )
+    summary = client.get(endpoint(workspace, f"entities/sample/records/{old['id']}/summary/"))
     assert summary.status_code == 200, summary.data
     assert summary.data["fields"][0]["config"]["readonly"]
     response = client.delete(endpoint(workspace, f"definitions/fields/{field.id}/"))
@@ -359,9 +337,7 @@ def test_personal_default_is_server_owned_and_official_stays_independent(engine)
 def test_personal_view_limit_enforced_by_api(engine):
     workspace, _, client = engine
     entity, _ = make_entity(engine)
-    response = client.put(
-        endpoint(workspace, "settings/"), {"personal_view_limit": 1}, format="json"
-    )
+    response = client.put(endpoint(workspace, "settings/"), {"personal_view_limit": 1}, format="json")
     assert response.status_code == 200, response.data
     post(engine, "entities/sample/views/", {"name": "من", "definition": spec("title")})
     post(
@@ -372,9 +348,7 @@ def test_personal_view_limit_enforced_by_api(engine):
     )
 
 
-@pytest.mark.parametrize(
-    "kind", ["one_to_one", "one_to_many", "many_to_one", "many_to_many"]
-)
+@pytest.mark.parametrize("kind", ["one_to_one", "one_to_many", "many_to_one", "many_to_many"])
 def test_relation_is_bidirectional_and_backend_enforces_cardinality(engine, kind):
     workspace, _, client = engine
     left, _ = make_entity(engine, code="left")
@@ -396,9 +370,7 @@ def test_saved_view_losing_filtered_field_fails_closed_without_breaking_the_tabl
 ):
     workspace, actor, client = engine
     role = OrganizationRole.objects.create(workspace=workspace, name="دسترسی موقت مبلغ")
-    grant = UserOrganizationRole.objects.create(
-        workspace=workspace, user=actor, role=role
-    )
+    grant = UserOrganizationRole.objects.create(workspace=workspace, user=actor, role=role)
     entity, _ = make_entity(
         engine,
         [
@@ -424,7 +396,24 @@ def test_saved_view_losing_filtered_field_fails_closed_without_breaking_the_tabl
             ),
         },
     )
+    # The default engine fixture is an administrator. This regression requires
+    # an ordinary viewer: administrators intentionally bypass field role ACLs.
+    from plane.db.models import RolePermission, OrganizationPermission, WorkspaceMember
+
+    basic = OrganizationRole.objects.create(workspace=workspace, name="View sample only")
+    UserOrganizationRole.objects.create(workspace=workspace, user=actor, role=basic)
+    permission, _ = OrganizationPermission.objects.get_or_create(
+        workspace=workspace, code="Page.sample.View", defaults={"name": "View sample"}
+    )
+    RolePermission.objects.create(role=basic, permission=permission)
+    UserOrganizationRole.objects.filter(workspace=workspace, user=actor, role__system_key="admin").update(
+        is_active=False
+    )
+    WorkspaceMember.objects.filter(workspace=workspace, member=actor).update(role=15)
     grant.delete()
+    from plane.app.services.entity_schema import role_ids
+    assert not role_ids(actor, workspace).administrator
+    assert str(role.pk) not in role_ids(actor, workspace)
     saved = client.get(endpoint(workspace, "entities/sample/views/"))
     visible = next(item for item in saved.data["results"] if item["id"] == view["id"])
     result = client.post(
@@ -444,12 +433,8 @@ def test_related_selector_attaches_multiple_targets_atomically(engine):
     right, _ = make_entity(engine, code="right")
     rule = relation(engine, left, right, kind="many_to_many")
     source = create_record(engine, left, {"title": "مبدأ"})
-    targets = [
-        create_record(engine, right, {"title": title}) for title in ["اول", "دوم"]
-    ]
-    path = endpoint(
-        workspace, f"entities/left/records/{source['id']}/related/{rule['left_field']}/"
-    )
+    targets = [create_record(engine, right, {"title": title}) for title in ["اول", "دوم"]]
+    path = endpoint(workspace, f"entities/left/records/{source['id']}/related/{rule['left_field']}/")
     invalid = client.post(
         path,
         {
@@ -471,9 +456,7 @@ def test_related_selector_attaches_multiple_targets_atomically(engine):
         format="json",
     )
     assert attached.status_code == 200, attached.data
-    assert set(attached.data["values"][rule["left_field"]]) == {
-        target["id"] for target in targets
-    }
+    assert set(attached.data["values"][rule["left_field"]]) == {target["id"] for target in targets}
     assert client.get(path).data["count"] == 2
 
 
@@ -483,14 +466,8 @@ def test_relation_delete_block_cannot_be_bypassed_with_confirm(engine):
     right, _ = make_entity(engine, code="right")
     rule = relation(engine, left, right)
     target = create_record(engine, right, {"title": "مقصد"})
-    first = create_record(
-        engine, left, {"title": "اول", rule["left_field"]: [target["id"]]}
-    )
-    response = client.delete(
-        endpoint(
-            workspace, f"entities/right/records/{target['id']}/?confirm_relations=true"
-        )
-    )
+    first = create_record(engine, left, {"title": "اول", rule["left_field"]: [target["id"]]})
+    response = client.delete(endpoint(workspace, f"entities/right/records/{target['id']}/?confirm_relations=true"))
     assert response.status_code == 400, response.data
     response = client.patch(
         endpoint(workspace, f"relations/{rule['id']}/"),
@@ -498,29 +475,18 @@ def test_relation_delete_block_cannot_be_bypassed_with_confirm(engine):
         format="json",
     )
     assert response.status_code == 200, response.data
-    response = client.delete(
-        endpoint(
-            workspace, f"entities/right/records/{target['id']}/?confirm_relations=true"
-        )
-    )
+    response = client.delete(endpoint(workspace, f"entities/right/records/{target['id']}/?confirm_relations=true"))
     assert response.status_code == 204, response.data
-    left_record = client.get(
-        endpoint(workspace, f"entities/left/records/{first['id']}/")
-    )
+    left_record = client.get(endpoint(workspace, f"entities/left/records/{first['id']}/"))
     assert left_record.data["values"][rule["left_field"]] == []
 
 
 def test_lookup_uses_live_related_values_and_aggregations(engine):
     workspace, _, client = engine
     left, _ = make_entity(engine, code="left")
-    right, _ = make_entity(
-        engine, [{"code": "amount", "title": "مبلغ", "kind": "money"}], code="right"
-    )
+    right, _ = make_entity(engine, [{"code": "amount", "title": "مبلغ", "kind": "money"}], code="right")
     rule = relation(engine, left, right, kind="many_to_many")
-    targets = [
-        create_record(engine, right, {"title": str(i), "amount": str(i)})
-        for i in [10, 20]
-    ]
+    targets = [create_record(engine, right, {"title": str(i), "amount": str(i)}) for i in [10, 20]]
     first = create_record(
         engine,
         left,
@@ -576,9 +542,7 @@ def test_form_designer_includes_page_forms_and_core_field_is_locked(engine):
     assert response.status_code == 400, response.data
     users = client.get(endpoint(workspace, "surfaces/users/"))
     for code in ["username", "password", "email", "role_ids"]:
-        assert next(
-            field for field in users.data["native_fields"] if field["code"] == code
-        )["locked"]
+        assert next(field for field in users.data["native_fields"] if field["code"] == code)["locked"]
 
 
 def test_user_and_unit_are_real_native_entities_and_never_return_passwords(engine):
@@ -598,12 +562,7 @@ def test_user_and_unit_are_real_native_entities_and_never_return_passwords(engin
         },
     )
     assert "user_password" not in created["values"]
-    assert (
-        EntityRecord.objects.get(entity=user_entity, source_id=actor.id).data[
-            "employee_number"
-        ]
-        == "EM50"
-    )
+    assert EntityRecord.objects.get(entity=user_entity, source_id=actor.id).data["employee_number"] == "EM50"
     assert created["values"]["employee_number"] == "EM51"
     from plane.db.models import User
 
@@ -612,15 +571,11 @@ def test_user_and_unit_are_real_native_entities_and_never_return_passwords(engin
     result = query(engine, user_entity, spec("user_name", "user_email", "user_roles"))
     assert result.status_code == 200, result.data
     assert created["id"] in [row["id"] for row in result.data["results"]]
-    assert not EntityEvent.objects.filter(
-        workspace=workspace, after__icontains="Complex!T6newPass2026"
-    ).exists()
+    assert not EntityEvent.objects.filter(workspace=workspace, after__icontains="Complex!T6newPass2026").exists()
     unit_entity = EntityType.objects.get(workspace=workspace, code="unit")
     unit = create_record(engine, unit_entity, {"unit_title": "واحد تست"})
     rule = relation(engine, user_entity, unit_entity, kind="many_to_one")
-    current = client.get(
-        endpoint(workspace, f"entities/user/records/{created['id']}/")
-    ).data
+    current = client.get(endpoint(workspace, f"entities/user/records/{created['id']}/")).data
     response = client.patch(
         endpoint(workspace, f"entities/user/records/{created['id']}/"),
         {"revision": current["revision"], "values": {rule["left_field"]: unit["id"]}},
@@ -631,9 +586,7 @@ def test_user_and_unit_are_real_native_entities_and_never_return_passwords(engin
 
 def test_deleting_empty_bound_field_detaches_without_changing_old_versions(engine):
     workspace, _, client = engine
-    entity, form = make_entity(
-        engine, [{"code": "unused", "title": "خالی", "kind": "short_text"}]
-    )
+    entity, form = make_entity(engine, [{"code": "unused", "title": "خالی", "kind": "short_text"}])
     first_version = form.published_id
     create_record(engine, entity, {"title": "بدون مقدار"})
     field = FieldDefinition.objects.get(workspace=workspace, code="unused")
@@ -669,12 +622,7 @@ def test_original_members_api_uses_uniqueness_hidden_fields_and_numbering(engine
     )
     assert first.status_code == 201, first.data
     user_id = first.data["member"]["id"]
-    assert (
-        EntityRecord.objects.get(entity=entity, source_id=user_id).data[
-            "employee_number"
-        ]
-        == "EM102"
-    )
+    assert EntityRecord.objects.get(entity=entity, source_id=user_id).data["employee_number"] == "EM102"
     duplicate = client.post(
         path,
         {

@@ -2,8 +2,7 @@
 
 from collections import defaultdict
 from uuid import UUID
-from datetime import time, timedelta
-from zoneinfo import ZoneInfo
+from datetime import time
 
 from django.conf import settings
 from django.db.models import Count, Exists, Max, OuterRef, Q, F, Window
@@ -16,33 +15,51 @@ from plane.db.models import (
     DashboardTeamSettings,
     EntityEvent,
     EntityRecord,
-    EntityType,
     Issue,
     IssueAssignee,
     Notification,
     OrganizationUnit,
     OrganizationRole,
-    OrganizationUnitDelegate,
     OrganizationUnitMember,
     UserAbsence,
     UserOrganizationRole,
     WorkspaceMember,
 )
 from .access_control import has_permission
-from .entity_query import EntityQuery
 from .entity_records import emit_definition
 
 
 def programming_role_tabs(roles):
     def normalized(value):
-        return "".join(value.replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ").split()).replace("مالیواداری", "مالیاداری")
+        return "".join(value.replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ").split()).replace(
+            "مالیواداری", "مالیاداری"
+        )
+
     groups = [
         ("urban", "برنامه نویسان شهرسازی", {"برنامه نویسان شهرسازی", "برنامه نویس شهرسازی"}),
-        ("finance", "برنامه نویسان مالی اداری", {"برنامه نویسان مالی اداری", "برنامه نویسان مالی و اداری", "برنامه نویس مالی اداری", "برنامه نویس مالی", "برنامه نویسان مالی"}),
+        (
+            "finance",
+            "برنامه نویسان مالی اداری",
+            {
+                "برنامه نویسان مالی اداری",
+                "برنامه نویسان مالی و اداری",
+                "برنامه نویس مالی اداری",
+                "برنامه نویس مالی",
+                "برنامه نویسان مالی",
+            },
+        ),
     ]
     rows = list(roles)
     return [{"id": "", "name": "همه", "role_ids": []}] + [
-        {"id": key, "name": name, "role_ids": [str(row["role_id"]) for row in rows if normalized(row["role__name"]) in {normalized(alias) for alias in aliases}]}
+        {
+            "id": key,
+            "name": name,
+            "role_ids": [
+                str(row["role_id"])
+                for row in rows
+                if normalized(row["role__name"]) in {normalized(alias) for alias in aliases}
+            ],
+        }
         for key, name, aliases in groups
     ]
 
@@ -203,35 +220,74 @@ def company_administrators(workspace):
 
 
 def doing_q():
-    return (
-        Q(project__isnull=False)
-        & (Q(state__name="در حال انجام") | Q(state__name__iexact="in progress")
-           | Q(state__name__iexact="in_progress") | Q(state__name__iexact="in-progress"))
-    ) | Q(project__isnull=True, status="in_progress")
+    from .ticket_core import clock_open_q
+
+    return clock_open_q()
 
 
 def active_tasks_for_members(workspace, viewer, user_ids, project_ids=None, limit=3):
     """One bounded query per assignment representation, never one query per card."""
     from .task_visibility import visible_issues
-    rows = Issue.objects.filter(workspace=workspace, is_draft=False, archived_at__isnull=True, project__archived_at__isnull=True, project__deleted_at__isnull=True).filter(doing_q())
+
+    rows = Issue.objects.filter(
+        workspace=workspace,
+        is_draft=False,
+        archived_at__isnull=True,
+        project__archived_at__isnull=True,
+        project__deleted_at__isnull=True,
+    ).filter(doing_q())
     if viewer is not None:
         rows = visible_issues(rows, viewer, workspace.slug)
     if project_ids is not None:
         rows = rows.filter(project_id__in=project_ids)
-    assignments = IssueAssignee.objects.filter(workspace=workspace, issue_id__in=rows.values('pk'), assignee_id__in=user_ids)
+    assignments = IssueAssignee.objects.filter(
+        workspace=workspace, issue_id__in=rows.values("pk"), assignee_id__in=user_ids
+    )
     if limit:
-        assignments = assignments.annotate(rank=Window(RowNumber(), partition_by=[F('assignee_id')], order_by=[F('issue__created_at').desc(), F('issue_id').asc()])).filter(rank__lte=limit)
-    fields = ['id','name','sequence_id','project_id','target_anchor_at','created_at']
+        assignments = assignments.annotate(
+            rank=Window(
+                RowNumber(),
+                partition_by=[F("assignee_id")],
+                order_by=[F("issue__created_at").desc(), F("issue_id").asc()],
+            )
+        ).filter(rank__lte=limit)
+    fields = ["id", "name", "sequence_id", "project_id", "target_anchor_at", "created_at"]
     result = defaultdict(list)
-    for row in assignments.values('assignee_id', *['issue__'+field for field in fields]).order_by('assignee_id', '-issue__created_at', 'issue_id'):
-        result[row['assignee_id']].append({field: row['issue__'+field] for field in fields})
-    direct = rows.filter(assignee_id__in=user_ids).filter(~Exists(IssueAssignee.objects.filter(issue_id=OuterRef('pk'))))
+    for row in assignments.values("assignee_id", *["issue__" + field for field in fields]).order_by(
+        "assignee_id", "-issue__created_at", "issue_id"
+    ):
+        result[row["assignee_id"]].append({field: row["issue__" + field] for field in fields})
+    direct = rows.filter(assignee_id__in=user_ids).filter(
+        ~Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk")))
+    )
     if limit:
-        direct = direct.annotate(rank=Window(RowNumber(), partition_by=[F('assignee_id')], order_by=[F('created_at').desc(), F('id').asc()])).filter(rank__lte=limit)
-    for row in direct.values('assignee_id', *fields).order_by('assignee_id', '-created_at', 'id'):
-        result[row['assignee_id']].append(row)
-    numbers = dict(EntityRecord.objects.filter(workspace=workspace, entity__adapter='ticket', source_id__in={row['id'] for tasks in result.values() for row in tasks}).values_list('source_id','number'))
-    return {user_id: [{'id': str(row['id']), 'title': row['name'], 'number': numbers.get(row['id']) or f"#{row['sequence_id']}", 'started_at': row['target_anchor_at'].isoformat() if row['target_anchor_at'] else None} for row in sorted({row['id']: row for row in tasks}.values(), key=lambda row: (-row['created_at'].timestamp(), str(row['id'])))[:limit]] for user_id, tasks in result.items()}
+        direct = direct.annotate(
+            rank=Window(RowNumber(), partition_by=[F("assignee_id")], order_by=[F("created_at").desc(), F("id").asc()])
+        ).filter(rank__lte=limit)
+    for row in direct.values("assignee_id", *fields).order_by("assignee_id", "-created_at", "id"):
+        result[row["assignee_id"]].append(row)
+    numbers = dict(
+        EntityRecord.objects.filter(
+            workspace=workspace,
+            entity__adapter="ticket",
+            source_id__in={row["id"] for tasks in result.values() for row in tasks},
+        ).values_list("source_id", "number")
+    )
+    return {
+        user_id: [
+            {
+                "id": str(row["id"]),
+                "title": row["name"],
+                "number": numbers.get(row["id"]) or f"#{row['sequence_id']}",
+                "started_at": row["target_anchor_at"].isoformat() if row["target_anchor_at"] else None,
+            }
+            for row in sorted(
+                {row["id"]: row for row in tasks}.values(),
+                key=lambda row: (-row["created_at"].timestamp(), str(row["id"])),
+            )[:limit]
+        ]
+        for user_id, tasks in result.items()
+    }
 
 
 def company_workload(workspace, *, now=None, project_ids=None, user_ids=None, viewer=None):
@@ -341,7 +397,18 @@ def organization_people(workspace, memberships, *, project_ids=None, user_ids=No
     return people
 
 
-def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None, user_ids=None, organization=None, role_roster_ids=(), include_busy=False, viewer=None):
+def idle_company_cards(
+    workspace,
+    *,
+    now=None,
+    admin_ids=None,
+    project_ids=None,
+    user_ids=None,
+    organization=None,
+    role_roster_ids=(),
+    include_busy=False,
+    viewer=None,
+):
     """Availability for active chart members within the existing read scope."""
 
     now = now or timezone.now()
@@ -349,10 +416,12 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None,
     if not any(memberships.values()) and not role_roster_ids:
         return []
     admins = admin_ids if admin_ids is not None else {user.id for user in company_administrators(workspace)}
-    member_rows = organization_people(workspace, memberships, project_ids=project_ids, user_ids=user_ids, role_roster_ids=role_roster_ids).exclude(
-        member_id__in=set(admins) - set(role_roster_ids)
+    member_rows = organization_people(
+        workspace, memberships, project_ids=project_ids, user_ids=user_ids, role_roster_ids=role_roster_ids
+    ).exclude(member_id__in=set(admins) - set(role_roster_ids))
+    workloads = company_workload(
+        workspace, now=now, project_ids=project_ids, user_ids=member_rows.values("member_id"), viewer=viewer
     )
-    workloads = company_workload(workspace, now=now, project_ids=project_ids, user_ids=member_rows.values("member_id"), viewer=viewer)
     busy = {uid for uid, counts in workloads.items() if counts["in_progress_count"]}
     if not include_busy:
         member_rows = member_rows.exclude(member_id__in=busy - set(role_roster_ids))
@@ -363,8 +432,12 @@ def idle_company_cards(workspace, *, now=None, admin_ids=None, project_ids=None,
     absences = presence_provider().status(workspace, ids, now)
     roles = defaultdict(list)
     for row in UserOrganizationRole.objects.filter(
-        workspace=workspace, user_id__in=ids, is_active=True, role__is_active=True,
-        role__deleted_at__isnull=True, role__workspace=workspace,
+        workspace=workspace,
+        user_id__in=ids,
+        is_active=True,
+        role__is_active=True,
+        role__deleted_at__isnull=True,
+        role__workspace=workspace,
     ).select_related("role"):
         roles[row.user_id].append({"id": str(row.role_id), "name": row.role.name})
     events = EntityEvent.objects.filter(workspace=workspace, created_by_id__in=ids)
@@ -461,14 +534,29 @@ def team_cards(workspace, manager, request=None, options=None, *, detail_user_id
     project_ids = [selected] if selected else project_ids
     units, memberships, paths = organization_memberships(workspace)
     unrestricted_units = user_ids is None and project_ids is None
-    organization_roles = [{"role_id": row.id, "role__name": row.name} for row in OrganizationRole.objects.filter(workspace=workspace, is_active=True)]
+    organization_roles = [
+        {"role_id": row.id, "role__name": row.name}
+        for row in OrganizationRole.objects.filter(workspace=workspace, is_active=True)
+    ]
     programming_role_ids = {rid for tab in programming_role_tabs(organization_roles) for rid in tab["role_ids"]}
-    role_roster_ids = set(UserOrganizationRole.objects.filter(workspace=workspace, is_active=True, role_id__in=programming_role_ids).values_list("user_id", flat=True))
+    role_roster_ids = set(
+        UserOrganizationRole.objects.filter(
+            workspace=workspace, is_active=True, role_id__in=programming_role_ids
+        ).values_list("user_id", flat=True)
+    )
     user_ids = role_roster_ids if user_ids is None else role_roster_ids.intersection(user_ids)
     cards = idle_company_cards(
-        workspace, project_ids=project_ids, viewer=manager, user_ids=user_ids, organization=(units, memberships, paths), role_roster_ids=role_roster_ids, include_busy=True,
+        workspace,
+        project_ids=project_ids,
+        viewer=manager,
+        user_ids=user_ids,
+        organization=(units, memberships, paths),
+        role_roster_ids=role_roster_ids,
+        include_busy=True,
     )
-    people = organization_people(workspace, memberships, project_ids=project_ids, user_ids=user_ids, role_roster_ids=role_roster_ids)
+    people = organization_people(
+        workspace, memberships, project_ids=project_ids, user_ids=user_ids, role_roster_ids=role_roster_ids
+    )
     people_ids = set(people.values_list("member_id", flat=True))
     visible_units = (
         set(units)
@@ -477,8 +565,12 @@ def team_cards(workspace, manager, request=None, options=None, *, detail_user_id
     )
     role_choices = (
         UserOrganizationRole.objects.filter(
-            workspace=workspace, user_id__in=people_ids, is_active=True, role__is_active=True,
-            role__deleted_at__isnull=True, role__workspace=workspace,
+            workspace=workspace,
+            user_id__in=people_ids,
+            is_active=True,
+            role__is_active=True,
+            role__deleted_at__isnull=True,
+            role__workspace=workspace,
         )
         .values("role_id", "role__name")
         .distinct()
@@ -501,6 +593,7 @@ def team_cards(workspace, manager, request=None, options=None, *, detail_user_id
     }
     manager_settings = settings_for(workspace, manager)
     from .leave_requests import managed_user_ids
+
     private_ids = {str(uid) for uid in managed_user_ids(manager, workspace, request)} | {str(manager.id)}
     for card in cards:
         if card["id"] not in private_ids:
@@ -538,10 +631,14 @@ def team_cards(workspace, manager, request=None, options=None, *, detail_user_id
         cards = [card for card in cards if card["in_progress_count"] == 0]
     elif options.get("availability") not in (None, "", "all"):
         raise ValidationError("فیلتر وضعیت کاری معتبر نیست.")
-    task_ids = [card['id'] for card in cards if not detail_user_id or card['id'] == str(detail_user_id)]
-    tasks = active_tasks_for_members(workspace, manager, task_ids, project_ids, limit=None if detail_user_id else 3) if task_ids else {}
+    task_ids = [card["id"] for card in cards if not detail_user_id or card["id"] == str(detail_user_id)]
+    tasks = (
+        active_tasks_for_members(workspace, manager, task_ids, project_ids, limit=None if detail_user_id else 3)
+        if task_ids
+        else {}
+    )
     for card in cards:
-        card['active_tasks'] = tasks.get(UUID(card['id']), [])
+        card["active_tasks"] = tasks.get(UUID(card["id"]), [])
     summary = defaultdict(int)
     for card in cards:
         summary[card["color"]] += 1

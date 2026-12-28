@@ -6,7 +6,7 @@ import { auditValue } from "../engine/audit-presentation";
 
 // ---------------------------------------------------------------- ن۶ status categories
 
-export type WorkCategoryId = "todo" | "in_progress" | "done";
+export type WorkCategoryId = "todo" | "in_progress" | "done" | "unknown";
 
 /** Mirrors ticket_core.GROUP_CATEGORY / STATUS_CATEGORY on the server (the source of truth);
  * rows from the server already carry `category`, this is only for empty kanban columns. */
@@ -28,19 +28,20 @@ export const UI_STATUS_CATEGORY: Record<string, WorkCategoryId> = {
   Done: "done",
 };
 export const CATEGORY_TITLES: Record<WorkCategoryId, string> = {
+  unknown: "وضعیت سفارشی",
   todo: "انجام‌نشده",
   in_progress: "در حال انجام",
   done: "انجام‌شده",
 };
 
 export function workCategory({ group, status }: { group?: string | null; status?: string | null }): WorkCategoryId {
-  if (group) return GROUP_CATEGORY[group.trim().toLowerCase()] ?? "todo";
+  if (group) return GROUP_CATEGORY[group.trim().toLowerCase()] ?? "unknown";
   return (
     STATUS_CATEGORY[
       String(status ?? "")
         .trim()
         .toLowerCase()
-    ] ?? "todo"
+    ] ?? "unknown"
   );
 }
 
@@ -199,6 +200,9 @@ export const EVENT_TITLES: Record<string, string> = {
   "ticket.contact": "تماس با مشتری",
   "ticket.closed": "بستن تیکت",
   "ticket.reopened": "بازگشایی تیکت",
+  "ticket.status_changed": "تغییر وضعیت",
+  "ticket.auto_close": "بستن طبق قانون پروژه",
+  "ticket.auto_archive": "آرشیو طبق قانون پروژه",
   "ticket.referred": "ارجاع",
   "ticket.referral_accepted": "پذیرش ارجاع",
   "ticket.referral_rejected": "رد ارجاع",
@@ -230,6 +234,7 @@ export const EVENT_TITLES: Record<string, string> = {
 /** Form field codes of the ticket entity → what users call them (generic record events). */
 export const FIELD_LABELS: Record<string, string> = {
   title: "عنوان",
+  state_id: "وضعیت",
   ticket_state: "وضعیت",
   task_status: "وضعیت",
   priority: "اولویت",

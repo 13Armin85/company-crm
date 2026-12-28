@@ -1,7 +1,7 @@
 import { projectStateForStatus } from "../issue-status";
 /** Hooks for work items: project issues and workspace tasks share one Issue model. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { updateCachedWork, rollbackCachedWork } from "../table-cache";
+import { updateCachedWork, rollbackCachedWork, reconcileCachedWork } from "../table-cache";
 import type { Issue, Member, Status } from "../types";
 import { api, toastError, toastSuccess, unwrap, useSlug } from "./client";
 import { mapIssue, mapState, mapWorkspaceTask } from "./mappers";
@@ -132,8 +132,11 @@ export const useUpdateIssueStatus = (slug: string) => {
           Done: "done",
           Blocked: "blocked",
         }[status];
-        await api.patch(`/api/workspaces/${slug}/tasks/${issue.id}/`, { status: nativeValue || rawStatus });
-        return { issue, status };
+        const { data } = await api.patch(`/api/workspaces/${slug}/tasks/${issue.id}/`, {
+          status: nativeValue || rawStatus,
+          revision: issue.revision,
+        });
+        return mapWorkspaceTask(data, []);
       }
       const known =
         nativeValue && issue.statusOptions?.some((option) => option.id === nativeValue && option.status === status);
@@ -150,10 +153,13 @@ export const useUpdateIssueStatus = (slug: string) => {
         throw new Error(
           `پروژهٔ «${issue.projectName || issue.projectIdentifier}» وضعیتی از نوع «${statusFa[status]}» ندارد؛ در تنظیمات پروژه، بخش وضعیت‌ها، آن را اضافه کنید یا کار را به ستون دیگری ببرید.`
         );
-      await api.patch(`/api/workspaces/${slug}/projects/${issue.projectId}/issues/${issue.id}/`, {
+      const path = `/api/workspaces/${slug}/projects/${issue.projectId}/issues/${issue.id}/`;
+      await api.patch(path, {
         state_id: target.id,
+        revision: issue.revision,
       });
-      return { issue, status };
+      const { data } = await api.get(path);
+      return mapIssue(data, issue.projectId || "");
     },
     onMutate: async ({ issue, status, nativeValue }) => {
       await client.cancelQueries({ queryKey: ["issues", slug] });
@@ -185,19 +191,29 @@ export const useUpdateIssueStatus = (slug: string) => {
       );
       toastError(error, "تغییر وضعیت ذخیره نشد");
     },
-    onSuccess: () => toastSuccess("تغییرات با موفقیت انجام شد"),
+    onSuccess: (final) => {
+      client.setQueriesData<unknown>({ queryKey: ["issues", slug] }, (old: unknown) => reconcileCachedWork(old, final));
+      toastSuccess("تغییرات با موفقیت انجام شد");
+    },
     onSettled: () => {
-      return Promise.all([
+      // Refresh record data without refetching unchanged table/form definitions.
+      // Only the visible work queries determine when this edit is settled.
+      void Promise.all([
         client.invalidateQueries({ queryKey: ["notifications", slug] }),
-        client.invalidateQueries({ queryKey: ["issues", slug] }),
-        client.invalidateQueries({ queryKey: ["entity-engine", slug] }),
+        client.invalidateQueries({
+          predicate: ({ queryKey }) =>
+            queryKey[0] === "entity-engine" &&
+            queryKey[1] === slug &&
+            ["record", "schema", "surface-values", "surface-labels"].includes(String(queryKey[2])),
+        }),
         client.invalidateQueries({ queryKey: ["task-history", slug] }),
         client.invalidateQueries({ queryKey: ["dashboard-team", slug] }),
         client.invalidateQueries({ queryKey: ["dashboard-team-detail", slug] }),
         client.invalidateQueries({ queryKey: ["workflow-record", slug] }),
         client.invalidateQueries({ queryKey: ["workflow-inbox", slug] }),
         client.invalidateQueries({ queryKey: ["ticket-core", slug] }),
-      ]);
+      ]).catch(() => undefined);
+      return client.invalidateQueries({ queryKey: ["issues", slug] });
     },
   });
 };
@@ -220,7 +236,11 @@ export const useReassignIssue = (slug: string) => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ issue, assigneeId }: { issue: Issue; assigneeId: string }) =>
-      api.post(`/api/workspaces/${slug}/tickets/${issue.id}/refer/`, { user_id: assigneeId, reason: "" }),
+      api.post(`/api/workspaces/${slug}/tickets/${issue.id}/refer/`, {
+        user_id: assigneeId,
+        reason: "",
+        revision: issue.revision,
+      }),
     onMutate: async ({ issue, assigneeId }) => {
       const candidates = client
         .getQueriesData<unknown>({ queryKey: ["members", slug] })

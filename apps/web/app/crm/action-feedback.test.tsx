@@ -5,11 +5,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   toast: vi.fn(),
   invalidateQueries: vi.fn().mockResolvedValue(undefined),
+  setQueriesData: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
-  useQueryClient: () => ({ invalidateQueries: state.invalidateQueries, setQueryData: vi.fn() }),
+  useQueryClient: () => ({
+    invalidateQueries: state.invalidateQueries,
+    setQueryData: vi.fn(),
+    setQueriesData: state.setQueriesData,
+  }),
   useMutation: (options: unknown) => options,
 }));
 vi.mock("./store", () => ({
@@ -60,8 +65,10 @@ describe("user-facing action feedback", () => {
     ["change status", () => useUpdateIssueStatus("test")],
     ["save preferences", () => useUpdateAppearance()],
   ] as const)("confirms %s with ordinary user language", async (_name, hook) => {
-    const mutation = hook() as unknown as { onSuccess: () => void | Promise<void> };
-    await mutation.onSuccess();
+    const mutation = hook() as unknown as {
+      onSuccess: (record: { id: string; revision: number }) => void | Promise<void>;
+    };
+    await mutation.onSuccess({ id: "ticket", revision: 3 });
     expect(state.toast).toHaveBeenCalledWith("تغییرات با موفقیت انجام شد");
   });
   it("lets narrow status controls open a wider list with single-line options", () => {

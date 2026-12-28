@@ -8,7 +8,7 @@ from uuid import uuid4
 # Django import
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
 # Module import
 from plane.utils.path_validator import sanitize_filename
@@ -77,6 +77,38 @@ class FileAsset(BaseModel):
     size = models.FloatField(default=0)
     is_uploaded = models.BooleanField(default=False)
     storage_metadata = models.JSONField(default=dict, null=True, blank=True)
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        ticket_attachment = self.issue_id and self.entity_type == self.EntityTypeContext.ISSUE_ATTACHMENT
+        changed = False
+        if ticket_attachment:
+            from plane.app.services.ticket_core import lock_ticket
+
+            lock_ticket(self.workspace_id, self.issue_id)
+            fields = ("is_uploaded", "is_deleted", "deleted_at", "asset")
+            previous = None if self._state.adding else FileAsset.all_objects.filter(pk=self.pk).values(*fields).first()
+            changed = (
+                self.is_uploaded
+                if previous is None
+                else any(str(previous[key]) != str(getattr(self, key)) for key in fields)
+            )
+        result = super().save(*args, **kwargs)
+        if changed:
+            from .issue import Issue
+            from plane.app.services.ticket_core import advance_ticket_revision, record
+
+            issue = Issue.all_objects.get(pk=self.issue_id)
+            advance_ticket_revision(issue)
+            record(
+                issue,
+                self.updated_by_id or self.created_by_id,
+                "ticket.attachment_changed",
+                field="attachment",
+                before=str(self.pk) if previous else None,
+                after=None if self.is_deleted or self.deleted_at else str(self.pk),
+            )
+        return result
 
     class Meta:
         verbose_name = "File Asset"

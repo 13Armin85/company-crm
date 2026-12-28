@@ -50,7 +50,14 @@ export interface Project {
   createdAt?: string;
 }
 export interface Issue {
+  referralAccess?: {
+    refer: boolean;
+    refer_with_deadline: boolean;
+    replace_referral: boolean;
+    has_pending_referral: boolean;
+  };
   id: string;
+  revision?: number;
   /** Ticket 5: server-side deadline state of this row (absent when the ticket has no target). */
   deadline?: {
     clock?: WorkingClock | null;
@@ -64,7 +71,7 @@ export interface Issue {
     clock_started_at?: string | null;
   } | null;
   /** Ticket 5: انجام‌نشده / در حال انجام / انجام‌شده, computed by the server's single mapping. */
-  category?: "todo" | "in_progress" | "done" | null;
+  category?: "todo" | "in_progress" | "done" | "unknown" | null;
   ticketType?: { id: string; title: string } | null;
   workNumber?: string;
   sequenceId: number;
@@ -119,6 +126,7 @@ export interface NotificationItem {
 
 export interface ProjectState {
   id: string;
+  semanticCode?: string;
   name: string;
   group: string;
   color: string;

@@ -60,6 +60,7 @@ PDF = b"%PDF-1.4\n" + b"0" * 128
 STAFF = [
     "Issue.View",
     "Issue.ViewAll",
+    "Issue.ViewUnprojected",
     "Issue.Create",
     "Issue.Edit",
     "Issue.Status.Edit",
@@ -129,7 +130,7 @@ def org(workspace, create_user):
     initialize_engine(workspace)
     sync_permission_catalog(workspace)
     agent = person(workspace, "agent")
-    plain = person(workspace, "plain", ["Issue.View", "Issue.ViewAll", "Issue.Edit"])
+    plain = person(workspace, "plain", ["Issue.View", "Issue.ViewAll", "Issue.ViewUnprojected", "Issue.Edit"])
     customer = entity(workspace, "customer", "مشتری")
     contact = entity(workspace, "contact", "مخاطب")
     ticket = EntityType.objects.get(workspace=workspace, code="ticket", parent__isnull=True)

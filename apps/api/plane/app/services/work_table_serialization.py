@@ -5,21 +5,26 @@ only its visible page, so serialization never expands record scope.
 """
 
 from django.db.models import Prefetch, Value, BooleanField
-from plane.db.models import Issue, IssueAssignee, State, Workspace, WorkspaceTask
+from plane.db.models import Issue, IssueAssignee, State, WorkspaceTask
 from .work_table_dto import ProjectTableSerializer, StandaloneTableSerializer, TablePeople
 
 
-def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history=None):
+def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history=None, request=None):
     from .ticket_core import category_of, deadline_badges
 
     ids = [row.id for row in chunk]
     from .task_notes import unread_issue_ids
+
     unread = {str(value) for value in unread_issue_ids(ids, user)} if ids else set()
     table_context = {"user_id": user.id, "table_people": TablePeople()}
     project_items = {
         row.id: row
         for row in Issue.objects.filter(id__in=ids, project__isnull=False)
-        .annotate(was_assigned_to_me=assignment_history if assignment_history is not None else Value(False, output_field=BooleanField()))
+        .annotate(
+            was_assigned_to_me=assignment_history
+            if assignment_history is not None
+            else Value(False, output_field=BooleanField())
+        )
         .select_related("project", "state", "type", "created_by__avatar_asset")
         .defer("description_html", "description_json", "description_binary", "description_stripped")
         .prefetch_related(
@@ -30,7 +35,7 @@ def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history
             )
         )
     }
-    flags = {row.id: getattr(row, 'was_assigned_to_me', False) for row in chunk}
+    flags = {row.id: getattr(row, "was_assigned_to_me", False) for row in chunk}
     if assignment_history is None:
         for item in project_items.values():
             item.was_assigned_to_me = flags[item.id]
@@ -41,12 +46,16 @@ def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history
     for state in (
         State.objects.filter(workspace__slug=slug, project_id__in={item.project_id for item in project_items.values()})
         .order_by("sequence", "id")
-        .values("id", "project_id", "name", "group", "color")
+        .values("id", "project_id", "name", "group", "color", "semantic_code")
     ):
         project_states.setdefault(str(state.pop("project_id")), []).append(state)
     tasks = list(
         WorkspaceTask.all_objects.filter(id__in=ids, project__isnull=True)
-        .annotate(was_assigned_to_me=assignment_history if assignment_history is not None else Value(False, output_field=BooleanField()))
+        .annotate(
+            was_assigned_to_me=assignment_history
+            if assignment_history is not None
+            else Value(False, output_field=BooleanField())
+        )
         .select_related("assignee__avatar_asset", "created_by__avatar_asset", "type")
         .defer("description_html", "description_json", "description_binary", "description_stripped")
         .prefetch_related(
@@ -101,10 +110,16 @@ def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history
     for identifier, data in [*project_data.items(), *task_data.items()]:
         data["ticket_type"] = ticket_types.get(identifier)
         data["has_unread_notes"] = identifier in unread
-    workspace = Workspace.objects.get(slug=slug) if ids else None
+    from .access_control import resolve_workspace
+
+    workspace = resolve_workspace(slug) if ids else None
     native_rows = [*project_items.values(), *tasks]
     for item in native_rows:
         item.workspace = workspace
+    from .ticket_core import page_referral_capabilities
+    referral_access = {str(identifier): value for identifier, value in page_referral_capabilities(native_rows, workspace, user, request).items()}
+    for identifier, data in [*project_data.items(), *task_data.items()]:
+        data["referral_access"] = referral_access.get(identifier)
     deadlines = deadline_badges(ids, workspace, rows=native_rows) if ids else {}
     categories = {row.id: category_of(row) for row in native_rows}
     for row in chunk:

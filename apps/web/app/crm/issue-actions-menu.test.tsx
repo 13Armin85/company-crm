@@ -6,6 +6,7 @@ import type { Issue } from "./types";
 import type { TicketCard } from "./api/ticket";
 
 const state = vi.hoisted(() => ({
+  cardCalls: 0,
   allowed: true,
   pending: false,
   card: undefined as TicketCard | undefined,
@@ -13,7 +14,10 @@ const state = vi.hoisted(() => ({
   targetAllowed: true,
 }));
 vi.mock("./api/ticket", () => ({
-  useTicketCard: () => ({ data: state.card, isError: state.cardError }),
+  useTicketCard: () => {
+    state.cardCalls++;
+    return { data: state.card, isError: state.cardError };
+  },
 }));
 vi.mock("./api", async (original) => ({
   ...(await original<object>()),
@@ -30,6 +34,15 @@ vi.mock("@headlessui/react", async (original) => ({
   ),
   PopoverButton: ({ children, ...props }: { children: ReactNode }) => <button {...props}>{children}</button>,
   PopoverPanel: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div>,
+  ComboboxOptions: ({
+    anchor,
+    portal,
+    className,
+  }: {
+    anchor?: { to: string };
+    portal?: boolean;
+    className: string;
+  }) => <div role="listbox" data-placement={anchor?.to} data-portal={portal} className={className} />,
 }));
 import { IssueActionsMenu } from "./components/issue-row";
 
@@ -57,11 +70,29 @@ const render = (values: Partial<Issue> = {}, options: { readOnly?: boolean; show
 
 describe("compact status picker in row and kanban menus", () => {
   beforeEach(() => {
+    state.cardCalls = 0;
     state.allowed = true;
     state.pending = false;
     state.card = undefined;
     state.cardError = false;
     state.targetAllowed = true;
+  });
+  it("renders cached page capabilities immediately without reading a ticket card on repeated opens", () => {
+    const referralAccess = {
+      refer: true,
+      refer_with_deadline: true,
+      replace_referral: true,
+      has_pending_referral: false,
+    };
+    state.cardError = true;
+    for (let index = 0; index < 3; index++) expect(render({ referralAccess })).toContain("انتخاب مهلت و ارجاع");
+    expect(state.cardCalls).toBe(0);
+    expect(render({ referralAccess: { ...referralAccess, refer: false } })).not.toContain("انتخاب مهلت و ارجاع");
+    expect(
+      render({ referralAccess: { ...referralAccess, has_pending_referral: true, replace_referral: false } })
+    ).not.toContain("انتخاب مهلت و ارجاع");
+    expect(render({ referralAccess }, { readOnly: true })).not.toContain("انتخاب مهلت و ارجاع");
+    expect(state.cardCalls).toBe(0);
   });
   it("uses one searchable dropdown and retains the exact current status", () => {
     const html = render();
@@ -71,6 +102,11 @@ describe("compact status picker in row and kanban menus", () => {
     expect(html).not.toContain('role="menuitemradio"');
     expect(html).not.toContain("issue-action-statuses");
     expect(html).toContain("ویرایش و جزئیات فرم");
+  });
+  it("places the status options in a separate positioned layer above the trigger", () => {
+    const html = render();
+    expect(html).toContain('role="listbox" data-placement="top start" data-portal="true"');
+    expect(html).toContain("issue-status-options positioned-action-menu");
   });
   it("does not offer a status mutation in read-only, locked, unauthorized or duplicate table menus", () => {
     expect(render({}, { readOnly: true })).not.toContain('role="combobox"');
@@ -91,23 +127,26 @@ describe("compact status picker in row and kanban menus", () => {
     } as TicketCard;
     expect(render({ assignee: { id: "another-user" } as Issue["assignee"] })).toContain("انتخاب مهلت و ارجاع");
   });
-  it("requires the ticket capability rather than a general target or referral permission", () => {
+  it("uses the action capability independently of general record editing access", () => {
     state.card = { read_only: false, can: { refer: true, refer_with_deadline: false } } as TicketCard;
     expect(render()).not.toContain("انتخاب مهلت و ارجاع");
     state.card.can.refer_with_deadline = true;
     state.card.read_only = true;
-    expect(render()).not.toContain("انتخاب مهلت و ارجاع");
+    expect(render()).toContain("انتخاب مهلت و ارجاع");
     state.card.read_only = false;
     state.card.can.refer = false;
     expect(render()).not.toContain("انتخاب مهلت و ارجاع");
   });
-  it("hides the action on failed capability checks, read-only surfaces or a revoked target grant", () => {
+  it("hides the action on failed checks, read-only surfaces or a revoked server capability", () => {
     state.card = { read_only: false, can: { refer: true, refer_with_deadline: true } } as TicketCard;
     state.cardError = true;
     expect(render()).not.toContain("انتخاب مهلت و ارجاع");
     state.cardError = false;
     expect(render({}, { readOnly: true })).not.toContain("انتخاب مهلت و ارجاع");
     state.targetAllowed = false;
+    state.allowed = false;
+    expect(render({ assignee: { id: "another-user" } as Issue["assignee"] })).toContain("انتخاب مهلت و ارجاع");
+    state.card.can.refer_with_deadline = false;
     expect(render()).not.toContain("انتخاب مهلت و ارجاع");
   });
 });

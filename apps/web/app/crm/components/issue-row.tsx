@@ -16,6 +16,7 @@ import { stateNameFa, statusDisplayFa } from "../issue-status";
 import { WORK_STATUS_LABELS, WORK_STATUS_UI } from "../work-statuses";
 import { issueReference, matchesRecordSearch } from "../identifiers";
 import { canChangeIssueStatus } from "../task-access";
+import { usePositionedPanel } from "../use-positioned-panel";
 import { Avatar, StatusBadge, PriorityBadge } from "./primitives";
 
 export function IssueRow({
@@ -143,23 +144,42 @@ export function IssueRow({
   );
 }
 
-/** Mounted inside the open menu, so rows never prefetch ticket cards on table load. */
-function DeadlineReferralMenuItem({ issueId, onSelect }: { issueId: string; onSelect: () => void }) {
+function ReferralMenuItems({ issue, onSelect }: { issue: Issue; onSelect: (kind: RowDialog) => void }) {
+  if (issue.referralAccess) return <ReferralButtons issue={issue} access={issue.referralAccess} onSelect={onSelect} />;
+  return <LegacyReferralMenuItems issue={issue} onSelect={onSelect} />;
+}
+
+/** Compatibility for non-table screens that do not return page capabilities. */
+function LegacyReferralMenuItems({ issue, onSelect }: { issue: Issue; onSelect: (kind: RowDialog) => void }) {
+  const issueId = issue.id;
   const { data: card, isError } = useTicketCard(issueId);
-  if (
-    !card ||
-    isError ||
-    card.read_only ||
-    !card.can.refer ||
-    !card.can.refer_with_deadline ||
-    (card.active_referral && !card.can.replace_referral)
-  )
-    return null;
+  if (!card || isError || !card.can.refer || (card.active_referral && !card.can.replace_referral)) return null;
+  return <ReferralButtons issue={issue} access={card.can} onSelect={onSelect} />;
+}
+
+function ReferralButtons({
+  issue,
+  access,
+  onSelect,
+}: {
+  issue: Issue;
+  access: { refer: boolean; refer_with_deadline?: boolean; replace_referral?: boolean; has_pending_referral?: boolean };
+  onSelect: (kind: RowDialog) => void;
+}) {
+  if (!access.refer || (access.has_pending_referral && !access.replace_referral)) return null;
   return (
-    <button className="issue-action-item" role="menuitem" onClick={onSelect}>
-      <Clock3 size={15} aria-hidden="true" />
-      انتخاب مهلت و ارجاع
-    </button>
+    <>
+      <button className="issue-action-item" role="menuitem" onClick={() => onSelect("refer")}>
+        <Share2 size={15} aria-hidden="true" />
+        {issue.assignee ? "ارجاع" : "ارجاع تیکت بدون مسئول"}
+      </button>
+      {access.refer_with_deadline && (
+        <button className="issue-action-item" role="menuitem" onClick={() => onSelect("refer_with_deadline")}>
+          <Clock3 size={15} aria-hidden="true" />
+          انتخاب مهلت و ارجاع
+        </button>
+      )}
+    </>
   );
 }
 
@@ -182,6 +202,8 @@ export function IssueActionsMenu({
   showStatus?: boolean;
 }) {
   const slug = useUIStore((state) => state.workspaceSlug) ?? "";
+  const actionPanelRef = usePositionedPanel();
+  const statusOptionsRef = usePositionedPanel();
   const { data: access } = useWorkspaceAccess();
   const { data: currentUser } = useCurrentUser();
   const can = (code: string) => access?.can(code) === true;
@@ -199,9 +221,6 @@ export function IssueActionsMenu({
   const ownsTicket =
     Boolean(currentUser?.id) && (issue.assignee?.id === currentUser?.id || issue.sender?.id === currentUser?.id);
   const canContact = !readOnly && issue.status !== "Done" && ownsTicket;
-  const canRefer =
-    !readOnly &&
-    (access?.is_admin || can("Routing.Route") || (Boolean(currentUser?.id) && issue.assignee?.id === currentUser?.id));
   const statusChoices =
     issue.scope === "project" && issue.statusOptions?.length
       ? issue.statusOptions.map((option) => ({ ...option, title: stateNameFa(option.title) }))
@@ -225,7 +244,8 @@ export function IssueActionsMenu({
               <MoreHorizontal size={16} />
             </PopoverButton>
             <PopoverPanel
-              className="action-menu issue-action-menu"
+              ref={actionPanelRef}
+              className="action-menu issue-action-menu positioned-action-menu"
               role="menu"
               anchor={{ to: "bottom end", gap: 6, padding: 12 }}
               modal={false}
@@ -259,24 +279,11 @@ export function IssueActionsMenu({
                   حل در تماس
                 </button>
               )}
-              {canRefer && (
-                <button
-                  className="issue-action-item"
-                  role="menuitem"
-                  onClick={() => {
-                    setTicketDialog("refer");
-                    close();
-                  }}
-                >
-                  <Share2 size={15} aria-hidden="true" />
-                  {issue.assignee ? "ارجاع" : "ارجاع تیکت بدون مسئول"}
-                </button>
-              )}
-              {canRefer && can("Ticket.TargetSet") && (
-                <DeadlineReferralMenuItem
-                  issueId={issue.id}
-                  onSelect={() => {
-                    setTicketDialog("refer_with_deadline");
+              {!readOnly && (
+                <ReferralMenuItems
+                  issue={issue}
+                  onSelect={(kind) => {
+                    setTicketDialog(kind);
                     close();
                   }}
                 />
@@ -291,7 +298,9 @@ export function IssueActionsMenu({
                       selectedLabel={statusDisplayFa(issue.statusLabel || issue.statusCode, issue.status)}
                       options={statusChoices}
                       disabled={updateStatus.isPending}
-                      wrapOptions={false}
+                      optionClassName="issue-status-options positioned-action-menu"
+                      optionsPlacement="top start"
+                      optionsRef={statusOptionsRef}
                       onChange={(value) => {
                         const selected = statusChoices.find((option) => option.id === value);
                         if (!selected || value === currentStatus) return;

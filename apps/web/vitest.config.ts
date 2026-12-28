@@ -1,12 +1,11 @@
 import path from "node:path";
 import { defineConfig } from "vitest/config";
-import tsconfigPaths from "vite-tsconfig-paths";
 
 // Unit tests do not need route generation, HMR or service-worker build plugins.
 // Keep runtime module aliases identical to the web build.
 export default defineConfig({
-  plugins: [tsconfigPaths({ projects: [path.resolve(__dirname, "tsconfig.json")] })],
   resolve: {
+    tsconfigPaths: true,
     alias: {
       "next/link": path.resolve(__dirname, "app/compat/next/link.tsx"),
       "next/navigation": path.resolve(__dirname, "app/compat/next/navigation.ts"),

@@ -377,6 +377,9 @@ def own_request(account, issue_id, lock=False):
     """The request or 404 — another customer's request is indistinguishable from a missing one."""
     rows = request_queryset(account)
     if lock:
+        from .ticket_core import lock_ticket
+
+        lock_ticket(account.workspace_id, issue_id)
         rows = rows.select_for_update(of=("self",))
     try:
         return rows.select_related("state", "workspace").get(id=issue_id)

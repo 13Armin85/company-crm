@@ -863,6 +863,9 @@ export function ReferDialog({
   const [workflowTransition, setWorkflowTransition] = useState(routes.length === 1 ? routes[0].code : "");
   const selectedRoute = routes.find((route) => route.code === workflowTransition);
   const [statusValue, setStatusValue] = useState(card.status?.current ?? "");
+  const [statusTouched, setStatusTouched] = useState(false);
+  const [baselineRevision, setBaselineRevision] = useState(card.revision);
+  const serverChanged = baselineRevision !== card.revision;
   const [submitted, setSubmitted] = useState(false);
   const refer = useReferTicket(id);
   const respond = useRespondReferral(id);
@@ -894,15 +897,19 @@ export function ReferDialog({
       onSubmit={(event) => {
         event.preventDefault();
         setSubmitted(true);
-        if (errors.length) return;
+        if (errors.length || serverChanged) return;
         const status =
-          !card.status?.workflow_managed && statusValue !== card.status?.current && card.status?.can_change
+          statusTouched &&
+          !card.status?.workflow_managed &&
+          statusValue !== card.status?.current &&
+          card.status?.can_change
             ? statusValue
             : undefined;
         if (mode === "refer")
           refer.mutate(
             {
               user_id: userId,
+              revision: baselineRevision,
               reason,
               ...(workflowTransition ? { workflow_transition: workflowTransition } : {}),
               status,
@@ -916,6 +923,7 @@ export function ReferDialog({
           respond.mutate(
             {
               action: mode,
+              revision: baselineRevision,
               reason,
               ...(mode === "forward"
                 ? {
@@ -929,6 +937,26 @@ export function ReferDialog({
           );
       }}
     >
+      {serverChanged && (
+        <div role="alert" className="ticket-errors">
+          <p>اطلاعات تیکت تغییر کرده است. وضعیت تازه را بررسی کنید؛ گیرنده و توضیح شما حفظ شده‌اند.</p>
+          <p>
+            وضعیت فعلی:{" "}
+            {stateNameFa(card.status?.options.find((option) => option.id === card.status?.current)?.title || "")}
+          </p>
+          <Button
+            type="button"
+            onClick={() => {
+              setStatusValue(card.status?.current ?? "");
+              setStatusTouched(false);
+              setBaselineRevision(card.revision);
+              mutation.reset();
+            }}
+          >
+            تأیید نسخهٔ جدید و ادامه
+          </Button>
+        </div>
+      )}
       {mode !== "reject" && <MemberSelect value={userId} onChange={setUserId} allowed={card.referral_targets} />}
       {withDeadline && (
         <DurationInput legend="مهلت انجام" days={days} hours={hours} onDays={setDays} onHours={setHours} />
@@ -960,9 +988,12 @@ export function ReferDialog({
             <label>
               <span>وضعیت</span>
               <select
-                value={statusValue}
+                value={statusTouched ? statusValue : (card.status.current ?? "")}
                 disabled={!card.status.can_change}
-                onChange={(event) => setStatusValue(event.target.value)}
+                onChange={(event) => {
+                  setStatusTouched(true);
+                  setStatusValue(event.target.value);
+                }}
               >
                 {card.status.options.map((option) => (
                   <option key={option.id} value={option.id}>

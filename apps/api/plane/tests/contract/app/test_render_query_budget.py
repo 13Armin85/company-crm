@@ -115,14 +115,20 @@ def test_workload_aggregates_preserve_multi_recipients_direct_fallback_and_proje
     workspace, now = org["workspace"], timezone.now()
     project = Project.objects.create(workspace=workspace, name="Aggregate scope", identifier="AGG")
     state = State.objects.create(workspace=workspace, project=project, name="در حال انجام", group="started")
+    historical_ids = []
     for index in range(40):
         issue = ticket(org, org["employee"], status="in_progress")
+        historical_ids.append(issue.id)
         Issue.objects.filter(pk=issue.pk).update(assignee=org["outsider"])
         IssueAssignee.objects.create(workspace=workspace, issue=issue, assignee=org["colleague"])
+    # Model writes now enforce one active ticket. This aggregation fixture
+    # deliberately represents historical multi-active data, independent of that
+    # write policy, so the aggregate must still count every stored active row.
     direct = ticket(org, assignee=None, status="queued")
     Issue.objects.filter(pk=direct.pk).update(assignee=org["outsider"])
     project_item = ticket(org, org["employee"], project=project, state=state)
     Issue.objects.filter(pk=project_item.pk).update(target_date=(now - timedelta(days=1)).date())
+    Issue.objects.filter(pk__in=historical_ids).update(status="in_progress")
     with CaptureQueriesContext(connection) as captured:
         counts = company_workload(workspace, now=now)
     assert counts[org["employee"].pk] == {"open_count": 41, "in_progress_count": 41, "overdue_count": 1}

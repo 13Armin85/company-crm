@@ -81,6 +81,27 @@ describe("quick create ticket type", () => {
     expect(html).toContain('data-form="project"');
     expect(html).not.toContain("نوع تیکت را انتخاب کنید");
   });
+  it("opens the configured default type immediately without relying on its title or identifier", () => {
+    state.entities = [
+      entity("ticket", "تیکت"),
+      { ...entity("configured-support", "عنوان دلخواه پشتیبانی", "ticket"), ticket_type_default: true },
+      entity("phone", "تماس تلفنی", "ticket"),
+    ];
+    const html = renderToStaticMarkup(<QuickCreate />);
+    expect(html).toContain('data-form="ticket" data-subtype="configured-support"');
+    expect(html).toContain('value="configured-support" selected=""');
+  });
+  it("does not select an inactive or unauthorized default type", () => {
+    state.entities = [
+      entity("ticket", "تیکت"),
+      { ...entity("inactive", "غیرفعال", "ticket", false), ticket_type_default: true },
+      { ...entity("denied", "فاقد مجوز", "ticket"), ticket_type_default: true, can_create: false },
+      entity("phone", "تماس تلفنی", "ticket"),
+    ];
+    const html = renderToStaticMarkup(<QuickCreate />);
+    expect(html).not.toContain('data-form="ticket"');
+    expect(html).not.toContain('value="denied"');
+  });
 
   it("blocks untyped creation when the type catalog fails", () => {
     state.error = true;

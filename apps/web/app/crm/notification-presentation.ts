@@ -132,6 +132,10 @@ export function presentNotification(item: Record<string, unknown>): Notification
   const claimed = sender === "crm:routing:claimed" && crmEvent.kind === "claimed";
   const dailyReminder = sender === "crm:daily_report:reminder" && crmEvent.kind === "daily_report_reminder";
   const dailyLink = text(crmEvent.link);
+  const ticketExtension =
+    crmEvent.kind === "ticket_extension" ||
+    (crmEvent.kind === "workflow_extension" && (crmEvent.entity === "ticket" || crmEvent.entity === "task"));
+  const extensionId = text(crmEvent.extension_id);
   const noteLink =
     sender === "crm:ticket:comment" && uuid.test(text(item.entity_identifier))
       ? `/edit/ticket/${text(item.entity_identifier)}?tab=notes`
@@ -271,7 +275,7 @@ export function presentNotification(item: Record<string, unknown>): Notification
   const preview = Array.from(description.replace(/\s+/g, " ").trim());
   return {
     id: String(item.id),
-    ticketExtensionId: crmEvent.kind === "ticket_extension" ? text(crmEvent.extension_id) || undefined : undefined,
+    ticketExtensionId: ticketExtension && uuid.test(extensionId) ? extensionId : undefined,
     title,
     description,
     preview: preview.length > 180 ? preview.slice(0, 180).join("") + "…" : preview.join(""),

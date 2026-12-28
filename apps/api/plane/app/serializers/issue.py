@@ -6,7 +6,7 @@
 from django.utils import timezone
 from django.core.validators import URLValidator
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 
 # Third Party imports
 from rest_framework import serializers
@@ -134,8 +134,11 @@ class IssueCreateSerializer(BaseSerializer):
             from plane.app.services.production_deadline import require_production_deadline
 
             require_production_deadline(
-                self.context["workspace_id"], attrs.get("assignee_ids") or [],
-                minutes=attrs.get("target_minutes"), due_date=attrs.get("target_date"), issue_type=attrs.get("type"),
+                self.context["workspace_id"],
+                attrs.get("assignee_ids") or [],
+                minutes=attrs.get("target_minutes"),
+                due_date=attrs.get("target_date"),
+                issue_type=attrs.get("type"),
             )
         if self.instance and "target_date" in attrs and attrs["target_date"] != self.instance.target_date:
             raise serializers.ValidationError({"target_date": "مهلت انجام را فقط از باکس مهلت انجام تغییر دهید."})
@@ -145,15 +148,11 @@ class IssueCreateSerializer(BaseSerializer):
         planned_start = attrs.get("start_date", getattr(self.instance, "start_date", None))
         planned_end = attrs.get("target_date", getattr(self.instance, "target_date", None))
         if planned_start is not None and planned_end is not None and planned_start > planned_end:
-            raise serializers.ValidationError(
-                "تاریخ شروع نمی‌تواند بیش از تاریخ هدف باشد"
-            )
+            raise serializers.ValidationError("تاریخ شروع نمی‌تواند بیش از تاریخ هدف باشد")
 
         # Validate description content for security
         if "description_html" in attrs and attrs["description_html"]:
-            is_valid, error_msg, sanitized_html = validate_html_content(
-                attrs["description_html"]
-            )
+            is_valid, error_msg, sanitized_html = validate_html_content(attrs["description_html"])
             if not is_valid:
                 raise serializers.ValidationError({"error": "محتوای HTML معتبر نیست"})
             # Update the attrs with sanitized HTML if available
@@ -163,9 +162,7 @@ class IssueCreateSerializer(BaseSerializer):
         if "description_binary" in attrs and attrs["description_binary"]:
             is_valid, error_msg = validate_binary_data(attrs["description_binary"])
             if not is_valid:
-                raise serializers.ValidationError(
-                    {"description_binary": "دادهٔ دودویی نامعتبر است"}
-                )
+                raise serializers.ValidationError({"description_binary": "دادهٔ دودویی نامعتبر است"})
 
         # Validate assignees are from project
         if attrs.get("assignee_ids", []):
@@ -186,9 +183,7 @@ class IssueCreateSerializer(BaseSerializer):
                     ).values_list("member_id", flat=True)
                 )
                 if len(active) != len(set(supplied)):
-                    raise serializers.ValidationError(
-                        "مسئولان باید عضو فعال همین شرکت باشند."
-                    )
+                    raise serializers.ValidationError("مسئولان باید عضو فعال همین شرکت باشند.")
                 attrs["assignee_ids"] = active
             else:
                 attrs["assignee_ids"] = ProjectMember.objects.filter(
@@ -216,9 +211,7 @@ class IssueCreateSerializer(BaseSerializer):
                 pk=attrs.get("state").id,
             ).exists()
         ):
-            raise serializers.ValidationError(
-                "وضعیت معتبر نیست؛ یک state_id معتبر ارسال کنید"
-            )
+            raise serializers.ValidationError("وضعیت معتبر نیست؛ یک state_id معتبر ارسال کنید")
 
         # Check parent issue is from workspace as it can be cross workspace
         if (
@@ -228,9 +221,7 @@ class IssueCreateSerializer(BaseSerializer):
                 pk=attrs.get("parent").id,
             ).exists()
         ):
-            raise serializers.ValidationError(
-                "کار والد معتبر نیست؛ یک issue_id معتبر ارسال کنید"
-            )
+            raise serializers.ValidationError("کار والد معتبر نیست؛ یک issue_id معتبر ارسال کنید")
 
         if (
             attrs.get("estimate_point")
@@ -239,12 +230,11 @@ class IssueCreateSerializer(BaseSerializer):
                 pk=attrs.get("estimate_point").id,
             ).exists()
         ):
-            raise serializers.ValidationError(
-                "امتیاز برآورد معتبر نیست؛ یک estimate_point_id معتبر ارسال کنید"
-            )
+            raise serializers.ValidationError("امتیاز برآورد معتبر نیست؛ یک estimate_point_id معتبر ارسال کنید")
 
         return attrs
 
+    @transaction.atomic
     def create(self, validated_data):
         assignees = validated_data.pop("assignee_ids", None)
         labels = validated_data.pop("label_ids", None)
@@ -255,9 +245,7 @@ class IssueCreateSerializer(BaseSerializer):
         # Create Issue
         if project_id is None:
             validated_data["assignee_id"] = assignees[0] if assignees else None
-        issue = Issue(
-            **validated_data, project_id=project_id, workspace_id=workspace_id
-        )
+        issue = Issue(**validated_data, project_id=project_id, workspace_id=workspace_id)
         issue.save(created_by_id=self.context.get("actor_id"))
 
         # Issue Audit Users
@@ -302,10 +290,19 @@ class IssueCreateSerializer(BaseSerializer):
                 pass
 
         from plane.app.services.ticket_work_sessions import reconcile
-        reconcile(issue)
+
+        reconcile(issue, activate=True)
         return issue
 
+    @transaction.atomic
     def update(self, instance, validated_data):
+        from plane.app.services.ticket_core import lock_ticket, advance_ticket_revision
+        from plane.app.services.workflow_engine import Conflict
+
+        lock_ticket(instance.workspace_id, instance.pk)
+        current_revision = Issue.all_objects.select_for_update().values_list("revision", flat=True).get(pk=instance.pk)
+        if instance.revision != current_revision:
+            raise Conflict()
         assignees = validated_data.pop("assignee_ids", None)
         labels = validated_data.pop("label_ids", None)
 
@@ -317,7 +314,11 @@ class IssueCreateSerializer(BaseSerializer):
         created_by_id = instance.created_by_id
         updated_by_id = instance.updated_by_id
 
-        if assignees is not None:
+        previous_assignees = set(instance.issue_assignee.values_list("assignee_id", flat=True))
+        assignees_changed = assignees is not None and previous_assignees != {
+            getattr(person, "pk", person) for person in assignees
+        }
+        if assignees_changed:
             IssueAssignee.objects.filter(issue=instance).delete()
             try:
                 IssueAssignee.objects.bulk_create(
@@ -361,7 +362,14 @@ class IssueCreateSerializer(BaseSerializer):
 
         # Time updation occues even when other related models are updated
         instance.updated_at = timezone.now()
-        return super().update(instance, validated_data)
+        result = super().update(instance, validated_data)
+        if assignees_changed:
+            if result.revision == current_revision:
+                advance_ticket_revision(result)
+            from plane.app.services.ticket_work_sessions import reconcile
+
+            reconcile(result, activate=True)
+        return result
 
 
 class IssueActivitySerializer(BaseSerializer):
@@ -372,11 +380,7 @@ class IssueActivitySerializer(BaseSerializer):
     source_data = serializers.SerializerMethodField()
 
     def get_source_data(self, obj):
-        if (
-            hasattr(obj, "issue")
-            and hasattr(obj.issue, "source_data")
-            and obj.issue.source_data
-        ):
+        if hasattr(obj, "issue") and hasattr(obj.issue, "source_data") and obj.issue.source_data:
             return {
                 "source": obj.issue.source_data[0].source,
                 "source_email": obj.issue.source_data[0].source_email,
@@ -439,12 +443,8 @@ class IssueLabelSerializer(BaseSerializer):
 
 class IssueRelationSerializer(BaseSerializer):
     id = serializers.UUIDField(source="related_issue.id", read_only=True)
-    project_id = serializers.PrimaryKeyRelatedField(
-        source="related_issue.project_id", read_only=True
-    )
-    sequence_id = serializers.IntegerField(
-        source="related_issue.sequence_id", read_only=True
-    )
+    project_id = serializers.PrimaryKeyRelatedField(source="related_issue.project_id", read_only=True)
+    sequence_id = serializers.IntegerField(source="related_issue.sequence_id", read_only=True)
     name = serializers.CharField(source="related_issue.name", read_only=True)
     relation_type = serializers.CharField(read_only=True)
     state_id = serializers.UUIDField(source="related_issue.state.id", read_only=True)
@@ -483,9 +483,7 @@ class IssueRelationSerializer(BaseSerializer):
 
 class RelatedIssueSerializer(BaseSerializer):
     id = serializers.UUIDField(source="issue.id", read_only=True)
-    project_id = serializers.PrimaryKeyRelatedField(
-        source="issue.project_id", read_only=True
-    )
+    project_id = serializers.PrimaryKeyRelatedField(source="issue.project_id", read_only=True)
     sequence_id = serializers.IntegerField(source="issue.sequence_id", read_only=True)
     name = serializers.CharField(source="issue.name", read_only=True)
     relation_type = serializers.CharField(read_only=True)
@@ -627,25 +625,17 @@ class IssueLinkSerializer(BaseSerializer):
 
     # Validation if url already exists
     def create(self, validated_data):
-        if IssueLink.objects.filter(
-            url=validated_data.get("url"), issue_id=validated_data.get("issue_id")
-        ).exists():
-            raise serializers.ValidationError(
-                {"error": "این URL از قبل برای این کار ثبت شده است"}
-            )
+        if IssueLink.objects.filter(url=validated_data.get("url"), issue_id=validated_data.get("issue_id")).exists():
+            raise serializers.ValidationError({"error": "این URL از قبل برای این کار ثبت شده است"})
         return IssueLink.objects.create(**validated_data)
 
     def update(self, instance, validated_data):
         if (
-            IssueLink.objects.filter(
-                url=validated_data.get("url"), issue_id=instance.issue_id
-            )
+            IssueLink.objects.filter(url=validated_data.get("url"), issue_id=instance.issue_id)
             .exclude(pk=instance.id)
             .exists()
         ):
-            raise serializers.ValidationError(
-                {"error": "این URL از قبل برای این کار ثبت شده است"}
-            )
+            raise serializers.ValidationError({"error": "این URL از قبل برای این کار ثبت شده است"})
 
         return super().update(instance, validated_data)
 
@@ -777,13 +767,9 @@ class IssueCommentSerializer(BaseSerializer):
 
     def validate(self, attrs):
         if "comment_html" in attrs and attrs["comment_html"]:
-            is_valid, error_msg, sanitized_html = validate_html_content(
-                attrs["comment_html"]
-            )
+            is_valid, error_msg, sanitized_html = validate_html_content(attrs["comment_html"])
             if not is_valid:
-                raise serializers.ValidationError(
-                    {"comment_html": "محتوای HTML معتبر نیست"}
-                )
+                raise serializers.ValidationError({"comment_html": "محتوای HTML معتبر نیست"})
             if sanitized_html is not None:
                 attrs["comment_html"] = sanitized_html
         return attrs
@@ -881,13 +867,9 @@ class IssueSerializer(DynamicBaseSerializer):
     def validate(self, data):
         if (
             data.get("state_id")
-            and not State.objects.filter(
-                project_id=self.context.get("project_id"), pk=data.get("state_id")
-            ).exists()
+            and not State.objects.filter(project_id=self.context.get("project_id"), pk=data.get("state_id")).exists()
         ):
-            raise serializers.ValidationError(
-                "وضعیت معتبر نیست؛ یک state_id معتبر ارسال کنید"
-            )
+            raise serializers.ValidationError("وضعیت معتبر نیست؛ یک state_id معتبر ارسال کنید")
         return data
 
 
@@ -950,16 +932,26 @@ class IssueListDetailSerializer(serializers.Serializer):
             request = self.context.get("request")
             key = ("visible_relation_projects", instance.workspace_id)
             if key not in self.context:
-                self.context[key] = set(visible_projects(
-                    Project.objects.filter(workspace_id=instance.workspace_id), request.user, instance.workspace
-                ).values_list("id", flat=True)) if request is not None else set()
+                self.context[key] = (
+                    set(
+                        visible_projects(
+                            Project.objects.filter(workspace_id=instance.workspace_id), request.user, instance.workspace
+                        ).values_list("id", flat=True)
+                    )
+                    if request is not None
+                    else set()
+                )
             allowed_projects = self.context[key]
             if "issue_relation" in self.expand:
                 relations = []
                 for relation in instance.issue_relation.all():
                     related_issue = relation.related_issue
                     # If the related issue is deleted, skip it
-                    if not related_issue or related_issue.project_id and related_issue.project_id not in allowed_projects:
+                    if (
+                        not related_issue
+                        or related_issue.project_id
+                        and related_issue.project_id not in allowed_projects
+                    ):
                         continue
                     # Add the related issue to the relations list
                     relations.append(
@@ -1031,9 +1023,7 @@ class IssueDetailSerializer(IssueSerializer):
 class IssuePublicSerializer(BaseSerializer):
     project_detail = ProjectLiteSerializer(read_only=True, source="project")
     state_detail = StateLiteSerializer(read_only=True, source="state")
-    reactions = IssueReactionSerializer(
-        read_only=True, many=True, source="issue_reactions"
-    )
+    reactions = IssueReactionSerializer(read_only=True, many=True, source="issue_reactions")
     votes = IssueVoteSerializer(read_only=True, many=True)
 
     class Meta:

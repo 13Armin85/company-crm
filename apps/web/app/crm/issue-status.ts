@@ -6,8 +6,7 @@ export function projectStateForStatus(states: ProjectState[], status: Status, na
   if (!nativeValue) return states.find((state) => state.status === status);
   const exact = states.find((state) => state.id === nativeValue);
   if (exact) return exact;
-  const title = WORK_STATUS_LABELS[nativeValue];
-  return title ? states.find((state) => stateTitleKey(state.name) === stateTitleKey(title)) : undefined;
+  return states.find((state) => state.semanticCode === nativeValue);
 }
 
 export const stateTitleKey = (value: unknown) =>
@@ -33,7 +32,7 @@ export function stateNameFa(name: unknown): string {
 /** Work lists never expose an untranslated status title. */
 export function statusDisplayFa(name: unknown, status: Status): string {
   const translated = stateNameFa(name);
-  return /[A-Za-z]/.test(translated) ? statusFa[status] : translated || statusFa[status];
+  return translated || statusFa[status];
 }
 
 export function issueStatusFromState(group: unknown, name: unknown): Status {

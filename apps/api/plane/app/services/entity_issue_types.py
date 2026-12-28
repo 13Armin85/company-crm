@@ -16,7 +16,6 @@ from plane.db.models import (
     IssueType,
     LookupCategory,
     LookupValue,
-    Workspace,
 )
 
 SOURCE = "crm-entity-engine"
@@ -76,13 +75,23 @@ def ensure_phone_ticket_reason(workspace, subtype):
             code=code,
             defaults={"title": title, "kind": "datetime", "config": {"required": True}},
         )
-    for code, title, kind in ((PHONE_DATE_FIELD, "تاریخ تماس", "date"), (PHONE_FROM_FIELD, "از ساعت", "time"), (PHONE_TO_FIELD, "تا ساعت", "time")):
-        FieldDefinition.objects.get_or_create(workspace=workspace, code=code, defaults={"title": title, "kind": kind, "config": {"required": True}})
+    for code, title, kind in (
+        (PHONE_DATE_FIELD, "تاریخ تماس", "date"),
+        (PHONE_FROM_FIELD, "از ساعت", "time"),
+        (PHONE_TO_FIELD, "تا ساعت", "time"),
+    ):
+        FieldDefinition.objects.get_or_create(
+            workspace=workspace, code=code, defaults={"title": title, "kind": kind, "config": {"required": True}}
+        )
     form = FormLayout.objects.get(entity=subtype)
     if form.published_id and form.published.number > 1:
         return
     published_layout = dict(form.published.schema if form.published else {"tabs": [], "sections": []})
-    has_modern_times = any(binding.get('field') in {PHONE_DATE_FIELD,PHONE_FROM_FIELD,PHONE_TO_FIELD} for section in published_layout.get('sections',[]) for binding in section.get('bindings',[]))
+    has_modern_times = any(
+        binding.get("field") in {PHONE_DATE_FIELD, PHONE_FROM_FIELD, PHONE_TO_FIELD}
+        for section in published_layout.get("sections", [])
+        for binding in section.get("bindings", [])
+    )
     normalize_layout = with_phone_essentials if has_modern_times else _with_phone_reason
     published_layout, changed = normalize_layout(published_layout)
     if not changed:
@@ -99,12 +108,15 @@ def ensure_phone_ticket_reason(workspace, subtype):
 
 def _with_phone_reason(layout):
     from copy import deepcopy
+
     layout = deepcopy(layout)
     sections = list(layout.get("sections") or [])
     removed = False
     for item in sections:
         bindings = item.get("bindings", [])
-        item["bindings"] = [binding for binding in bindings if binding.get("field") not in {PHONE_START_FIELD, PHONE_END_FIELD}]
+        item["bindings"] = [
+            binding for binding in bindings if binding.get("field") not in {PHONE_START_FIELD, PHONE_END_FIELD}
+        ]
         removed = removed or len(bindings) != len(item["bindings"])
     bound = {binding.get("field") for section in sections for binding in section.get("bindings", [])}
     fields = [PHONE_REASON_FIELD, PHONE_DATE_FIELD, PHONE_FROM_FIELD, PHONE_TO_FIELD]
@@ -122,32 +134,50 @@ def _with_phone_reason(layout):
 def with_phone_essentials(layout):
     """Keep the interval visible in the same customized form; never append a second form."""
     from copy import deepcopy
+
     layout = deepcopy(layout)
     fields = [PHONE_DATE_FIELD, PHONE_FROM_FIELD, PHONE_TO_FIELD]
-    sections = layout.get('sections', [])
+    sections = layout.get("sections", [])
     # Leave malformed drafts to validate_layout's structured validation errors.
-    if not isinstance(sections, list) or any(not isinstance(section, dict) or not isinstance(section.get('bindings'), list) or any(not isinstance(binding, dict) for binding in section['bindings']) for section in sections):
+    if not isinstance(sections, list) or any(
+        not isinstance(section, dict)
+        or not isinstance(section.get("bindings"), list)
+        or any(not isinstance(binding, dict) for binding in section["bindings"])
+        for section in sections
+    ):
         return layout, False
     changed = False
     for section in sections:
-        for binding in section['bindings']:
-            if binding.get('field') in fields:
-                required = {'required': True, 'hidden': False, 'readonly': False, 'visible_if': None, 'required_if': None}
+        for binding in section["bindings"]:
+            if binding.get("field") in fields:
+                required = {
+                    "required": True,
+                    "hidden": False,
+                    "readonly": False,
+                    "visible_if": None,
+                    "required_if": None,
+                }
                 for key, value in required.items():
-                    if key in binding or key == 'required':
+                    if key in binding or key == "required":
                         if binding.get(key) != value:
                             binding[key] = value
                             changed = True
-    bound = {binding.get('field') for section in sections for binding in section.get('bindings',[])}
+    bound = {binding.get("field") for section in sections for binding in section.get("bindings", [])}
     missing = [field for field in fields if field not in bound]
-    if not missing:return layout,changed
-    sections = layout.setdefault('sections',[])
-    section = next((item for item in sections if item.get('id')=='phone_details'), None)
+    if not missing:
+        return layout, changed
+    sections = layout.setdefault("sections", [])
+    section = next((item for item in sections if item.get("id") == "phone_details"), None)
     if section is None:
-        section={'id':'phone_details','title':'زمان تماس تلفنی','columns':layout.get('columns',1),'bindings':[]}
+        section = {
+            "id": "phone_details",
+            "title": "زمان تماس تلفنی",
+            "columns": layout.get("columns", 1),
+            "bindings": [],
+        }
         sections.append(section)
-    section.setdefault('bindings',[]).extend({'field':field,'required':True} for field in missing)
-    return layout,True
+    section.setdefault("bindings", []).extend({"field": field, "required": True} for field in missing)
+    return layout, True
 
 
 def phone_interval(values, workspace):
@@ -155,6 +185,7 @@ def phone_interval(values, workspace):
     from datetime import date, datetime, time
     from rest_framework.exceptions import ValidationError
     from .work_calendar import calendar_zone
+
     try:
         day = date.fromisoformat(str(values.get(PHONE_DATE_FIELD, "")))
         start = time.fromisoformat(str(values.get(PHONE_FROM_FIELD, "")))
@@ -164,7 +195,10 @@ def phone_interval(values, workspace):
     if start.tzinfo or end.tzinfo or start.second or end.second or end <= start:
         raise ValidationError({PHONE_TO_FIELD: "ساعت پایان باید بعد از ساعت شروع و در همان تاریخ باشد."})
     zone = calendar_zone(workspace)
-    return {PHONE_START_FIELD: datetime.combine(day, start, zone).isoformat(), PHONE_END_FIELD: datetime.combine(day, end, zone).isoformat()}
+    return {
+        PHONE_START_FIELD: datetime.combine(day, start, zone).isoformat(),
+        PHONE_END_FIELD: datetime.combine(day, end, zone).isoformat(),
+    }
 
 
 def report_phone_interval(values, workspace, day=None):
@@ -197,6 +231,13 @@ def ensure_default_ticket_types(workspace):
                 external_id=f"ticket-{code}",
             )
         subtype = sync_native_subtype(native)
+        if code == "support-solved" and subtype and "ticket_type_default" not in subtype.view_settings:
+            siblings = EntityType.objects.filter(parent_id=subtype.parent_id)
+            if not any(
+                "ticket_type_default" in settings for settings in siblings.values_list("view_settings", flat=True)
+            ):
+                subtype.view_settings = {**subtype.view_settings, "ticket_type_default": True}
+                subtype.save(update_fields=["view_settings", "updated_at"])
         if code == "phone" and subtype:
             ensure_phone_ticket_reason(workspace, subtype)
 
@@ -239,7 +280,6 @@ def sync_native_subtype(native):
         raise
     if not root:
         return None
-    Workspace.objects.select_for_update().get(id=native.workspace_id)
     code = native.external_id if native.external_source == SOURCE else f"issue-type-{native.id}"
     subtype, created = EntityType.objects.get_or_create(
         workspace=native.workspace,
@@ -253,10 +293,15 @@ def sync_native_subtype(native):
             "record_permissions": root.record_permissions,
         },
     )
-    if not created:
-        EntityType.objects.filter(id=subtype.id).update(
-            title=native.name, description=native.description, is_active=native.is_active and native.deleted_at is None
-        )
+    expected = {
+        "title": native.name,
+        "description": native.description,
+        "is_active": native.is_active and native.deleted_at is None,
+    }
+    if not created and any(getattr(subtype, key) != value for key, value in expected.items()):
+        EntityType.objects.filter(id=subtype.id).update(**expected)
+        for key, value in expected.items():
+            setattr(subtype, key, value)
     layout = {"tabs": [], "sections": []}
     form, new_form = FormLayout.objects.get_or_create(entity=subtype, defaults={"draft": layout})
     if new_form:

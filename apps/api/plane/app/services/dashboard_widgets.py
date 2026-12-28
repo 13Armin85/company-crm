@@ -10,9 +10,18 @@ from django.utils import timezone
 from django.utils.html import strip_tags
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from plane.db.models import EntityEvent, EntityType, Issue, IssueAssignee, User, UserAbsence, OrganizationUnitMember, OrganizationUnitDelegate
+from plane.db.models import (
+    EntityEvent,
+    EntityType,
+    Issue,
+    IssueAssignee,
+    User,
+    UserAbsence,
+    OrganizationUnitMember,
+    OrganizationUnitDelegate,
+)
 from .dashboard_layout import WIDGETS
-from .entity_query import EntityQuery, json_value
+from .entity_query import json_value
 from .entity_views import make_query
 
 
@@ -20,9 +29,14 @@ def _display_text(value, limit=None):
     """Plain text for dashboard summaries; rich-text HTML stays in stored records."""
     text = str(value or "")
     for _ in range(2):
-        text = strip_tags(re.sub(
-            r"</(?:p|div|li|h[1-6]|blockquote)>|<br\s*/?>", " ", unescape(text), flags=re.IGNORECASE,
-        ))
+        text = strip_tags(
+            re.sub(
+                r"</(?:p|div|li|h[1-6]|blockquote)>|<br\s*/?>",
+                " ",
+                unescape(text),
+                flags=re.IGNORECASE,
+            )
+        )
     text = re.sub(r"\s+", " ", unescape(text)).strip()
     return text[:limit] if limit else text
 
@@ -95,7 +109,9 @@ WORK_CATEGORY = "__work_category__"
 def _ticket_rows(query):
     if query.entity.code != "ticket":
         raise ValidationError("این ویجت به دادهٔ کارها نیاز دارد.")
-    return Issue.objects.filter(id__in=query.rows.values("source_id"), workspace=query.entity.workspace, deleted_at__isnull=True)
+    return Issue.objects.filter(
+        id__in=query.rows.values("source_id"), workspace=query.entity.workspace, deleted_at__isnull=True
+    )
 
 
 def _table_display_values(payload, query, request, workspace):
@@ -123,14 +139,12 @@ def _table_display_values(payload, query, request, workspace):
             for row in payload["results"]:
                 raw = row["values"].get(path)
                 values = raw if isinstance(raw, list) else [raw]
-                title = "، ".join(
-                    labels.get(str(value), {}).get("title", "")
-                    for value in values if value is not None
-                )
+                title = "، ".join(labels.get(str(value), {}).get("title", "") for value in values if value is not None)
                 if title:
                     row["display_values"][path] = title
     status_paths = [
-        column["field"] for column in query.spec["columns"]
+        column["field"]
+        for column in query.spec["columns"]
         if column["field"] in {"status", "task_status", "ticket_state", "state_id"}
         or query.describe(column["field"])["title"] == "وضعیت"
     ]
@@ -155,17 +169,20 @@ def _table_display_values(payload, query, request, workspace):
         from .entity_records import native_queryset
 
         project_ids = {row["values"].get("project") for row in payload["results"] if row["values"].get("project")}
-        project_entity = EntityType.objects.filter(workspace=workspace, code="project", parent__isnull=True, is_active=True).first()
+        project_entity = EntityType.objects.filter(
+            workspace=workspace, code="project", parent__isnull=True, is_active=True
+        ).first()
         if project_entity and project_ids:
             project_names = {
-                str(identifier): name for identifier, name in native_queryset(project_entity, request.user, request)
-                .filter(id__in=project_ids).values_list("id", "name")
+                str(identifier): name
+                for identifier, name in native_queryset(project_entity, request.user, request)
+                .filter(id__in=project_ids)
+                .values_list("id", "name")
             }
     assignee_names = {}
     if show_assignees:
         assignee_ids = {
-            identifier for row in payload["results"]
-            for identifier in (row["values"].get("ticket_assignees") or [])
+            identifier for row in payload["results"] for identifier in (row["values"].get("ticket_assignees") or [])
         }
         if assignee_ids:
             assignee_names = {
@@ -177,10 +194,14 @@ def _table_display_values(payload, query, request, workspace):
         if show_project:
             display["project"] = project_names.get(str(row["values"].get("project"))) or "—"
         if show_assignees:
-            display["ticket_assignees"] = "، ".join(
-                assignee_names[str(identifier)] for identifier in (row["values"].get("ticket_assignees") or [])
-                if str(identifier) in assignee_names
-            ) or "—"
+            display["ticket_assignees"] = (
+                "، ".join(
+                    assignee_names[str(identifier)]
+                    for identifier in (row["values"].get("ticket_assignees") or [])
+                    if str(identifier) in assignee_names
+                )
+                or "—"
+            )
     return payload
 
 
@@ -188,11 +209,7 @@ def _chart_labels(query, path, values):
     from .entity_view_export import value_labels
 
     records = [{"values": {path: value}} for value in values]
-    return {
-        key: item["title"]
-        for key, item in value_labels(query, records).get(path, {}).items()
-    }
-
+    return {key: item["title"] for key, item in value_labels(query, records).get(path, {}).items()}
 
 
 RESTRICTED = "__restricted__"
@@ -221,13 +238,18 @@ def _activity_value_labels(query, rows, fields):
 
     samples = [
         {"values": {row.field: value}}
-        for row in rows if row.field in fields
-        for value in (row.before, row.after) if value not in (None, "", [])
+        for row in rows
+        if row.field in fields
+        for value in (row.before, row.after)
+        if value not in (None, "", [])
     ]
     if not samples:
         return {}
     try:
-        return {path: {key: item["title"] for key, item in found.items()} for path, found in value_labels(query, samples).items()}
+        return {
+            path: {key: item["title"] for key, item in found.items()}
+            for path, found in value_labels(query, samples).items()
+        }
     except (KeyError, TypeError, ValueError):
         return {}
 
@@ -262,7 +284,10 @@ def widget_data(widget, request, workspace):
         return {"type": kind, **briefing(workspace, request)}
     config = widget.get("config", {})
     if kind in {"links", "note"}:
-        return {"type": kind, "value": config.get("links", []) if kind == "links" else str(config.get("text", ""))[:10000]}
+        return {
+            "type": kind,
+            "value": config.get("links", []) if kind == "links" else str(config.get("text", ""))[:10000],
+        }
     if kind == "team-cards":
         from .dashboard_team import team_cards
 
@@ -277,25 +302,40 @@ def widget_data(widget, request, workspace):
         if period and period.get("start") and period.get("end"):
             start, end = date.fromisoformat(period["start"]), date.fromisoformat(period["end"])
             span = end - start + timedelta(days=1)
-            previous_rows = query.dashboard_base_rows.filter(created_at__date__gte=start - span, created_at__date__lt=start)
+            previous_rows = query.dashboard_base_rows.filter(
+                created_at__date__gte=start - span, created_at__date__lt=start
+            )
             current_rows = query.rows
             query.rows = previous_rows
             previous = _metric(query, config)
             query.rows = current_rows
-        return {"type": kind, "value": value, "previous": previous, "drilldown": {"entity": entity.code, "view_id": config.get("view_id"), "filter": config.get("filter")}}
+        return {
+            "type": kind,
+            "value": value,
+            "previous": previous,
+            "drilldown": {"entity": entity.code, "view_id": config.get("view_id"), "filter": config.get("filter")},
+        }
     if kind == "table":
         ordering = None
         if entity.adapter == "ticket":
-            native_changed = Issue.objects.filter(
-                workspace=workspace, id=OuterRef("source_id")
-            ).annotate(changed=Greatest("updated_at", "created_at")).values("changed")[:1]
+            native_changed = (
+                Issue.objects.filter(workspace=workspace, id=OuterRef("source_id"))
+                .annotate(changed=Greatest("updated_at", "created_at"))
+                .values("changed")[:1]
+            )
             query.rows = query.rows.annotate(
                 dashboard_last_changed=Greatest("updated_at", "created_at", Subquery(native_changed))
             )
             ordering = ("-dashboard_last_changed", "-created_at", "id")
         payload = query.execute(1, min(50, max(1, int(config.get("rows", 8)))), ordering=ordering)
-        return {"type": kind, **_table_display_values(payload, query, request, workspace),
-                "headers": [{"field": column["field"], "title": query.describe(column["field"])["title"]} for column in query.spec["columns"]]}
+        return {
+            "type": kind,
+            **_table_display_values(payload, query, request, workspace),
+            "headers": [
+                {"field": column["field"], "title": query.describe(column["field"])["title"]}
+                for column in query.spec["columns"]
+            ],
+        }
     if kind == "my-work":
         if entity.code != "ticket":
             raise ValidationError("فهرست کارهای من به موجودیت کارها نیاز دارد.")
@@ -305,16 +345,28 @@ def widget_data(widget, request, workspace):
         # One status mapping (ticket 5, ن۶): "open" = not in the done category.
         issues = (
             _ticket_rows(query)
-            .filter(Q(assignee=request.user) | Q(issue_assignee__assignee=request.user, issue_assignee__deleted_at__isnull=True))
+            .filter(
+                Q(assignee=request.user)
+                | Q(issue_assignee__assignee=request.user, issue_assignee__deleted_at__isnull=True)
+            )
             .filter(open_q())
             .distinct()
         )
         count = issues.count()
-        ordered_ids = list(issues.annotate(priority_rank=Case(
-            When(priority="urgent", then=Value(0)), When(priority="high", then=Value(1)),
-            When(priority="medium", then=Value(2)), When(priority="low", then=Value(3)),
-            default=Value(4), output_field=IntegerField(),
-        )).order_by("priority_rank", F("target_date").asc(nulls_last=True), "id").values_list("id", flat=True)[:size])
+        ordered_ids = list(
+            issues.annotate(
+                priority_rank=Case(
+                    When(priority="urgent", then=Value(0)),
+                    When(priority="high", then=Value(1)),
+                    When(priority="medium", then=Value(2)),
+                    When(priority="low", then=Value(3)),
+                    default=Value(4),
+                    output_field=IntegerField(),
+                )
+            )
+            .order_by("priority_rank", F("target_date").asc(nulls_last=True), "id")
+            .values_list("id", flat=True)[:size]
+        )
         query.rows = query.rows.filter(source_id__in=ordered_ids, deleted_at__isnull=True)
         payload = query.execute(1, size)
         positions = {str(identifier): index for index, identifier in enumerate(ordered_ids)}
@@ -325,9 +377,12 @@ def widget_data(widget, request, workspace):
         if entity.code != "ticket":
             raise ValidationError("درخواست‌های منتظر تأیید به موجودیت کارها نیاز دارد.")
         size = min(30, max(1, int(config.get("rows", 8))))
-        pending = _ticket_rows(query).filter(
-            Q(assignee=request.user) | Q(issue_assignee__assignee=request.user)
-        ).filter(Q(status="review") | Q(state__name__iexact="Review")).distinct()
+        pending = (
+            _ticket_rows(query)
+            .filter(Q(assignee=request.user) | Q(issue_assignee__assignee=request.user))
+            .filter(Q(project__isnull=True, status="review") | Q(project__isnull=False, state__semantic_code="review"))
+            .distinct()
+        )
         query.rows = query.rows.filter(source_id__in=pending.values("id"))
         return {"type": kind, **query.execute(1, size)}
     if kind == "unassigned":
@@ -338,12 +393,20 @@ def widget_data(widget, request, workspace):
         from .ticket_core import CATEGORY_TITLES, category_expression
 
         counts = dict(
-            _ticket_rows(query).annotate(work_category=category_expression()).order_by()
-            .values_list("work_category").annotate(count=Count("id"))
+            _ticket_rows(query)
+            .annotate(work_category=category_expression())
+            .order_by()
+            .values_list("work_category")
+            .annotate(count=Count("id"))
         )
         points = [{"label": key, "value": counts.get(key, 0)} for key in CATEGORY_TITLES]
-        return {"type": kind, "chart": config.get("chart", "bar"), "points": points, "labels": dict(CATEGORY_TITLES),
-                "drilldown": {"entity": entity.code, "view_id": config.get("view_id")}}
+        return {
+            "type": kind,
+            "chart": config.get("chart", "bar"),
+            "points": points,
+            "labels": dict(CATEGORY_TITLES),
+            "drilldown": {"entity": entity.code, "view_id": config.get("view_id")},
+        }
     if kind == "chart":
         path = config.get("group_by")
         if not query.path_allowed(path, "filterable"):
@@ -356,7 +419,12 @@ def widget_data(widget, request, workspace):
                 return {"type": kind, "hidden": True}
             query.describe(stack, "filterable")
             stack_alias = query.scalar(stack)
-            grouped = query.rows.order_by().values(alias, stack_alias).annotate(count=Count("id")).order_by(alias, stack_alias)[:500]
+            grouped = (
+                query.rows.order_by()
+                .values(alias, stack_alias)
+                .annotate(count=Count("id"))
+                .order_by(alias, stack_alias)[:500]
+            )
             points, series = {}, set()
             group_values, stack_values = [], []
             for row in grouped:
@@ -366,7 +434,15 @@ def widget_data(widget, request, workspace):
                 label, category = str(group_value or "بدون مقدار"), str(stack_value or "بدون مقدار")
                 points.setdefault(label, {"label": label})[category] = row["count"]
                 series.add(category)
-            return {"type": kind, "chart": "stacked", "points": list(points.values())[:30], "series": sorted(series), "labels": _chart_labels(query, path, group_values), "series_labels": _chart_labels(query, stack, stack_values), "drilldown": {"entity": entity.code, "view_id": config.get("view_id")}}
+            return {
+                "type": kind,
+                "chart": "stacked",
+                "points": list(points.values())[:30],
+                "series": sorted(series),
+                "labels": _chart_labels(query, path, group_values),
+                "series_labels": _chart_labels(query, stack, stack_values),
+                "drilldown": {"entity": entity.code, "view_id": config.get("view_id")},
+            }
         values = list(query.rows.order_by().values(alias).annotate(count=Count("id")).order_by("-count")[:30])
         points = [{"label": json_value(row[alias]), "value": row["count"]} for row in values]
         labels = _chart_labels(query, path, [json_value(row[alias]) for row in values])
@@ -379,7 +455,13 @@ def widget_data(widget, request, workspace):
             points = [point for point in points if point["value"] > 0]
             points.append({"label": RESTRICTED, "value": restricted})
             labels[RESTRICTED] = "بدون دسترسی"
-        return {"type": kind, "chart": config.get("chart", "bar"), "points": points, "labels": labels, "drilldown": {"entity": entity.code, "view_id": config.get("view_id")}}
+        return {
+            "type": kind,
+            "chart": config.get("chart", "bar"),
+            "points": points,
+            "labels": labels,
+            "drilldown": {"entity": entity.code, "view_id": config.get("view_id")},
+        }
     if kind == "progress":
         from .entity_rules import condition_fields
 
@@ -423,19 +505,45 @@ def widget_data(widget, request, workspace):
                 last = (first + timedelta(days=32)).replace(day=1)
         fields = ("source_id", alias, title_alias) if title_alias else ("source_id", alias)
         rows = query.rows.filter(**{f"{alias}__gte": first, f"{alias}__lt": last}).order_by(alias).values(*fields)[:100]
-        return {"type": kind, "items": [{"id": str(row["source_id"]), "date": json_value(row[alias]), "title": str(row[title_alias]) if title_alias else ""} for row in rows]}
+        return {
+            "type": kind,
+            "items": [
+                {
+                    "id": str(row["source_id"]),
+                    "date": json_value(row[alias]),
+                    "title": str(row[title_alias]) if title_alias else "",
+                }
+                for row in rows
+            ],
+        }
     if kind == "activity":
-        rows = list(EntityEvent.objects.filter(
-            workspace=workspace, entity=entity,
-            record_id__in=query.rows.annotate(public_id=Coalesce("source_id", "id")).values("public_id"),
-        ).exclude(event_type="record.updated").select_related("created_by").order_by("-created_at")[:30])
+        rows = list(
+            EntityEvent.objects.filter(
+                workspace=workspace,
+                entity=entity,
+                record_id__in=query.rows.annotate(public_id=Coalesce("source_id", "id")).values("public_id"),
+            )
+            .exclude(event_type="record.updated")
+            .select_related("created_by")
+            .order_by("-created_at")[:30]
+        )
         title_path = entity.title_field or "title"
         title_alias = query.scalar(title_path) if query.path_allowed(title_path) else None
         record_rows = query.rows.filter(
             Q(source_id__in=[row.record_id for row in rows]) | Q(id__in=[row.record_id for row in rows])
-        ).values(*(("id", "source_id", "number", "data", title_alias) if title_alias else ("id", "source_id", "number", "data")))
+        ).values(
+            *(
+                ("id", "source_id", "number", "data", title_alias)
+                if title_alias
+                else ("id", "source_id", "number", "data")
+            )
+        )
         records = {
-            str(item["source_id"] or item["id"]): (item["number"], item["data"], item.get(title_alias) if title_alias else None)
+            str(item["source_id"] or item["id"]): (
+                item["number"],
+                item["data"],
+                item.get(title_alias) if title_alias else None,
+            )
             for item in record_rows
         }
         fields = {row.field for row in rows if row.field and query.path_allowed(row.field)}
@@ -453,36 +561,88 @@ def widget_data(widget, request, workspace):
             if not title_alias:
                 title = None
             actor = (row.created_by.display_name or row.created_by.email) if row.created_by else "سیستم"
-            items.append({
-                "id": str(row.id), "event": row.event_type, "at": row.created_at.isoformat(),
-                "record_id": str(row.record_id), "record": _display_text(title or (f"شماره {number}" if number else "رکورد بدون عنوان")),
-                "entity": _display_text(entity.title), "actor": _display_text(actor), "field": _display_text(field_title),
-                "before": _activity_value(row.before, labels.get(field, {})) if field else None,
-                "after": _activity_value(row.after, labels.get(field, {})) if field else None,
-            })
+            items.append(
+                {
+                    "id": str(row.id),
+                    "event": row.event_type,
+                    "at": row.created_at.isoformat(),
+                    "record_id": str(row.record_id),
+                    "record": _display_text(title or (f"شماره {number}" if number else "رکورد بدون عنوان")),
+                    "entity": _display_text(entity.title),
+                    "actor": _display_text(actor),
+                    "field": _display_text(field_title),
+                    "before": _activity_value(row.before, labels.get(field, {})) if field else None,
+                    "after": _activity_value(row.after, labels.get(field, {})) if field else None,
+                }
+            )
         return {"type": kind, "items": items}
     if kind == "absences":
         if entity.code != "leave":
             raise ValidationError("برای ویجت عدم حضور، منبع «عدم حضور» را انتخاب کنید.")
         now = timezone.now()
         rows = UserAbsence.objects.filter(
-            id__in=query.rows.values("source_id"), status=UserAbsence.Status.SCHEDULED,
-            starts_at__lte=now, ends_at__gt=now,
+            id__in=query.rows.values("source_id"),
+            status=UserAbsence.Status.SCHEDULED,
+            starts_at__lte=now,
+            ends_at__gt=now,
         ).select_related("user")[:100]
-        units = dict(OrganizationUnitMember.objects.filter(user_id__in=[row.user_id for row in rows], is_active=True).values_list("user_id", "unit_id"))
-        deputies = {row.unit_id: row.user.display_name for row in OrganizationUnitDelegate.objects.filter(unit_id__in=units.values(), is_active=True).select_related("user").order_by("priority")}
-        return {"type": kind, "items": [{"id": str(row.id), "name": row.user.display_name, "reason": row.reason, "return_at": row.ends_at.isoformat(), "substitute": deputies.get(units.get(row.user_id))} for row in rows]}
+        units = dict(
+            OrganizationUnitMember.objects.filter(
+                user_id__in=[row.user_id for row in rows], is_active=True
+            ).values_list("user_id", "unit_id")
+        )
+        deputies = {
+            row.unit_id: row.user.display_name
+            for row in OrganizationUnitDelegate.objects.filter(unit_id__in=units.values(), is_active=True)
+            .select_related("user")
+            .order_by("priority")
+        }
+        return {
+            "type": kind,
+            "items": [
+                {
+                    "id": str(row.id),
+                    "name": row.user.display_name,
+                    "reason": row.reason,
+                    "return_at": row.ends_at.isoformat(),
+                    "substitute": deputies.get(units.get(row.user_id)),
+                }
+                for row in rows
+            ],
+        }
     if kind == "workload":
         if not query.path_allowed("ticket_assignees"):
             return {"type": kind, "hidden": True}
         issues = _ticket_rows(query)
-        counts = IssueAssignee.objects.filter(issue__in=issues).values("assignee_id").annotate(count=Count("issue_id")).order_by("-count")[:40]
+        counts = (
+            IssueAssignee.objects.filter(issue__in=issues)
+            .values("assignee_id")
+            .annotate(count=Count("issue_id"))
+            .order_by("-count")[:40]
+        )
         names = dict(User.objects.filter(id__in=[row["assignee_id"] for row in counts]).values_list("id", "first_name"))
-        return {"type": kind, "items": [{"user_id": str(row["assignee_id"]), "name": names.get(row["assignee_id"]) or str(row["assignee_id"]), "count": row["count"]} for row in counts]}
+        return {
+            "type": kind,
+            "items": [
+                {
+                    "user_id": str(row["assignee_id"]),
+                    "name": names.get(row["assignee_id"]) or str(row["assignee_id"]),
+                    "count": row["count"],
+                }
+                for row in counts
+            ],
+        }
     if kind == "age":
         from .ticket_core import open_q
 
         issues = _ticket_rows(query).filter(open_q())
         now = timezone.now()
-        return {"type": kind, "buckets": [issues.filter(created_at__gte=now - timedelta(days=1)).count(), issues.filter(created_at__lt=now - timedelta(days=1), created_at__gte=now - timedelta(days=3)).count(), issues.filter(created_at__lt=now - timedelta(days=3)).count()]}
+        return {
+            "type": kind,
+            "buckets": [
+                issues.filter(created_at__gte=now - timedelta(days=1)).count(),
+                issues.filter(created_at__lt=now - timedelta(days=1), created_at__gte=now - timedelta(days=3)).count(),
+                issues.filter(created_at__lt=now - timedelta(days=3)).count(),
+            ],
+        }
     raise ValidationError("داده ویجت قابل محاسبه نیست.")

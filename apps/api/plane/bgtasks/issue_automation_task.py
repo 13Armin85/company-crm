@@ -2,148 +2,150 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-# Python imports
+"""Apply explicit project retention rules after rechecking each locked ticket."""
+
 import json
 from datetime import timedelta
+from uuid import uuid4
 
-# Third party imports
 from celery import shared_task
+from django.db import transaction
 from django.db.models import Q
-
-# Django imports
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 
-# Module imports
 from plane.bgtasks.issue_activities_task import issue_activity
-from plane.db.models import Issue, Project, State
+from plane.db.models import Issue, Project, State, WorkflowInstance
 from plane.utils.exception_logger import log_exception
 
 
 @shared_task
 def archive_and_close_old_issues():
-    archive_old_issues()
-    close_old_issues()
+    return {"archive": archive_old_issues(), "close": close_old_issues()}
+
+
+def eligible(project, mode, now):
+    days = getattr(project, "archive_in" if mode == "archive" else "close_in") * 30
+    if days <= 0:
+        return Issue.issue_objects.none()
+    groups = ["completed", "cancelled"] if mode == "archive" else ["backlog", "unstarted", "started"]
+    return (
+        Issue.issue_objects.filter(
+            workspace_id=project.workspace_id,
+            project=project,
+            archived_at__isnull=True,
+            updated_at__lte=now - timedelta(days=days),
+            state__group__in=groups,
+        )
+        .filter(
+            Q(issue_cycle__isnull=True) | Q(issue_cycle__cycle__end_date__lt=now),
+            Q(issue_module__isnull=True) | Q(issue_module__module__target_date__lt=now),
+        )
+        .filter(Q(issue_intake__status__in=[1, -1, 2]) | Q(issue_intake__isnull=True))
+        .distinct()
+    )
+
+
+def _apply(mode):
+    from plane.app.services.ticket_core import lock_ticket, record
+    from plane.app.services.ticket_batch_context import ticket_write
+    from plane.app.services.workflow_engine import Conflict
+
+    result = {"changed": 0, "conflicts": 0, "failed": 0, "workflow_skipped": 0}
+    run_id = str(uuid4())
+    setting = "archive_in" if mode == "archive" else "close_in"
+    for project in Project.objects.filter(**{f"{setting}__gt": 0}).iterator(chunk_size=100):
+        for identifier in (
+            eligible(project, mode, timezone.now()).order_by("id").values_list("id", flat=True).iterator(chunk_size=100)
+        ):
+            try:
+                with (
+                    transaction.atomic(),
+                    ticket_write(
+                        "automation",
+                        actor_id=None,
+                        job="archive_and_close_old_issues",
+                        job_run_id=run_id,
+                        reason=f"Explicit project {mode} policy",
+                    ),
+                ):
+                    lock_ticket(project.workspace_id, identifier)
+                    # Settings may have been disabled after the job enumerated projects.
+                    current_project = Project.objects.select_for_update().get(pk=project.pk)
+                    now = timezone.now()
+                    issue = (
+                        Issue.issue_objects.filter(
+                            pk__in=eligible(current_project, mode, now).values("pk"), pk=identifier
+                        )
+                        .select_for_update(of=("self",))
+                        .first()
+                    )
+                    if issue is None:
+                        continue
+                    if WorkflowInstance.objects.filter(
+                        workspace_id=project.workspace_id, record_id=issue.pk, status="running"
+                    ).exists():
+                        result["workflow_skipped"] += 1
+                        continue
+                    if mode == "archive":
+                        before, field = issue.archived_at, "archived_at"
+                        issue.archived_at = now.date()
+                    else:
+                        states = State.objects.filter(
+                            workspace_id=project.workspace_id, project=project, group__in=["completed", "cancelled"]
+                        )
+                        state = (
+                            states.filter(pk=current_project.default_state_id).first()
+                            if current_project.default_state_id
+                            else states.filter(group="cancelled").order_by("sequence", "id").first()
+                        )
+                        if state is None:
+                            raise ValidationError(
+                                {
+                                    "state": "No active terminal state exists in this project for the enabled close policy."
+                                }
+                            )
+                        before, field = str(issue.state_id), "state"
+                        issue.state = state
+                    issue.save(update_fields=[field, "updated_at"])
+                    record(
+                        issue,
+                        None,
+                        f"ticket.auto_{mode}",
+                        field=field,
+                        before=before,
+                        after=str(issue.archived_at if mode == "archive" else issue.state_id),
+                        reason=f"Explicit {setting} policy: {getattr(current_project, setting)} months",
+                        policy={setting: getattr(current_project, setting)},
+                    )
+                    body = {
+                        field: str(getattr(issue, field + "_id") if field == "state" else issue.archived_at),
+                        "automation": True,
+                    }
+                    activity = dict(
+                        type="issue.activity.updated",
+                        requested_data=json.dumps(body),
+                        actor_id=str(project.created_by_id) if project.created_by_id else None,
+                        issue_id=str(issue.id),
+                        project_id=str(project.id),
+                        current_instance=json.dumps({field: before}, default=str),
+                        subscriber=False,
+                        epoch=int(now.timestamp()),
+                        notification=True,
+                    )
+                    transaction.on_commit(lambda payload=activity: issue_activity.delay(**payload), robust=True)
+                    result["changed"] += 1
+            except Conflict:
+                result["conflicts"] += 1
+            except (ValidationError, Project.DoesNotExist) as exc:
+                result["failed"] += 1
+                log_exception(exc)
+    return result
 
 
 def archive_old_issues():
-    try:
-        # Get all the projects whose archive_in is greater than 0
-        projects = Project.objects.filter(archive_in__gt=0)
-
-        for project in projects:
-            project_id = project.id
-            archive_in = project.archive_in
-
-            # Get all the issues whose updated_at in less that the archive_in month
-            issues = Issue.issue_objects.filter(
-                Q(
-                    project=project_id,
-                    archived_at__isnull=True,
-                    updated_at__lte=(timezone.now() - timedelta(days=archive_in * 30)),
-                    state__group__in=["completed", "cancelled"],
-                ),
-                Q(issue_cycle__isnull=True)
-                | (Q(issue_cycle__cycle__end_date__lt=timezone.now()) & Q(issue_cycle__isnull=False)),
-                Q(issue_module__isnull=True)
-                | (Q(issue_module__module__target_date__lt=timezone.now()) & Q(issue_module__isnull=False)),
-            ).filter(
-                Q(issue_intake__status=1)
-                | Q(issue_intake__status=-1)
-                | Q(issue_intake__status=2)
-                | Q(issue_intake__isnull=True)
-            )
-
-            # Check if Issues
-            if issues:
-                # Set the archive time to current time
-                archive_at = timezone.now().date()
-
-                issues_to_update = []
-                for issue in issues:
-                    issue.archived_at = archive_at
-                    issues_to_update.append(issue)
-
-                # Bulk Update the issues and log the activity
-                if issues_to_update:
-                    Issue.objects.bulk_update(issues_to_update, ["archived_at"], batch_size=100)
-                    _ = [
-                        issue_activity.delay(
-                            type="issue.activity.updated",
-                            requested_data=json.dumps({"archived_at": str(archive_at), "automation": True}),
-                            actor_id=str(project.created_by_id),
-                            issue_id=issue.id,
-                            project_id=project_id,
-                            current_instance=json.dumps({"archived_at": None}),
-                            subscriber=False,
-                            epoch=int(timezone.now().timestamp()),
-                            notification=True,
-                        )
-                        for issue in issues_to_update
-                    ]
-        return
-    except Exception as e:
-        log_exception(e)
-        return
+    return _apply("archive")
 
 
 def close_old_issues():
-    try:
-        # Get all the projects whose close_in is greater than 0
-        projects = Project.objects.filter(close_in__gt=0).select_related("default_state")
-
-        for project in projects:
-            project_id = project.id
-            close_in = project.close_in
-
-            # Get all the issues whose updated_at in less that the close_in month
-            issues = Issue.issue_objects.filter(
-                Q(
-                    project=project_id,
-                    archived_at__isnull=True,
-                    updated_at__lte=(timezone.now() - timedelta(days=close_in * 30)),
-                    state__group__in=["backlog", "unstarted", "started"],
-                ),
-                Q(issue_cycle__isnull=True)
-                | (Q(issue_cycle__cycle__end_date__lt=timezone.now()) & Q(issue_cycle__isnull=False)),
-                Q(issue_module__isnull=True)
-                | (Q(issue_module__module__target_date__lt=timezone.now()) & Q(issue_module__isnull=False)),
-            ).filter(
-                Q(issue_intake__status=1)
-                | Q(issue_intake__status=-1)
-                | Q(issue_intake__status=2)
-                | Q(issue_intake__isnull=True)
-            )
-
-            # Check if Issues
-            if issues:
-                if project.default_state is None:
-                    close_state = State.objects.filter(group="cancelled").first()
-                else:
-                    close_state = project.default_state
-
-                issues_to_update = []
-                for issue in issues:
-                    issue.state = close_state
-                    issues_to_update.append(issue)
-
-                # Bulk Update the issues and log the activity
-                if issues_to_update:
-                    Issue.objects.bulk_update(issues_to_update, ["state"], batch_size=100)
-                    [
-                        issue_activity.delay(
-                            type="issue.activity.updated",
-                            requested_data=json.dumps({"closed_to": str(issue.state_id)}),
-                            actor_id=str(project.created_by_id),
-                            issue_id=issue.id,
-                            project_id=project_id,
-                            current_instance=None,
-                            subscriber=False,
-                            epoch=int(timezone.now().timestamp()),
-                            notification=True,
-                        )
-                        for issue in issues_to_update
-                    ]
-        return
-    except Exception as e:
-        log_exception(e)
-        return
+    return _apply("close")

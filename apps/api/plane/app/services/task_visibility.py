@@ -1,15 +1,25 @@
 from django.db.models import Exists, OuterRef, Q
 
-from .access_control import has_permission
+from .access_control import has_permission, resolve_workspace
 from .project_visibility import project_scoped_rows, visible_projects
-from plane.db.models import IssueAssignee, IssueActivity, Notification, Project, TicketRoutingDecision, TicketRoleQueueEntry, WorkflowExtension, WorkflowStepRun, UserOrganizationRole, Workspace
+from plane.db.models import (
+    IssueAssignee,
+    IssueActivity,
+    Notification,
+    Project,
+    TicketRoutingDecision,
+    TicketRoleQueueEntry,
+    WorkflowExtension,
+    WorkflowStepRun,
+    UserOrganizationRole,
+)
 
 
 def managed_issue_q(user, workspace, request=None):
     """Tickets owned by people below a unit manager, including other projects."""
     from .leave_requests import managed_user_ids
 
-    workspace_row = Workspace.objects.filter(slug=workspace).first() if isinstance(workspace, str) else workspace
+    workspace_row = resolve_workspace(workspace, request)
     if workspace_row is None:
         return Q(pk__in=[])
     people = managed_user_ids(user, workspace_row, request)
@@ -23,18 +33,37 @@ def personal_issue_q(user, workspace):
     """Current and historical participation, never blanket project/team membership."""
     slug = workspace if isinstance(workspace, str) else workspace.slug
     assignments = IssueAssignee.all_objects.filter(workspace__slug=slug, assignee=user).values("issue_id")
-    activity = IssueActivity.all_objects.filter(workspace__slug=slug, field="assignees").filter(
-        Q(old_identifier=user.id) | Q(new_identifier=user.id)
-    ).values("issue_id")
-    notices = Notification.all_objects.filter(
-        workspace__slug=slug, receiver=user, entity_name="workspace_task", sender="crm:workspace_task",
-        data__issue_activity__field="assignees",
-    ).filter(Q(data__issue_activity__new_identifier=str(user.id)) | Q(data__issue_activity__old_identifier=str(user.id))).values("entity_identifier")
-    referrals = TicketRoutingDecision.objects.filter(issue__workspace__slug=slug).filter(
-        Q(referred_by=user) | Q(assigned_user=user)
-    ).values("issue_id")
-    return (Q(created_by=user) | Q(assignee=user) | Q(pk__in=assignments) | Q(pk__in=activity)
-            | Q(pk__in=notices) | Q(pk__in=referrals))
+    activity = (
+        IssueActivity.all_objects.filter(workspace__slug=slug, field="assignees")
+        .filter(Q(old_identifier=user.id) | Q(new_identifier=user.id))
+        .values("issue_id")
+    )
+    notices = (
+        Notification.all_objects.filter(
+            workspace__slug=slug,
+            receiver=user,
+            entity_name="workspace_task",
+            sender="crm:workspace_task",
+            data__issue_activity__field="assignees",
+        )
+        .filter(
+            Q(data__issue_activity__new_identifier=str(user.id)) | Q(data__issue_activity__old_identifier=str(user.id))
+        )
+        .values("entity_identifier")
+    )
+    referrals = (
+        TicketRoutingDecision.objects.filter(issue__workspace__slug=slug)
+        .filter(Q(referred_by=user) | Q(assigned_user=user))
+        .values("issue_id")
+    )
+    return (
+        Q(created_by=user)
+        | Q(assignee=user)
+        | Q(pk__in=assignments)
+        | Q(pk__in=activity)
+        | Q(pk__in=notices)
+        | Q(pk__in=referrals)
+    )
 
 
 def visible_issues(queryset, user, workspace, *, request=None, personal_only=False):
@@ -53,6 +82,7 @@ def visible_issues(queryset, user, workspace, *, request=None, personal_only=Fal
         return queryset
     granted = Q(pk__in=[])
     from .project_responsibility import responsible_projects
+
     if has_permission(user, workspace, "Issue.ViewManagedProjects", request=request):
         granted |= Q(project_id__in=responsible_projects(user, workspace).values("id"))
     if all_projects:
@@ -66,29 +96,55 @@ def visible_issues(queryset, user, workspace, *, request=None, personal_only=Fal
             workspace,
         ).values("id")
     )
-    workspace_row = Workspace.objects.filter(slug=workspace).first() if isinstance(workspace, str) else workspace
+    workspace_row = resolve_workspace(workspace, request)
     from .ticket_core import participant_q
     from .organizational_tasks import manager_ticket_q
 
     queue = Q(pk__in=[])
     workflow = Q(pk__in=[])
-    if has_permission(user, workspace, 'Workflow.View', request=request):
-        workflow = Q(Exists(WorkflowStepRun.objects.filter(
-            instance__workspace=workspace_row, instance__entity__adapter='ticket',
-            instance__record_id=OuterRef('pk'), instance__status='running',
-            status='active', assignee=user,
-        ))) & Q(Exists(IssueAssignee.objects.filter(issue_id=OuterRef('pk'),assignee=user)))
+    if has_permission(user, workspace, "Workflow.View", request=request):
+        workflow = Q(
+            Exists(
+                WorkflowStepRun.objects.filter(
+                    instance__workspace=workspace_row,
+                    instance__entity__adapter="ticket",
+                    instance__record_id=OuterRef("pk"),
+                    instance__status="running",
+                    status="active",
+                    assignee=user,
+                )
+            )
+        ) & Q(Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=user)))
     if has_permission(user, workspace, "Routing.Queue.View", request=request):
         roles = UserOrganizationRole.objects.filter(
-            workspace=workspace_row, user=user, is_active=True,
-            role__is_active=True, deleted_at__isnull=True,
+            workspace=workspace_row,
+            user=user,
+            is_active=True,
+            role__is_active=True,
+            deleted_at__isnull=True,
         ).values("role_id")
-        queue = Q(Exists(TicketRoleQueueEntry.objects.filter(
-            issue_id=OuterRef("pk"), status="open", required_role_id__in=roles,
-        )))
+        queue = Q(
+            Exists(
+                TicketRoleQueueEntry.objects.filter(
+                    issue_id=OuterRef("pk"),
+                    status="open",
+                    required_role_id__in=roles,
+                )
+            )
+        )
     # Queue/approval access is explicit and scoped to that particular record.
     return queryset.filter(
-        granted | managed_issue_q(user, workspace_row, request) | manager_ticket_q(user, workspace_row, request) | workflow
+        granted
+        | managed_issue_q(user, workspace_row, request)
+        | manager_ticket_q(user, workspace_row, request)
+        | workflow
         | Q(Exists(WorkflowExtension.objects.filter(issue_id=OuterRef("pk"), recipients=user, status="pending")))
-        | (project_ok & (Q() if personal_only else (personal_issue_q(user, workspace) | queue | participant_q(user, workspace_row))))
+        | (
+            project_ok
+            & (
+                Q()
+                if personal_only
+                else (personal_issue_q(user, workspace) | queue | participant_q(user, workspace_row))
+            )
+        )
     ).distinct()

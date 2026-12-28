@@ -11,6 +11,7 @@ from django.db.models import Q
 from .project import ProjectBaseModel
 from plane.db.mixins import SoftDeletionManager
 
+
 class StateGroup(models.TextChoices):
     BACKLOG = "backlog", "Backlog"
     UNSTARTED = "unstarted", "Unstarted"
@@ -21,14 +22,27 @@ class StateGroup(models.TextChoices):
 
 
 # Default states
-from plane.utils.work_statuses import WORK_STATUSES
+from plane.utils.work_statuses import WORK_STATUSES, STATE_SEMANTICS, known_status_code, STATUS_GROUPS
 
 DEFAULT_STATES = [
-    {"name": title, "color": "#46A758" if group in {"completed", "cancelled"} else "#F59E0B",
-     "sequence": (index + 1) * 10000, "group": group, **({"default": True} if index == 0 else {})}
-    for index, (_, title, group) in enumerate(WORK_STATUSES)
-] + [{"name": "\u0645\u0646\u062a\u0638\u0631 \u0645\u0634\u062a\u0631\u06cc", "color": "#4E5355", "sequence": 150000, "group": "triage"}]
-
+    {
+        "name": title,
+        "color": "#46A758" if group in {"completed", "cancelled"} else "#F59E0B",
+        "semantic_code": code,
+        "sequence": (index + 1) * 10000,
+        "group": group,
+        **({"default": True} if index == 0 else {}),
+    }
+    for index, (code, title, group) in enumerate(WORK_STATUSES)
+] + [
+    {
+        "name": "\u0645\u0646\u062a\u0638\u0631 \u0645\u0634\u062a\u0631\u06cc",
+        "color": "#4E5355",
+        "sequence": 150000,
+        "group": "triage",
+        "semantic_code": "awaiting_customer",
+    }
+]
 
 
 class StateManager(SoftDeletionManager):
@@ -47,6 +61,9 @@ class TriageStateManager(SoftDeletionManager):
 
 class State(ProjectBaseModel):
     name = models.CharField(max_length=255, verbose_name="State Name")
+    semantic_code = models.CharField(
+        max_length=50, null=True, blank=True, choices=[(code, title) for code, title, _ in STATE_SEMANTICS]
+    )
     description = models.TextField(verbose_name="State Description", blank=True)
     color = models.CharField(max_length=255, verbose_name="State Color")
     slug = models.SlugField(max_length=100, blank=True)
@@ -81,9 +98,25 @@ class State(ProjectBaseModel):
         verbose_name = "State"
         verbose_name_plural = "States"
         db_table = "states"
+        indexes = [models.Index(fields=["project", "semantic_code"], name="crm_state_semantic_idx")]
         ordering = ("sequence",)
 
     def save(self, *args, **kwargs):
+        if self.deleted_at and not self._state.adding:
+            from .issue import Issue
+
+            if Issue.objects.filter(state_id=self.pk).exists():
+                from django.core.exceptions import ValidationError
+
+                raise ValidationError("وضعیت دارای تیکت فعال قابل حذف نیست.")
+        if self._state.adding and self.semantic_code is None:
+            code = known_status_code(self.name)
+            if code and STATUS_GROUPS[code] == self.group:
+                self.semantic_code = code
+        if self.semantic_code and STATUS_GROUPS.get(self.semantic_code) != self.group:
+            from django.core.exceptions import ValidationError
+
+            raise ValidationError({"semantic_code": "معنای وضعیت باید با گروه وضعیت سازگار باشد."})
         self.slug = slugify(self.name)
         if self._state.adding:
             # Get the maximum sequence value from the database

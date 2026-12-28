@@ -35,12 +35,17 @@ def prefix(org):
 
 
 @pytest.mark.parametrize("person", ["colleague", "outsider", "delegate", "upper", "manager", "admin"])
-def test_any_explicitly_authorized_person_can_receive_view_and_decide(org, person):
+def test_any_explicitly_authorized_person_can_receive_view_and_decide(org, person, django_capture_on_commit_callbacks):
     user, workspace = org[person], org["workspace"]
     permit(org, user)
     issue = running(org)
     denied = UserPermissionException.objects.create(workspace=workspace, user=user, permission=OrganizationPermission.objects.get(workspace=workspace, code="Issue.View"), effect="DENY") if person != "admin" else None
-    requested = client_for(org["employee"]).post(prefix(org)+f"tickets/{issue.id}/extension/", {"minutes":120,"reason":"کار ادامه دارد"}, format="json")
+    with django_capture_on_commit_callbacks(execute=True):
+        requested = client_for(org["employee"]).post(
+            prefix(org) + f"tickets/{issue.id}/extension/",
+            {"minutes": 120, "reason": "کار ادامه دارد"},
+            format="json",
+        )
     assert requested.status_code == 201, requested.data
     extension = WorkflowExtension.objects.get(pk=requested.data["id"])
     assert set(extension.recipients.values_list("id",flat=True)) == {user.id}

@@ -113,6 +113,7 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
     )
     # Legacy standalone work uses the same row, with an optional project.
     status = models.CharField(max_length=50, default="todo")
+    revision = models.PositiveBigIntegerField(default=1, editable=False)
     progress_percent = models.PositiveSmallIntegerField(default=0)
     assignee = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -138,14 +139,12 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
     )
     state = models.ForeignKey(
         "db.State",
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,
         null=True,
         blank=True,
         related_name="state_issue",
     )
-    point = models.IntegerField(
-        validators=[MinValueValidator(0), MaxValueValidator(12)], null=True, blank=True
-    )
+    point = models.IntegerField(validators=[MinValueValidator(0), MaxValueValidator(12)], null=True, blank=True)
     estimate_point = models.ForeignKey(
         "db.EstimatePoint",
         on_delete=models.SET_NULL,
@@ -174,9 +173,7 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
         through_fields=("issue", "assignee"),
     )
     sequence_id = models.IntegerField(default=None, verbose_name="Issue Sequence ID")
-    labels = models.ManyToManyField(
-        "db.Label", blank=True, related_name="labels", through="IssueLabel"
-    )
+    labels = models.ManyToManyField("db.Label", blank=True, related_name="labels", through="IssueLabel")
     sort_order = models.FloatField(default=65535)
     completed_at = models.DateTimeField(null=True)
     archived_at = models.DateField(null=True)
@@ -227,23 +224,76 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
             )
         ]
 
+    @transaction.atomic
     def save(self, *args, **kwargs):
+        from plane.app.services.ticket_core import lock_ticket
+
+        if self.project_id:
+            if self.workspace_id and self.workspace_id != self.project.workspace_id:
+                raise ValidationError({"project": "پروژه باید متعلق به شرکت تیکت باشد."})
+            self.workspace_id = self.project.workspace_id
+        if not self._state.adding:
+            lock_ticket(self.workspace_id, self.pk)
         self._ensure_default_state()
         kwargs = self._sync_completed_at(kwargs)
+        if self.state_id:
+            from .state import State
+
+            if not State.all_state_objects.filter(
+                pk=self.state_id, project_id=self.project_id, workspace_id=self.workspace_id, deleted_at__isnull=True
+            ).exists():
+                raise ValidationError({"state": "وضعیت باید فعال و متعلق به همان پروژه و شرکت تیکت باشد."})
+        ignored = {
+            "id",
+            "revision",
+            "created_at",
+            "updated_at",
+            "created_by_id",
+            "updated_by_id",
+            "description_stripped",
+            "target_started_at",
+            "target_anchor_at",
+            "target_anchor_minutes",
+            "target_calendar",
+            "target_at",
+            "overdue_flagged_at",
+            "overdue_reminded_at",
+        }
+        self._revision_changes = {}
+        self._revision_before = 0 if self._state.adding else self.revision
+        if not self._state.adding:
+            deferred = self.get_deferred_fields()
+            update_fields = kwargs.get("update_fields")
+            fields = [
+                field.attname
+                for field in self._meta.concrete_fields
+                if field.attname not in ignored
+                and field.attname not in deferred
+                and (update_fields is None or field.name in update_fields or field.attname in update_fields)
+            ]
+            current = Issue.all_objects.select_for_update().values("revision", *fields).get(pk=self.pk)
+            if self.revision != current["revision"]:
+                from plane.app.services.workflow_engine import Conflict
+
+                raise Conflict("تیکت هم‌زمان تغییر کرده است؛ دادهٔ قدیمی ذخیره نشد.")
+            self._revision_changes = {
+                name: (current[name], getattr(self, name)) for name in fields if current[name] != getattr(self, name)
+            }
+            self.revision = current["revision"] + bool(self._revision_changes)
+            if update_fields is not None:
+                kwargs["update_fields"] = list(set(update_fields) | {"revision"})
 
         if not self.project_id:
             if self._state.adding:
                 from .identifier import SystemIdentifierCounter
 
                 with transaction.atomic():
-                    counter = SystemIdentifierCounter.locked(
-                        f"workspace-task:{self.workspace_id}", "default"
-                    )
+                    counter = SystemIdentifierCounter.locked(f"workspace-task:{self.workspace_id}", "default")
                     if self.sequence_id is None:
                         last = (
-                            Issue.all_objects.filter(
-                                workspace_id=self.workspace_id, project__isnull=True
-                            ).aggregate(last=models.Max("sequence_id"))["last"]
+                            Issue.all_objects.filter(workspace_id=self.workspace_id, project__isnull=True).aggregate(
+                                last=models.Max("sequence_id")
+                            )["last"]
                             or 0
                         )
                         self.sequence_id = counter.advance(minimum=last)
@@ -272,9 +322,9 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
                     cursor.execute("SELECT pg_advisory_xact_lock(%s)", [lock_key])
 
                 # Get the last sequence for the project
-                last_sequence = IssueSequence.objects.filter(
-                    project=self.project
-                ).aggregate(largest=models.Max("sequence"))["largest"]
+                last_sequence = IssueSequence.objects.filter(project=self.project).aggregate(
+                    largest=models.Max("sequence")
+                )["largest"]
                 self.sequence_id = last_sequence + 1 if last_sequence else 1
                 # Strip the html tags using html parser
                 self.description_stripped = (
@@ -282,17 +332,15 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
                     if (self.description_html == "" or self.description_html is None)
                     else strip_tags(self.description_html)
                 )
-                largest_sort_order = Issue.objects.filter(
-                    project=self.project, state=self.state
-                ).aggregate(largest=models.Max("sort_order"))["largest"]
+                largest_sort_order = Issue.objects.filter(project=self.project, state=self.state).aggregate(
+                    largest=models.Max("sort_order")
+                )["largest"]
                 if largest_sort_order is not None:
                     self.sort_order = largest_sort_order + 10000
 
                 super(Issue, self).save(*args, **kwargs)
 
-                IssueSequence.objects.create(
-                    issue=self, sequence=self.sequence_id, project=self.project
-                )
+                IssueSequence.objects.create(issue=self, sequence=self.sequence_id, project=self.project)
         else:
             # Strip the html tags using html parser
             self.description_stripped = (
@@ -314,12 +362,12 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
             from plane.db.models import State
 
             default_state = State.objects.filter(
-                ~models.Q(is_triage=True), project=self.project, default=True
+                ~models.Q(is_triage=True), project=self.project, workspace_id=self.workspace_id, default=True
             ).first()
             self.state = (
                 default_state
                 or State.objects.filter(
-                    ~models.Q(is_triage=True), project=self.project
+                    ~models.Q(is_triage=True), project=self.project, workspace_id=self.workspace_id
                 ).first()
             )
         except ImportError as e:
@@ -329,15 +377,14 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
         """Update completed_at when state changes. Returns kwargs."""
         if not self.project_id:
             from plane.utils.work_statuses import STATUS_CATEGORIES
+
             finished = STATUS_CATEGORIES.get(self.status) == "done"
             if finished and self.completed_at is None:
                 self.completed_at = timezone.now()
             elif not finished:
                 self.completed_at = None
             if kwargs.get("update_fields") is not None:
-                kwargs["update_fields"] = list(
-                    set(kwargs["update_fields"]) | {"completed_at"}
-                )
+                kwargs["update_fields"] = list(set(kwargs["update_fields"]) | {"completed_at"})
             return kwargs
         if not self.state:
             return kwargs
@@ -356,12 +403,8 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
 
 
 class IssueBlocker(ProjectBaseModel):
-    block = models.ForeignKey(
-        Issue, related_name="blocker_issues", on_delete=models.CASCADE
-    )
-    blocked_by = models.ForeignKey(
-        Issue, related_name="blocked_issues", on_delete=models.CASCADE
-    )
+    block = models.ForeignKey(Issue, related_name="blocker_issues", on_delete=models.CASCADE)
+    blocked_by = models.ForeignKey(Issue, related_name="blocked_issues", on_delete=models.CASCADE)
 
     class Meta:
         verbose_name = "Issue Blocker"
@@ -394,18 +437,12 @@ IssueRelationChoices._RELATION_PAIRS = (
 )
 
 # Generate reverse mapping from pairs
-IssueRelationChoices._REVERSE_MAPPING = {
-    forward: reverse for forward, reverse in IssueRelationChoices._RELATION_PAIRS
-}
+IssueRelationChoices._REVERSE_MAPPING = {forward: reverse for forward, reverse in IssueRelationChoices._RELATION_PAIRS}
 
 
 class IssueRelation(ProjectBaseModel):
-    issue = models.ForeignKey(
-        Issue, related_name="issue_relation", on_delete=models.CASCADE
-    )
-    related_issue = models.ForeignKey(
-        Issue, related_name="issue_related", on_delete=models.CASCADE
-    )
+    issue = models.ForeignKey(Issue, related_name="issue_relation", on_delete=models.CASCADE)
+    related_issue = models.ForeignKey(Issue, related_name="issue_related", on_delete=models.CASCADE)
     relation_type = models.CharField(
         max_length=20,
         verbose_name="Issue Relation Type",
@@ -431,12 +468,8 @@ class IssueRelation(ProjectBaseModel):
 
 
 class IssueMention(ProjectBaseModel):
-    issue = models.ForeignKey(
-        Issue, on_delete=models.CASCADE, related_name="issue_mention"
-    )
-    mention = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="issue_mention"
-    )
+    issue = models.ForeignKey(Issue, on_delete=models.CASCADE, related_name="issue_mention")
+    mention = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="issue_mention")
 
     class Meta:
         unique_together = ["issue", "mention", "deleted_at"]
@@ -464,14 +497,29 @@ class IssueAssignee(ProjectBaseModel):
         null=True,
         blank=True,
     )
-    issue = models.ForeignKey(
-        Issue, on_delete=models.CASCADE, related_name="issue_assignee"
-    )
+    issue = models.ForeignKey(Issue, on_delete=models.CASCADE, related_name="issue_assignee")
     assignee = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="issue_assignee",
     )
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        from plane.app.services.ticket_core import lock_ticket
+
+        issue = self.issue
+        lock_ticket(issue.workspace_id, issue.pk)
+        self.workspace_id, self.project_id = issue.workspace_id, issue.project_id
+        previous = (
+            None
+            if self._state.adding
+            else IssueAssignee.all_objects.filter(pk=self.pk).values("assignee_id", "deleted_at", "issue_id").first()
+        )
+        self._assignment_changed = previous is None or any(
+            previous[field] != getattr(self, field) for field in previous
+        )
+        return super().save(*args, **kwargs)
 
     class Meta:
         unique_together = ["issue", "assignee", "deleted_at"]
@@ -494,9 +542,7 @@ class IssueAssignee(ProjectBaseModel):
 class IssueLink(ProjectBaseModel):
     title = models.CharField(max_length=255, null=True, blank=True)
     url = models.TextField()
-    issue = models.ForeignKey(
-        "db.Issue", on_delete=models.CASCADE, related_name="issue_link"
-    )
+    issue = models.ForeignKey("db.Issue", on_delete=models.CASCADE, related_name="issue_link")
     metadata = models.JSONField(default=dict)
 
     class Meta:
@@ -517,17 +563,13 @@ def get_upload_path(instance, filename):
 def file_size(value):
     # File limit check is only for cloud hosted
     if value.size > settings.FILE_SIZE_LIMIT:
-        raise ValidationError(
-            "حجم فایل بیش از حد مجاز است و نباید از ۵ مگابایت بیشتر باشد."
-        )
+        raise ValidationError("حجم فایل بیش از حد مجاز است و نباید از ۵ مگابایت بیشتر باشد.")
 
 
 class IssueAttachment(ProjectBaseModel):
     attributes = models.JSONField(default=dict)
     asset = models.FileField(upload_to=get_upload_path, validators=[file_size])
-    issue = models.ForeignKey(
-        "db.Issue", on_delete=models.CASCADE, related_name="issue_attachment"
-    )
+    issue = models.ForeignKey("db.Issue", on_delete=models.CASCADE, related_name="issue_attachment")
     external_source = models.CharField(max_length=255, null=True, blank=True)
     external_id = models.CharField(max_length=255, blank=True, null=True)
 
@@ -549,13 +591,9 @@ class IssueActivity(ProjectBaseModel):
         null=True,
         blank=True,
     )
-    issue = models.ForeignKey(
-        Issue, on_delete=models.DO_NOTHING, null=True, related_name="issue_activity"
-    )
+    issue = models.ForeignKey(Issue, on_delete=models.DO_NOTHING, null=True, related_name="issue_activity")
     verb = models.CharField(max_length=255, verbose_name="Action", default="created")
-    field = models.CharField(
-        max_length=255, verbose_name="Field Name", blank=True, null=True
-    )
+    field = models.CharField(max_length=255, verbose_name="Field Name", blank=True, null=True)
     old_value = models.TextField(verbose_name="Old Value", blank=True, null=True)
     new_value = models.TextField(verbose_name="New Value", blank=True, null=True)
 
@@ -603,9 +641,7 @@ class IssueComment(ChangeTrackerMixin, ProjectBaseModel):
     project = models.ForeignKey(
         "db.Project", on_delete=models.CASCADE, related_name="project_issuecomment", null=True, blank=True
     )
-    issue = models.ForeignKey(
-        Issue, on_delete=models.CASCADE, related_name="issue_comments"
-    )
+    issue = models.ForeignKey(Issue, on_delete=models.CASCADE, related_name="issue_comments")
     # Ticket 7: author of an EXTERNAL comment written by a customer (``actor`` is then NULL).
     portal_account = models.ForeignKey(
         "db.PortalAccount", on_delete=models.PROTECT, null=True, blank=True, related_name="messages"
@@ -635,6 +671,7 @@ class IssueComment(ChangeTrackerMixin, ProjectBaseModel):
 
     TRACKED_FIELDS = ["comment_stripped", "comment_json", "comment_html"]
 
+    @transaction.atomic
     def save(self, *args, **kwargs):
         """
         Custom save method for IssueComment that manages the associated Description model.
@@ -643,10 +680,14 @@ class IssueComment(ChangeTrackerMixin, ProjectBaseModel):
         single atomic transaction to ensure data consistency.
         """
 
-        self.comment_stripped = (
-            strip_tags(self.comment_html) if self.comment_html != "" else ""
-        )
+        self.comment_stripped = strip_tags(self.comment_html) if self.comment_html != "" else ""
         is_creating = self._state.adding
+        from plane.app.services.ticket_core import lock_ticket
+
+        lock_ticket(self.workspace_id, self.issue_id)
+        tracked = ("comment_html", "comment_json", "attachments", "access", "deleted_at")
+        previous = None if is_creating else IssueComment.all_objects.filter(pk=self.pk).values(*tracked).first()
+        changed = previous is None or any(previous[key] != getattr(self, key) for key in tracked)
 
         # Prepare description defaults
         description_defaults = {
@@ -690,6 +731,20 @@ class IssueComment(ChangeTrackerMixin, ProjectBaseModel):
                         updated_at=self.updated_at,
                     )
 
+        if changed:
+            from plane.app.services.ticket_core import advance_ticket_revision, record
+
+            issue = Issue.all_objects.get(pk=self.issue_id)
+            advance_ticket_revision(issue)
+            record(
+                issue,
+                self.actor_id or self.updated_by_id,
+                "ticket.note_changed",
+                field="note",
+                before=str(self.pk) if previous else None,
+                after=None if self.deleted_at else str(self.pk),
+            )
+
     class Meta:
         verbose_name = "Issue Comment"
         verbose_name_plural = "Issue Comments"
@@ -702,12 +757,8 @@ class IssueComment(ChangeTrackerMixin, ProjectBaseModel):
 
 
 class IssueLabel(ProjectBaseModel):
-    issue = models.ForeignKey(
-        "db.Issue", on_delete=models.CASCADE, related_name="label_issue"
-    )
-    label = models.ForeignKey(
-        "db.Label", on_delete=models.CASCADE, related_name="label_issue"
-    )
+    issue = models.ForeignKey("db.Issue", on_delete=models.CASCADE, related_name="label_issue")
+    label = models.ForeignKey("db.Label", on_delete=models.CASCADE, related_name="label_issue")
 
     class Meta:
         verbose_name = "Issue Label"
@@ -744,9 +795,7 @@ class IssueSequence(ProjectBaseModel):
 
 
 class IssueSubscriber(ProjectBaseModel):
-    issue = models.ForeignKey(
-        Issue, on_delete=models.CASCADE, related_name="issue_subscribers"
-    )
+    issue = models.ForeignKey(Issue, on_delete=models.CASCADE, related_name="issue_subscribers")
     subscriber = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -777,9 +826,7 @@ class IssueReaction(ProjectBaseModel):
         on_delete=models.CASCADE,
         related_name="issue_reactions",
     )
-    issue = models.ForeignKey(
-        Issue, on_delete=models.CASCADE, related_name="issue_reactions"
-    )
+    issue = models.ForeignKey(Issue, on_delete=models.CASCADE, related_name="issue_reactions")
     reaction = models.TextField()
 
     class Meta:
@@ -806,9 +853,7 @@ class CommentReaction(ProjectBaseModel):
         on_delete=models.CASCADE,
         related_name="comment_reactions",
     )
-    comment = models.ForeignKey(
-        IssueComment, on_delete=models.CASCADE, related_name="comment_reactions"
-    )
+    comment = models.ForeignKey(IssueComment, on_delete=models.CASCADE, related_name="comment_reactions")
     reaction = models.TextField()
 
     class Meta:
@@ -831,9 +876,7 @@ class CommentReaction(ProjectBaseModel):
 
 class IssueVote(ProjectBaseModel):
     issue = models.ForeignKey(Issue, on_delete=models.CASCADE, related_name="votes")
-    actor = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="votes"
-    )
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="votes")
     vote = models.IntegerField(choices=((-1, "DOWNVOTE"), (1, "UPVOTE")), default=1)
 
     class Meta:
@@ -891,9 +934,7 @@ class IssueVersion(ProjectBaseModel):
     meta = models.JSONField(default=dict)  # issue meta
     last_saved_at = models.DateTimeField(default=timezone.now)
 
-    issue = models.ForeignKey(
-        "db.Issue", on_delete=models.CASCADE, related_name="versions"
-    )
+    issue = models.ForeignKey("db.Issue", on_delete=models.CASCADE, related_name="versions")
     activity = models.ForeignKey(
         "db.IssueActivity",
         on_delete=models.SET_NULL,
@@ -938,17 +979,9 @@ class IssueVersion(ProjectBaseModel):
                 priority=issue.priority,
                 start_date=issue.start_date,
                 target_date=issue.target_date,
-                assignees=list(
-                    IssueAssignee.objects.filter(issue=issue).values_list(
-                        "assignee_id", flat=True
-                    )
-                ),
+                assignees=list(IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True)),
                 sequence_id=issue.sequence_id,
-                labels=list(
-                    IssueLabel.objects.filter(issue=issue).values_list(
-                        "label_id", flat=True
-                    )
-                ),
+                labels=list(IssueLabel.objects.filter(issue=issue).values_list("label_id", flat=True)),
                 sort_order=issue.sort_order,
                 completed_at=issue.completed_at,
                 archived_at=issue.archived_at,
@@ -957,9 +990,7 @@ class IssueVersion(ProjectBaseModel):
                 external_id=issue.external_id,
                 type=issue.type_id,
                 cycle=cycle_issue.cycle_id if cycle_issue else None,
-                modules=list(
-                    Module.objects.filter(issue=issue).values_list("id", flat=True)
-                ),
+                modules=list(Module.objects.filter(issue=issue).values_list("id", flat=True)),
                 properties={},
                 meta={},
                 last_saved_at=timezone.now(),
@@ -972,9 +1003,7 @@ class IssueVersion(ProjectBaseModel):
 
 
 class IssueDescriptionVersion(ProjectBaseModel):
-    issue = models.ForeignKey(
-        "db.Issue", on_delete=models.CASCADE, related_name="description_versions"
-    )
+    issue = models.ForeignKey("db.Issue", on_delete=models.CASCADE, related_name="description_versions")
     description_binary = models.BinaryField(null=True)
     description_html = models.TextField(blank=True, default="<p></p>")
     description_stripped = models.TextField(blank=True, null=True)

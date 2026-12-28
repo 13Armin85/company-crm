@@ -1,6 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { EntityFormSchema } from "@plane/ui";
-import { reconcileReadonlyFields } from "./record-sync";
+import { reconcileReadonlyFields, recordChanges, mergeRecordChanges } from "./record-sync";
+
+describe("record edit intent", () => {
+  it("keeps a description-only edit separate from a newer server status", () => {
+    const baseline = { status: "todo", description: "before" };
+    const local = { ...baseline, description: "my edit" };
+    const server = { status: "in_progress", description: "before", assignee: "new" };
+    expect(recordChanges(local, baseline)).toEqual({ description: "my edit" });
+    expect(mergeRecordChanges(local, baseline, server)).toEqual({ ...server, description: "my edit" });
+    expect(local.status).toBe("todo");
+  });
+  it("retains explicit local decisions and clear/false/zero values during an acknowledged merge", () => {
+    const baseline = { status: "todo", owner: "old", count: 2, checked: true };
+    const local = { status: "queued", count: 0, checked: false };
+    expect(recordChanges(local, baseline)).toEqual({ status: "queued", owner: null, count: 0, checked: false });
+    expect(mergeRecordChanges(local, baseline, { ...baseline, untouched: "fresh" })).toEqual({
+      ...local,
+      owner: null,
+      untouched: "fresh",
+    });
+  });
+});
 
 const schema: EntityFormSchema = {
   entity: "ticket",

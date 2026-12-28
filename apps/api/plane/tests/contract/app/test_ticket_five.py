@@ -44,8 +44,6 @@ from plane.db.models import (
     User,
     UserAbsence,
     UserOrganizationRole,
-    WorkflowDelayReport,
-    WorkflowExtension,
     WorkSchedule,
     WorkScheduleDay,
     WorkScheduleException,
@@ -135,7 +133,9 @@ def org(workspace, create_user):
     outsider = person(workspace, "outsider")
     delegate = person(workspace, "delegate")
     department = OrganizationUnit.objects.create(workspace=workspace, title="معاونت", manager=upper)
-    team = OrganizationUnit.objects.create(workspace=workspace, title="تیم پشتیبانی", manager=manager, parent=department)
+    team = OrganizationUnit.objects.create(
+        workspace=workspace, title="تیم پشتیبانی", manager=manager, parent=department
+    )
     for user in (employee, colleague, delegate):
         OrganizationUnitMember.objects.create(unit=team, user=user)
     schedule(workspace, employee)
@@ -430,7 +430,11 @@ def test_extension_lifecycle_pending_reject_approve(org):
     approved = client_for(org["manager"]).post(decide_url(org, again.data["id"]), {"approve": True}, format="json")
     assert approved.status_code == 200, approved.data
     issue.refresh_from_db()
-    assert issue.target_at == add_working_time(org["employee"], base, 120, org["workspace"]) == at(MON_D, 13, 0) + timedelta(hours=1)
+    assert (
+        issue.target_at
+        == add_working_time(org["employee"], base, 120, org["workspace"])
+        == at(MON_D, 13, 0) + timedelta(hours=1)
+    )
     kinds = [e.event_type for e in EntityEvent.objects.filter(record_id=issue.id).order_by("created_at")]
     assert kinds.count("ticket.extension_requested") == 2
     assert "ticket.extension_rejected" in kinds and "ticket.extension_approved" in kinds
@@ -487,22 +491,25 @@ def test_unit_manager_can_edit_team_ticket_while_other_reviewers_are_read_only(o
 
     entity = EntityType.objects.get(workspace=org["workspace"], code="ticket", parent__isnull=True)
     assert record_edit_actions(entity, org["manager"], issue) == {"edit": True, "assign": False, "status": True}
-    extension.recipients.add(org['outsider'])
+    extension.recipients.add(org["outsider"])
     grant(org["outsider"], "Ticket.Extension.Review")
-    assert core.visible_ticket(org['workspace'], org['outsider'], issue.id).id == issue.id
-    assert record_edit_actions(entity, org['outsider'], issue) == {"edit": False, "assign": False, "status": False}
+    assert core.visible_ticket(org["workspace"], org["outsider"], issue.id).id == issue.id
+    assert record_edit_actions(entity, org["outsider"], issue) == {"edit": False, "assign": False, "status": False}
 
 
 # ---------------------------------------------------------------- 7. overdue
 
 
-def test_overdue_flag_is_idempotent_never_closes_and_delay_report_keeps_deadline(org):
+def test_overdue_flag_is_idempotent_never_closes_and_delay_report_keeps_deadline(
+    org, django_capture_on_commit_callbacks
+):
     grant(org["manager"], "Issue.ViewAll")
     issue = started(org, at(SAT_D, 10))
     later = at(MON_D, 12)
     before = Notification.objects.count()
-    first = core.mark_overdue(now=later)
-    second = core.mark_overdue(now=later + timedelta(minutes=5))
+    with django_capture_on_commit_callbacks(execute=True):
+        first = core.mark_overdue(now=later)
+        second = core.mark_overdue(now=later + timedelta(minutes=5))
     assert first["flagged"] == 1 and second == {"flagged": 0, "reminded": 0}
     assert len(events(issue, "ticket.overdue_flagged")) == 1
     assert Notification.objects.count() - before == 2  # assignee + direct manager, once
@@ -528,7 +535,9 @@ def test_overdue_filter_and_payload(org):
     assert payload["state"] == "overdue" and payload["overdue_minutes"] == 120
     assert payload["can"]["report_delay"] and payload["delay_report_needed"]
     rows = Issue.objects.filter(workspace=org["workspace"])
-    assert issue.id in set(core.preset_filter(rows, "overdue", org["employee"], now=at(MON_D, 14)).values_list("id", flat=True))
+    assert issue.id in set(
+        core.preset_filter(rows, "overdue", org["employee"], now=at(MON_D, 14)).values_list("id", flat=True)
+    )
     near = core.deadline_payload(issue, org["employee"], now=at(MON_D, 10))
     assert near["state"] == "near_due" and near["remaining_minutes"] == 60
 
@@ -544,8 +553,11 @@ def test_extensions_and_delays_create_no_presence_rows(org):
     core.decide_extension(org["workspace"], org["manager"], row.id, {"approve": True})
     core.mark_overdue(now=at(TUE_D, 15))
     core.delay_report(
-        org["workspace"], org["employee"], issue.id,
-        {"reason": "x", "progress": "y", "expected_at": at(SAT2_D, 10).isoformat()}, now=at(TUE_D, 15),
+        org["workspace"],
+        org["employee"],
+        issue.id,
+        {"reason": "x", "progress": "y", "expected_at": at(SAT2_D, 10).isoformat()},
+        now=at(TUE_D, 15),
     )
     assert PresenceDeclaration.objects.count() == presence
     assert ActivityConfirmation.objects.count() == confirmations
@@ -576,13 +588,21 @@ def test_first_matching_rule_by_position_wins_and_shadowing_is_reported(org):
 def test_each_criterion(org):
     native = typed(org, 60)
     project = Project.objects.create(workspace=org["workspace"], name="پ", identifier="TFP")
-    state = State.objects.create(workspace=org["workspace"], project=project, name="Todo", group="unstarted", color="#999999", default=True)
+    state = State.objects.create(
+        workspace=org["workspace"], project=project, name="Todo", group="unstarted", color="#999999", default=True
+    )
     ProjectMember.objects.create(project=project, member=org["colleague"], role=15)
     by_type = rule(org, "نوع", "user", 1, target_user=org["colleague"], conditions={"type_ids": [str(native.id)]})
-    by_project = rule(org, "پروژه", "user", 2, target_user=org["colleague"], conditions={"project_ids": [str(project.id)]})
-    by_unit = rule(org, "واحد", "user", 3, target_user=org["colleague"], conditions={"unit_ids": [str(org["department"].id)]})
+    by_project = rule(
+        org, "پروژه", "user", 2, target_user=org["colleague"], conditions={"project_ids": [str(project.id)]}
+    )
+    by_unit = rule(
+        org, "واحد", "user", 3, target_user=org["colleague"], conditions={"unit_ids": [str(org["department"].id)]}
+    )
     customer_id = "4b9f4d1c-3c2e-4c55-9a52-1d6f1c2f9a10"
-    by_customer = rule(org, "مشتری", "user", 4, target_user=org["colleague"], conditions={"customer_ids": [customer_id]})
+    by_customer = rule(
+        org, "مشتری", "user", 4, target_user=org["colleague"], conditions={"customer_ids": [customer_id]}
+    )
     assert TicketRoutingService.select_rule(ticket(org, type=native))[0] == by_type
     project_issue = Issue.objects.create(project=project, state=state, name="p")
     assert TicketRoutingService.select_rule(project_issue)[0] == by_project
@@ -591,8 +611,12 @@ def test_each_criterion(org):
     outside = ticket(org, creator=org["outsider"])
     assert TicketRoutingService.select_rule(outside)[0] is None
     entity = EntityType.objects.get(workspace=org["workspace"], code="ticket", parent__isnull=True)
-    left = FieldDefinition.objects.create(workspace=org["workspace"], code="t5_customer", title="مشتری", kind="relation")
-    right = FieldDefinition.objects.create(workspace=org["workspace"], code="t5_tickets", title="تیکت‌ها", kind="relation")
+    left = FieldDefinition.objects.create(
+        workspace=org["workspace"], code="t5_customer", title="مشتری", kind="relation"
+    )
+    right = FieldDefinition.objects.create(
+        workspace=org["workspace"], code="t5_tickets", title="تیکت‌ها", kind="relation"
+    )
     relation = EntityRelation.objects.create(
         left_entity=entity, right_entity=entity, left_field=left, right_field=right, kind="many_to_many"
     )
@@ -623,7 +647,9 @@ def test_group_method_without_available_members_is_unassigned(org):
     decision = TicketRoutingService.route_auto(issue)
     assert decision.outcome == "queued"
     assert decision.assigned_user is None
-    assert TicketRoleQueueEntry.objects.filter(issue=issue, rule__isnull=True, required_role__isnull=True, status="open").exists()
+    assert TicketRoleQueueEntry.objects.filter(
+        issue=issue, rule__isnull=True, required_role__isnull=True, status="open"
+    ).exists()
 
 
 def test_round_robin_and_least_loaded(org):
@@ -646,8 +672,9 @@ def test_round_robin_and_least_loaded(org):
 
 
 def test_round_robin_preview_keeps_cursor_and_assignment_unchanged(org):
-    routing = rule(org, "preview round robin", "round_robin", 1,
-                   member_ids=[str(org["colleague"].id), str(org["employee"].id)])
+    routing = rule(
+        org, "preview round robin", "round_robin", 1, member_ids=[str(org["colleague"].id), str(org["employee"].id)]
+    )
     issue = ticket(org)
     original_cursor = routing.cursor
     first = TicketRoutingService.preview(issue)
@@ -751,13 +778,23 @@ def test_referral_is_accepted_immediately_and_can_be_reassigned(org):
     sent = employee.post(refer_url(org, issue), {"user_id": str(org["colleague"].id)}, format="json")
     assert sent.status_code == 201, sent.data
     assert core.referral_chain(issue)[0]["reason"] == ""
-    assert list(IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True)) == [org["colleague"].id]
+    assert list(IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True)) == [
+        org["colleague"].id
+    ]
     assert core.referral_chain(issue)[0]["response"] == "accepted"
     colleague = client_for(org["colleague"])
-    assert colleague.post(refer_url(org, issue, "referral/respond/"), {"action": "accept"}, format="json").status_code == 400
-    forwarded = colleague.post(refer_url(org, issue), {
-        "user_id": str(org["delegate"].id), "reason": "همکارم بهتر است",
-    }, format="json")
+    assert (
+        colleague.post(refer_url(org, issue, "referral/respond/"), {"action": "accept"}, format="json").status_code
+        == 400
+    )
+    forwarded = colleague.post(
+        refer_url(org, issue),
+        {
+            "user_id": str(org["delegate"].id),
+            "reason": "همکارم بهتر است",
+        },
+        format="json",
+    )
     assert forwarded.status_code == 201, forwarded.data
     chain = core.referral_chain(issue)
     assert [(row["to"], row["response"]) for row in chain] == [
@@ -868,7 +905,9 @@ def test_unauthorized_user_sees_the_ticket_nowhere(org, monkeypatch, tmp_path):
     content = EntityViewExport.objects.get(id=job.data["id"]).asset.asset.read().decode("utf-8-sig")
     assert "محرمانه" not in content
     widget = {"type": "chart", "config": {"entity": "ticket", "group_by": "priority"}}
-    data = outsider.post(f"/api/workspaces/{org['workspace'].slug}/dashboard/widgets/data/", {"widget": widget}, format="json")
+    data = outsider.post(
+        f"/api/workspaces/{org['workspace'].slug}/dashboard/widgets/data/", {"widget": widget}, format="json"
+    )
     assert data.status_code == 200, data.data
     assert "محرمانه" not in str(data.data)
     assert sum(point["value"] for point in data.data.get("points", [])) == 0
@@ -903,13 +942,21 @@ def test_status_category_mapping_is_single_and_explicit():
     assert core.work_category(group="started") == core.IN_PROGRESS
     assert core.work_category(group="completed") == core.DONE
     assert core.work_category(group="cancelled") == core.DONE
-    for status, category in {"todo": "todo", "in_progress": "in_progress", "review": "in_progress", "blocked": "in_progress", "done": "done"}.items():
+    for status, category in {
+        "todo": "todo",
+        "in_progress": "in_progress",
+        "review": "in_progress",
+        "blocked": "in_progress",
+        "done": "done",
+    }.items():
         assert core.work_category(status=status, project=False) == category
 
 
 def test_cancelled_project_ticket_counts_as_closed(org):
     project = Project.objects.create(workspace=org["workspace"], name="پ", identifier="TFC")
-    cancelled = State.objects.create(workspace=org["workspace"], project=project, name="لغو", group="cancelled", color="#999999")
+    cancelled = State.objects.create(
+        workspace=org["workspace"], project=project, name="لغو", group="cancelled", color="#999999"
+    )
     issue = Issue.objects.create(project=project, state=cancelled, name="c")
     assert core.category_of(issue) == core.DONE
     annotated = Issue.objects.filter(id=issue.id).annotate(category=core.category_expression()).get()
@@ -932,13 +979,24 @@ def test_advanced_condition_uses_the_shared_condition_language(org):
     grant(org["manager"], "Routing.Manage")
     bad = client_for(org["admin"]).post(
         url,
-        {"name": "بد", "method": "user", "target_user_id": str(org["colleague"].id), "conditions": {"expression": {"field": "nope", "op": "eq"}}},
+        {
+            "name": "بد",
+            "method": "user",
+            "target_user_id": str(org["colleague"].id),
+            "conditions": {"expression": {"field": "nope", "op": "eq"}},
+        },
         format="json",
     )
     assert bad.status_code == 400
     created = client_for(org["admin"]).post(
         url,
-        {"name": "بالا", "method": "user", "target_user_id": str(org["colleague"].id), "position": 1, "conditions": {"expression": expression}},
+        {
+            "name": "بالا",
+            "method": "user",
+            "target_user_id": str(org["colleague"].id),
+            "position": 1,
+            "conditions": {"expression": expression},
+        },
         format="json",
     )
     assert created.status_code == 201, created.data
@@ -1046,6 +1104,7 @@ def test_status_report_and_lists_use_the_single_category_mapping(org):
     cancelled_state = State.objects.create(
         workspace=org["workspace"], project=project, name="لغو", group="cancelled", color="#999999"
     )
+    ProjectMember.objects.create(workspace=org["workspace"], project=project, member=org["admin"], role=20)
     Issue.objects.create(project=project, state=cancelled_state, name="لغوشده")
     widget = {"type": "chart", "config": {"entity": "ticket", "group_by": "__work_category__"}}
     response = client_for(org["admin"]).post(
@@ -1054,7 +1113,12 @@ def test_status_report_and_lists_use_the_single_category_mapping(org):
     assert response.status_code == 200, response.data
     points = {point["label"]: point["value"] for point in response.data["points"]}
     assert points["in_progress"] >= 2 and points["done"] >= 2 and points["todo"] >= 1
-    assert response.data["labels"] == {"todo": "انجام‌نشده", "in_progress": "در حال انجام", "done": "انجام‌شده"}
+    assert response.data["labels"] == {
+        "unknown": "\u0648\u0636\u0639\u06cc\u062a \u0633\u0641\u0627\u0631\u0634\u06cc",
+        "todo": "انجام‌نشده",
+        "in_progress": "در حال انجام",
+        "done": "انجام‌شده",
+    }
     table = client_for(org["employee"]).get(
         f"/api/workspaces/{org['workspace'].slug}/tasks/table/", {"view": "all", "tab": "history"}
     )
@@ -1077,20 +1141,33 @@ def test_card_has_status_menu_number_and_visible_customers_only(org):
     read_only = core.status_payload(issue, org["outsider"])
     assert read_only["can_change"] is False and read_only["why"]
 
+
 def test_referral_preserves_deadline_and_rejects_duration_edits_atomically(org):
     issue = ticket(org, org["employee"])
     client = client_for(org["employee"])
-    bad = client.post(refer_url(org, issue), {
-        "user_id": str(org["manager"].id), "due_date": "invalid", "target_minutes": 90,
-    }, format="json")
+    bad = client.post(
+        refer_url(org, issue),
+        {
+            "user_id": str(org["manager"].id),
+            "due_date": "invalid",
+            "target_minutes": 90,
+        },
+        format="json",
+    )
     assert bad.status_code == 400
     issue.refresh_from_db()
     assert issue.target_date is None
     assert issue.issue_assignee.filter(assignee=org["employee"]).exists()
     assert not issue.routing_decisions.exists()
-    changed = client.post(refer_url(org, issue, "target/"), {
-        "due_date": "2026-12-20", "duration": {"days": 0, "hours": 2}, "reason": "تنظیم از باکس مهلت",
-    }, format="json")
+    changed = client.post(
+        refer_url(org, issue, "target/"),
+        {
+            "due_date": "2026-12-20",
+            "duration": {"days": 0, "hours": 2},
+            "reason": "تنظیم از باکس مهلت",
+        },
+        format="json",
+    )
     assert changed.status_code == 200, changed.data
     sent = client.post(refer_url(org, issue), {"user_id": str(org["manager"].id)}, format="json")
     assert sent.status_code == 201, sent.data
@@ -1112,9 +1189,13 @@ def test_referral_rejects_non_project_members_even_at_higher_rank(org):
     card = client_for(org["employee"]).get(refer_url(org, issue, "core/"))
     assert card.status_code == 200
     assert str(org["manager"].id) not in card.data["referral_targets"]
-    result = client_for(org["employee"]).post(refer_url(org, issue), {
-        "user_id": str(org["manager"].id),
-    }, format="json")
+    result = client_for(org["employee"]).post(
+        refer_url(org, issue),
+        {
+            "user_id": str(org["manager"].id),
+        },
+        format="json",
+    )
     assert result.status_code == 400
     issue.refresh_from_db()
     assert issue.target_date is None
@@ -1123,17 +1204,27 @@ def test_referral_rejects_non_project_members_even_at_higher_rank(org):
 
 def test_owner_can_add_deadline_after_creation_without_starting_work(org):
     issue = ticket(org, org["employee"])
-    response = client_for(org["employee"]).post(refer_url(org, issue, "target/"), {
-        "due_date": "2026-12-21", "reason": "تعیین مهلت پس از ثبت",
-    }, format="json")
+    response = client_for(org["employee"]).post(
+        refer_url(org, issue, "target/"),
+        {
+            "due_date": "2026-12-21",
+            "reason": "تعیین مهلت پس از ثبت",
+        },
+        format="json",
+    )
     assert response.status_code == 200, response.data
     issue.refresh_from_db()
     assert issue.target_date == date(2026, 12, 21)
     assert issue.target_started_at is None
     assert response.data["due_date"] == "2026-12-21"
-    response = client_for(org["employee"]).post(refer_url(org, issue, "target/"), {
-        "minutes": 120, "reason": "تعیین مدت پس از ثبت",
-    }, format="json")
+    response = client_for(org["employee"]).post(
+        refer_url(org, issue, "target/"),
+        {
+            "minutes": 120,
+            "reason": "تعیین مدت پس از ثبت",
+        },
+        format="json",
+    )
     assert response.status_code == 200
     issue.refresh_from_db()
     assert issue.target_date == date(2026, 12, 21)
@@ -1148,13 +1239,15 @@ def test_direct_assignment_is_disabled_on_existing_record_and_native_api(org):
     assert record_edit_actions(entity, org["admin"], issue)["assign"] is False
     assert record_edit_actions(entity, org["employee"], issue)["assign"] is False
     client = client_for(org["admin"])
-    native_path = f'/api/workspaces/{org["workspace"].slug}/tasks/{issue.id}/'
+    native_path = f"/api/workspaces/{org['workspace'].slug}/tasks/{issue.id}/"
     native_result = client.patch(native_path, {"assignee_id": str(org["manager"].id)}, format="json")
     assert native_result.status_code == 403, native_result.data
     assert "ارجاع" in str(native_result.data)
     row = EntityRecord.objects.get(entity=entity, source_id=issue.id)
-    path = f'/api/workspaces/{org["workspace"].slug}/engine/entities/ticket/records/{issue.id}/'
-    result = client.patch(path, {"revision": row.revision, "values": {"ticket_assignees": [str(org["manager"].id)]}}, format="json")
+    path = f"/api/workspaces/{org['workspace'].slug}/engine/entities/ticket/records/{issue.id}/"
+    result = client.patch(
+        path, {"revision": row.revision, "values": {"ticket_assignees": [str(org["manager"].id)]}}, format="json"
+    )
     assert result.status_code in {400, 403}, result.data
     assert issue.issue_assignee.filter(assignee=org["employee"]).exists()
 
@@ -1163,7 +1256,7 @@ def test_referred_tabs_retain_sender_after_another_referral(org):
     issue = ticket(org, org["employee"])
     core.refer(org["workspace"], org["employee"], issue.id, {"user_id": str(org["manager"].id)})
     core.refer(org["workspace"], org["manager"], issue.id, {"user_id": str(org["upper"].id)})
-    path = f'/api/workspaces/{org["workspace"].slug}/tasks/table/?view=mine&tab=referred'
+    path = f"/api/workspaces/{org['workspace'].slug}/tasks/table/?view=mine&tab=referred"
     response = client_for(org["employee"]).get(path)
     assert response.status_code == 200, response.data
     assert response.data["tab_counts"]["referred"] == 1

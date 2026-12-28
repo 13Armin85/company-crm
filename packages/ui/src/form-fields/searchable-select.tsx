@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
+import type { RefCallback } from "react";
 import { useStableOptionsPanel } from "../hooks/use-stable-options-panel";
 import { ErrorNotice } from "../error-notice";
 import { Combobox, ComboboxButton, ComboboxInput, ComboboxOption, ComboboxOptions } from "@headlessui/react";
@@ -28,6 +29,8 @@ export function SearchableSelect({
   selectedLabel,
   containedOptions = false,
   showLabel = false,
+  optionsPlacement = "bottom start",
+  optionsRef,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -43,9 +46,18 @@ export function SearchableSelect({
   selectedLabel?: string;
   containedOptions?: boolean;
   showLabel?: boolean;
+  optionsPlacement?: "bottom start" | "top start";
+  optionsRef?: RefCallback<HTMLDivElement>;
 }) {
   const [query, setQuery] = useState("");
   const panelRef = useStableOptionsPanel(Math.min(280, Math.max(60, options.length * 42 + 20)));
+  const setOptionsPanel = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!containedOptions) panelRef(element);
+      return optionsRef?.(element);
+    },
+    [containedOptions, optionsRef, panelRef]
+  );
   const generatedId = useId();
   const inputId = id || generatedId;
   const filtered = options.filter((option) =>
@@ -91,10 +103,10 @@ export function SearchableSelect({
           </ComboboxButton>
         </div>
         <ComboboxOptions
-          ref={containedOptions ? undefined : panelRef}
+          ref={setOptionsPanel}
           data-transfer-options={optionClassName === "member-transfer-options" ? "" : undefined}
           className={`selector-panel selector-single-options${containedOptions ? "" : " stable-options-panel"}${wrapOptions ? "" : " selector-single-options-nowrap"}${containedOptions ? " selector-single-options-contained" : ""} ${optionClassName}`}
-          anchor={containedOptions ? undefined : { to: "bottom start", gap: 6, padding: 12 }}
+          anchor={containedOptions ? undefined : { to: optionsPlacement, gap: 6, padding: 12 }}
           portal={!containedOptions}
           modal={false}
           dir="rtl"

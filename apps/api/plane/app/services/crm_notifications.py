@@ -93,14 +93,16 @@ def _may_view_notification(user, workspace_id, entity_name, entity_id, sender=""
     extension_id = ((data or {}).get("crm_event") or {}).get("extension_id")
     if extension_id and sender in {"crm:ticket:extension", "crm:workflow"}:
         from plane.db.models import WorkflowExtension, Workspace
-        from .ticket_core import approver_ok, extension_ticket
+        from .ticket_core import approver_ok, extension_ticket, requester_can_view_extension_result
         try:
             extension = WorkflowExtension.objects.select_related("issue", "step_run__instance__entity", "step_run__assignee").filter(id=extension_id).first()
         except (ValueError, TypeError):
             extension = None
         workspace = Workspace.objects.get(pk=workspace_id)
         issue = extension_ticket(extension, workspace) if extension else None
-        if issue and str(issue.id) == str(entity_id) and approver_ok(user, extension, workspace):
+        if issue and str(issue.id) == str(entity_id) and (
+            approver_ok(user, extension, workspace) or requester_can_view_extension_result(user, extension, workspace)
+        ):
             return True
     if entity_name == "issue":
         from rest_framework.exceptions import NotFound, PermissionDenied

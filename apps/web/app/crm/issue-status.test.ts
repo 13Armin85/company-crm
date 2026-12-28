@@ -4,12 +4,19 @@ import type { ProjectState } from "./types";
 
 describe("exact workflow destinations", () => {
   const states: ProjectState[] = [
-    { id: "test", name: "در حال تست", status: "In Progress", group: "started", color: "#1" },
-    { id: "doing", name: "در حال انجام", status: "In Progress", group: "started", color: "#2" },
-    { id: "open", name: "باز", status: "Todo", group: "unstarted", color: "#3" },
-    { id: "queue", name: "در صف انجام", status: "Todo", group: "backlog", color: "#4" },
-    { id: "closed", name: "بسته", status: "Done", group: "completed", color: "#5" },
-    { id: "finished", name: "انجام‌شده", status: "Done", group: "completed", color: "#6" },
+    { id: "test", semanticCode: "testing", name: "در حال تست", status: "In Progress", group: "started", color: "#1" },
+    {
+      id: "doing",
+      semanticCode: "in_progress",
+      name: "در حال انجام",
+      status: "In Progress",
+      group: "started",
+      color: "#2",
+    },
+    { id: "open", semanticCode: "todo", name: "باز", status: "Todo", group: "unstarted", color: "#3" },
+    { id: "queue", semanticCode: "queued", name: "در صف انجام", status: "Todo", group: "backlog", color: "#4" },
+    { id: "closed", semanticCode: "closed", name: "بسته", status: "Done", group: "completed", color: "#5" },
+    { id: "finished", semanticCode: "done", name: "انجام‌شده", status: "Done", group: "completed", color: "#6" },
   ];
   it("keeps queued distinct from open and never substitutes another state in the same UI group", () => {
     expect(projectStateForStatus(states, "Todo", "queued")?.id).toBe("queue");
@@ -26,8 +33,8 @@ describe("exact workflow destinations", () => {
 });
 
 describe("Persian state labels", () => {
-  it("uses a Persian semantic label for an untranslated custom state in work lists", () => {
-    expect(statusDisplayFa("Custom state", "In Progress")).toBe("در حال انجام");
+  it("preserves a custom label instead of inventing a different status", () => {
+    expect(statusDisplayFa("Custom state", "In Progress")).toBe("Custom state");
     expect(statusDisplayFa("بازبینی مدیر", "Review")).toBe("بازبینی مدیر");
   });
   it.each([

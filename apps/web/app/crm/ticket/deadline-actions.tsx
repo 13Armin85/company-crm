@@ -103,8 +103,13 @@ export function ExtensionNotification({
   const initial = durationParts(row?.minutes || 0);
   const parts = duration || { days: String(initial.days), hours: String(initial.hours) };
   const canDecide = row?.status === "pending" && card.data?.can_decide;
+  const decided = row && row.status !== "pending";
   return (
-    <AccessModal title="بررسی درخواست تمدید تیکت" busy={decision.isPending} onClose={onClose}>
+    <AccessModal
+      title={decided ? "نتیجهٔ درخواست تمدید تیکت" : "درخواست تمدید تیکت"}
+      busy={decision.isPending}
+      onClose={onClose}
+    >
       {card.isLoading ? (
         <Skeleton rows={3} />
       ) : card.error ? (
@@ -137,12 +142,18 @@ export function ExtensionNotification({
             <dd>{row.requested_by}</dd>
             <dt>دلیل تأخیر</dt>
             <dd className="extension-full-reason">{row.reason}</dd>
-            <dt>مهلت فعلی</dt>
+            <dt>{decided ? "مهلت هنگام ثبت درخواست" : "مهلت فعلی"}</dt>
             <dd>{row.previous_target_text}</dd>
-            <dt>پایان پیشنهادی</dt>
+            <dt>{row.status === "approved" ? "موعد ثبت‌شده برای تمدید" : "پایان پیشنهادی"}</dt>
             <dd>{row.requested_target_text}</dd>
             <dt>وضعیت درخواست</dt>
             <dd>{row.status_title}</dd>
+            {decided && row.decision_reason && (
+              <>
+                <dt>توضیح تصمیم</dt>
+                <dd className="extension-full-reason">{row.decision_reason}</dd>
+              </>
+            )}
           </dl>
           {canDecide ? (
             <>

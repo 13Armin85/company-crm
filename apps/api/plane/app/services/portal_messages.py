@@ -62,6 +62,7 @@ def post(issue, *, text, access, account=None, staff=None, checked_files=(), kin
         )
         comment.save(created_by_id=getattr(staff, "id", None), disable_auto_set_user=staff is None)
         files = portal_files.store(comment, checked_files, user=staff)
+        issue.refresh_from_db()
     return comment, files
 
 

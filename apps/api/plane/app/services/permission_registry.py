@@ -289,14 +289,15 @@ PERMISSION_REGISTRY.update(
 REPORT_MEMBER_PERMISSIONS = {"DailyReport.Submit"}
 MEMBER_PERMISSIONS.update(REPORT_MEMBER_PERMISSIONS)
 
-# Routing administration and access history are restricted to the built-in administrator.
+# Routing configuration and access history are restricted to the built-in administrator.
+# Referring a visible ticket is an assignable action, not routing administration.
 # Report permissions are evaluated against explicit grants and report_scope:
 # personal access never grants the team's data, and team access is limited to
 # the viewer's organization scope, as required by the support workflow ticket.
 ADMIN_ONLY_PERMISSIONS = frozenset(
     code for code in PERMISSION_REGISTRY
     if code.startswith("Routing.")
-    and code not in {"Routing.Queue.View", "Routing.Queue.Claim"}
+    and code not in {"Routing.Route", "Routing.Queue.View", "Routing.Queue.Claim"}
 ) | {"Access.Audit.View"}
 
 DESIGNER_PERMISSIONS = frozenset(

@@ -1,5 +1,19 @@
 import type { EntityFormSchema, FormValues } from "@plane/ui";
 
+/** Local intent belongs to the revision originally opened, never to a later refetch. */
+export function recordChanges(values: FormValues, baseline: FormValues): FormValues {
+  return Object.fromEntries(
+    [...new Set([...Object.keys(baseline), ...Object.keys(values)])]
+      .filter((key) => JSON.stringify(values[key]) !== JSON.stringify(baseline[key]))
+      .map((key) => [key, values[key] === undefined ? null : values[key]])
+  );
+}
+
+/** Explicit merge: untouched fields come from the server; only local edits are retained. */
+export function mergeRecordChanges(values: FormValues, baseline: FormValues, incoming: FormValues): FormValues {
+  return { ...incoming, ...recordChanges(values, baseline) };
+}
+
 /** Server-owned fields refresh during editing while local editable changes remain intact. */
 export function reconcileReadonlyFields(
   schema: EntityFormSchema,

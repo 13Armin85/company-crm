@@ -69,4 +69,21 @@ describe("private persistent work filters", () => {
       "ticket_types=phone&tab=active"
     );
   });
+  it("rejects invalid dates, reversed intervals, obsolete tabs and unsupported column names", () => {
+    localStorage.setItem(
+      "key",
+      JSON.stringify({
+        tab: "retired",
+        filters: { dueFrom: "2026-02-30", dueTo: "yesterday" },
+        columnFilters: { password: ["secret"], priority: ["high"] },
+      })
+    );
+    expect(readWorkFilters("key")).toMatchObject({
+      tab: "all",
+      filters: { dueFrom: "", dueTo: "" },
+      columnFilters: { priority: ["high"] },
+    });
+    localStorage.setItem("key", JSON.stringify({ filters: { dueFrom: "2026-12-27", dueTo: "2026-01-01" } }));
+    expect(readWorkFilters("key").filters).toMatchObject({ dueFrom: "", dueTo: "" });
+  });
 });

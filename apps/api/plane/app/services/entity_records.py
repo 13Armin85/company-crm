@@ -61,9 +61,7 @@ def base_native_rows(entity, include_deleted=False):
 
         return directory_rows(entity)
     model = ADAPTERS[entity.adapter]
-    return (model.all_objects if include_deleted else model.objects).filter(
-        workspace=entity.workspace
-    )
+    return (model.all_objects if include_deleted else model.objects).filter(workspace=entity.workspace)
 
 
 def json_value(value):
@@ -88,17 +86,30 @@ def _record_permission(entity, user, action, request=None):
         from plane.db.models import RolePermission, UserPermissionException, WorkspaceMember
 
         page = entity.parent or entity
-        capability = {"view": "View", "view_all": "View", "create": "Edit", "edit": "Edit", "delete": "Delete"}.get(action)
+        capability = {"view": "View", "view_all": "View", "create": "Edit", "edit": "Edit", "delete": "Delete"}.get(
+            action
+        )
         if capability:
             code = f"Page.{page.code}.{capability}"
-            configured = RolePermission.objects.filter(permission__workspace=entity.workspace, permission__code=code, permission__is_active=True).exists() or UserPermissionException.objects.filter(workspace=entity.workspace, user=user, permission__code=code, is_active=True).exists()
+            configured = (
+                RolePermission.objects.filter(
+                    permission__workspace=entity.workspace, permission__code=code, permission__is_active=True
+                ).exists()
+                or UserPermissionException.objects.filter(
+                    workspace=entity.workspace, user=user, permission__code=code, is_active=True
+                ).exists()
+            )
             if configured or has_permission(user, entity.workspace, code, request=request):
                 return has_permission(user, entity.workspace, code, request=request)
             if action == "view":
                 legacy_code = page.record_permissions.get("view")
                 if legacy_code:
                     return has_permission(user, entity.workspace, legacy_code, request=request)
-                return user.is_authenticated and user.is_active and WorkspaceMember.objects.filter(workspace=entity.workspace, member=user, is_active=True).exists()
+                return (
+                    user.is_authenticated
+                    and user.is_active
+                    and WorkspaceMember.objects.filter(workspace=entity.workspace, member=user, is_active=True).exists()
+                )
             if action == "view_all":
                 return has_permission(user, entity.workspace, "Page.Record.ViewAll", request=request)
     code = entity.record_permissions.get(action)
@@ -126,9 +137,7 @@ def edit_grants(entity, user, request=None):
         "assign": entity.adapter in {"task", "ticket"}
         and has_permission(user, entity.workspace, "Issue.Assign", request=request),
         "status": entity.adapter in {"task", "ticket"}
-        and has_permission(
-            user, entity.workspace, "Issue.Status.Edit", request=request
-        ),
+        and has_permission(user, entity.workspace, "Issue.Status.Edit", request=request),
     }
 
 
@@ -152,9 +161,11 @@ def record_edit_actions(entity, user, native=None, request=None, record_id=None)
             if signed:
                 grants["edit"] = bool(instance and actor_role(user, active_run(instance), entity.workspace))
             else:
-                owner_id = EntityRecord.objects.filter(entity=entity, id=record_id).values_list(
-                    "created_by_id", flat=True
-                ).first()
+                owner_id = (
+                    EntityRecord.objects.filter(entity=entity, id=record_id)
+                    .values_list("created_by_id", flat=True)
+                    .first()
+                )
                 grants["edit"] = bool(grants["edit"] and owner_id == user.id)
     if native is not None and entity.adapter == "ticket":
         from .ticket_core import is_owner
@@ -171,17 +182,13 @@ def record_edit_actions(entity, user, native=None, request=None, record_id=None)
     assigned = (
         native.assignee_id == user.id
         if entity.adapter == "task"
-        else native.issue_assignee.filter(
-            assignee=user, deleted_at__isnull=True
-        ).exists()
+        else native.issue_assignee.filter(assignee=user, deleted_at__isnull=True).exists()
     )
     manager = False
     if entity.adapter == "ticket" and grants["assign"]:
         from .project_assignment import is_project_assignment_manager
 
-        manager = is_project_assignment_manager(
-            user, entity.workspace.slug, native.project_id
-        )
+        manager = is_project_assignment_manager(user, entity.workspace.slug, native.project_id)
     return {
         "edit": False,
         "assign": grants["assign"] and (assigned or manager),
@@ -208,10 +215,7 @@ def native_queryset(entity, user, request=None):
                     member_workspace__is_active=True,
                     member_workspace__deleted_at__isnull=True,
                 )
-                if u.id == user.id
-                or can_manage_absence(
-                    user, u, entity.workspace, "Absence.View", request=request
-                )
+                if u.id == user.id or can_manage_absence(user, u, entity.workspace, "Absence.View", request=request)
             ]
             rows = rows.filter(user_id__in=manageable)
     return rows
@@ -220,18 +224,14 @@ def native_queryset(entity, user, request=None):
 def record_queryset(entity, user, request=None):
     rows = EntityRecord.objects.filter(entity=entity, workspace=entity.workspace)
     if entity.adapter:
-        return rows.filter(
-            source_id__in=native_queryset(entity, user, request).values("id")
-        )
+        return rows.filter(source_id__in=native_queryset(entity, user, request).values("id"))
     from .project_visibility import visible_project_records
     from .task_policy import is_workspace_administrator
 
     rows = visible_project_records(rows, entity, user, request)
     if is_workspace_administrator(user, entity.workspace):
         return rows
-    if entity.view_settings.get("internal_correspondence") is True or not permission(
-        entity, user, "view_all", request
-    ):
+    if entity.view_settings.get("internal_correspondence") is True or not permission(entity, user, "view_all", request):
         rows = rows.filter(created_by=user)
     return rows
 
@@ -240,9 +240,7 @@ def get_record(entity, user, identifier, request=None, lock=False):
     require_action(entity, user, "view", request)
     if entity.adapter:
         try:
-            native = get_object_or_404(
-                native_queryset(entity, user, request), id=identifier
-            )
+            native = get_object_or_404(native_queryset(entity, user, request), id=identifier)
         except Http404:
             native = _workflow_read(entity, user, identifier, request, lock)
             if native is None:
@@ -302,9 +300,9 @@ def all_values(entity, row=None, native=None, subtype=None):
                     list(
                         map(
                             str,
-                            native.issue_assignee.filter(
-                                deleted_at__isnull=True
-                            ).order_by("created_at", "id").values_list("assignee_id", flat=True),
+                            native.issue_assignee.filter(deleted_at__isnull=True)
+                            .order_by("created_at", "id")
+                            .values_list("assignee_id", flat=True),
                         )
                     )
                     if source == "assignee_ids"
@@ -312,7 +310,9 @@ def all_values(entity, row=None, native=None, subtype=None):
                 )
             elif is_ticket_recipient_alias(entity, field):
                 assignees = list(
-                    native.issue_assignee.filter(deleted_at__isnull=True).order_by("created_at", "id").values_list("assignee_id", flat=True)
+                    native.issue_assignee.filter(deleted_at__isnull=True)
+                    .order_by("created_at", "id")
+                    .values_list("assignee_id", flat=True)
                 )
                 values[code] = str(assignees[0]) if assignees else None
     from .relation_dependencies import hydrate_missing_relation_values
@@ -321,7 +321,9 @@ def all_values(entity, row=None, native=None, subtype=None):
     return values
 
 
-def record_payload(entity, user, row=None, native=None, request=None, include_form_hidden=False, contextual_labels=False):
+def record_payload(
+    entity, user, row=None, native=None, request=None, include_form_hidden=False, contextual_labels=False
+):
     subtype = row.subtype if row else None
     values = all_values(entity, row, native)
     version = row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None
@@ -329,14 +331,8 @@ def record_payload(entity, user, row=None, native=None, request=None, include_fo
     values = compute(fields, values, strict=False)
     from .entity_lookups import lookup_allowed
 
-    fields = {
-        code: field
-        for code, field in fields.items()
-        if lookup_allowed(entity, user, field, request)
-    }
-    lookup_fields = [
-        code for code, field in fields.items() if field["config"].get("relation_lookup")
-    ]
+    fields = {code: field for code, field in fields.items() if lookup_allowed(entity, user, field, request)}
+    lookup_fields = [code for code, field in fields.items() if field["config"].get("relation_lookup")]
     if row and lookup_fields:
         from .entity_query import EntityQuery
 
@@ -370,9 +366,7 @@ def record_payload(entity, user, row=None, native=None, request=None, include_fo
             or not condition(config.get("visible_if"), values, fields)
         ):
             continue
-        if config.get("formula") and not formula_fields(config["formula"]).issubset(
-            readable
-        ):
+        if config.get("formula") and not formula_fields(config["formula"]).issubset(readable):
             continue
         if field["binding"].get("stage") and field["binding"]["stage"] != str(
             values.get("task_status") or values.get("ticket_state") or ""
@@ -380,9 +374,11 @@ def record_payload(entity, user, row=None, native=None, request=None, include_fo
             continue
         value = values.get(code)
         if field["kind"] == "relation" and value:
-            target = None if contextual_labels else EntityType.objects.filter(
-                workspace=entity.workspace, code=field["relation_entity"]
-            ).first()
+            target = (
+                None
+                if contextual_labels
+                else EntityType.objects.filter(workspace=entity.workspace, code=field["relation_entity"]).first()
+            )
             identifiers = value if isinstance(value, list) else [value]
             allowed = set()
             if contextual_labels:
@@ -401,9 +397,7 @@ def record_payload(entity, user, row=None, native=None, request=None, include_fo
                     pass
             elif target and permission(target, user, "view", request):
                 targets = (
-                    native_queryset(target, user, request)
-                    if target.adapter
-                    else record_queryset(target, user, request)
+                    native_queryset(target, user, request) if target.adapter else record_queryset(target, user, request)
                 )
                 allowed = set(
                     map(
@@ -414,7 +408,9 @@ def record_payload(entity, user, row=None, native=None, request=None, include_fo
             value = (
                 [item for item in identifiers if item in allowed]
                 if isinstance(value, list)
-                else value if value in allowed else None
+                else value
+                if value in allowed
+                else None
             )
         permitted[code] = value
     identifier = str(native.id if native else row.id)
@@ -424,11 +420,7 @@ def record_payload(entity, user, row=None, native=None, request=None, include_fo
     number = (
         row.number
         if row
-        else (
-            native.identifier
-            if entity.adapter == "project"
-            else str(getattr(native, "sequence_id", ""))
-        )
+        else (native.identifier if entity.adapter == "project" else str(getattr(native, "sequence_id", "")))
     )
     signed_correspondence = bool(
         row
@@ -442,7 +434,9 @@ def record_payload(entity, user, row=None, native=None, request=None, include_fo
         "title": title,
         "number": number,
         "values": permitted,
-        "revision": row.revision if row else 0,
+        "revision": native.revision
+        if native is not None and entity.adapter in {"ticket", "task"}
+        else (row.revision if row else 0),
         "is_active": row.is_active if row else True,
         "created_at": json_value((native or row).created_at),
         "updated_at": json_value((native or row).updated_at),
@@ -457,9 +451,7 @@ def record_payload(entity, user, row=None, native=None, request=None, include_fo
         "relation_data": relation_link_data(entity, fields, permitted, identifier),
         "can_deactivate": actions["edit"] and not signed_correspondence,
         "can_delete": permission(entity, user, "delete", request) and not signed_correspondence,
-        "native_url": (
-            f"/projects/{identifier}" if entity.adapter == "project" else None
-        ),
+        "native_url": (f"/projects/{identifier}" if entity.adapter == "project" else None),
     }
 
 
@@ -471,15 +463,11 @@ def relation_link_data(entity, fields, permitted, identifier):
     ids = {
         field["config"]["relation_id"]: code
         for code, field in fields.items()
-        if field["kind"] == "relation"
-        and field["config"].get("relation_id")
-        and code in permitted
+        if field["kind"] == "relation" and field["config"].get("relation_id") and code in permitted
     }
     if not ids:
         return result
-    for relation in EntityRelation.objects.filter(id__in=list(ids)).select_related(
-        "left_field"
-    ):
+    for relation in EntityRelation.objects.filter(id__in=list(ids)).select_related("left_field"):
         if not relation.link_fields:
             continue
         code = ids[str(relation.id)]
@@ -508,6 +496,15 @@ def emit(
     metadata=None,
 ):
     """Persist event and its audit receipt in the caller's transaction; no external side effects."""
+    from .ticket_batch_context import ticket_write_metadata
+
+    context = ticket_write_metadata.get() or {"source": "system"}
+    metadata = {
+        **context,
+        "actor_type": "user" if actor else "system",
+        "correlation_id": context.get("request_id") or context.get("job_run_id") or str(record_id or entity.pk),
+        **(metadata or {}),
+    }
     event = EntityEvent(
         workspace=entity.workspace,
         entity=entity,
@@ -555,9 +552,7 @@ def emit_definition(workspace, actor, event_type, row, before=None, after=None):
         path="/engine/",
         method="EVENT",
         response_code=200,
-        body=json.dumps(
-            {"action": event_type, "event_id": str(event.id), "object_id": str(row.id)}
-        ),
+        body=json.dumps({"action": event_type, "event_id": str(event.id), "object_id": str(row.id)}),
         created_by_id=actor.id,
     )
     return event
@@ -570,11 +565,7 @@ def default_value(field, user, entity=None):
         dynamic = config["default"]["dynamic"]
     if dynamic == "today":
         if field["kind"] == "datetime":
-            return (
-                timezone.localtime()
-                .replace(hour=0, minute=0, second=0, microsecond=0)
-                .isoformat()
-            )
+            return timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
         if field["kind"] == "date_range":
             return {
                 "start": timezone.localdate().isoformat(),
@@ -588,32 +579,60 @@ def default_value(field, user, entity=None):
     if dynamic == "profile_name":
         return user.display_name or user.username or user.email
     if dynamic == "profile_unit":
-        unit = OrganizationUnitMember.objects.filter(
-            user=user, unit__workspace=user._engine_workspace,
-            unit__is_active=True, unit__deleted_at__isnull=True,
-            is_active=True, deleted_at__isnull=True,
-        ).select_related("unit").order_by("unit__title").first()
+        unit = (
+            OrganizationUnitMember.objects.filter(
+                user=user,
+                unit__workspace=user._engine_workspace,
+                unit__is_active=True,
+                unit__deleted_at__isnull=True,
+                is_active=True,
+                deleted_at__isnull=True,
+            )
+            .select_related("unit")
+            .order_by("unit__title")
+            .first()
+        )
         return unit.unit.title if unit else None
     if dynamic == "profile_role":
-        roles = UserOrganizationRole.objects.filter(
-            user=user, workspace=user._engine_workspace, is_active=True,
-            role__is_active=True, role__deleted_at__isnull=True,
-            deleted_at__isnull=True,
-        ).select_related("role").order_by("role__name")
+        roles = (
+            UserOrganizationRole.objects.filter(
+                user=user,
+                workspace=user._engine_workspace,
+                is_active=True,
+                role__is_active=True,
+                role__deleted_at__isnull=True,
+                deleted_at__isnull=True,
+            )
+            .select_related("role")
+            .order_by("role__name")
+        )
         role = roles.filter(Q(role__system_key__isnull=True) | Q(role__system_key="")).first() or roles.first()
         return role.role.name if role else None
     if "default" in config:
         return config["default"]
     # Unified ticket status is a provider, so it has no direct lookup FK.
-    if config.get('provider') == 'work_states':
+    if config.get("provider") == "work_states":
         workspace = entity.workspace if entity is not None else user._engine_workspace
         option = LookupValue.objects.filter(
-            category__workspace=workspace, category__code='task-status',
-            category__is_active=True, is_default=True, is_active=True,
+            category__workspace=workspace,
+            category__code="task-status",
+            category__is_active=True,
+            is_default=True,
+            is_active=True,
         ).first()
         if option:
             return option.code
-        return 'todo' if LookupValue.objects.filter(category__workspace=workspace,category__code='task-status',category__is_active=True,code='todo',is_active=True).exists() else None
+        return (
+            "todo"
+            if LookupValue.objects.filter(
+                category__workspace=workspace,
+                category__code="task-status",
+                category__is_active=True,
+                code="todo",
+                is_active=True,
+            ).exists()
+            else None
+        )
     if field.get("lookup"):
         option = LookupValue.objects.filter(
             category__workspace=user._engine_workspace,
@@ -626,9 +645,7 @@ def default_value(field, user, entity=None):
     return None
 
 
-def validate_reference(
-    entity, user, field, value, values, old_value=None, request=None, *, native=None, fields=None
-):
+def validate_reference(entity, user, field, value, values, old_value=None, request=None, *, native=None, fields=None):
     if empty(value):
         return
     if value == old_value and not field["config"].get("depends_on"):
@@ -640,7 +657,12 @@ def validate_reference(
         if config.get("provider") in {"project_states", "work_states"}:
             dependency = config.get("depends_on", "project")
             project = values.get(dependency)
-            if entity.adapter in {"ticket", "task"} and fields is not None and field["binding"].get("source") == "work_status" and fields.get(dependency, {}).get("binding", {}).get("source") != "project_id":
+            if (
+                entity.adapter in {"ticket", "task"}
+                and fields is not None
+                and field["binding"].get("source") == "work_status"
+                and fields.get(dependency, {}).get("binding", {}).get("source") != "project_id"
+            ):
                 # An administrative context lookup does not attach native work
                 # to a project. Its status keeps the native record's scope.
                 project = getattr(native, "project_id", None)
@@ -655,9 +677,7 @@ def validate_reference(
                     code=value,
                     is_active=True,
                 ).exists():
-                    raise ValidationError(
-                        "وضعیت انتخاب‌شده در فهرست وضعیت کارها فعال نیست."
-                    )
+                    raise ValidationError("وضعیت انتخاب‌شده در فهرست وضعیت کارها فعال نیست.")
                 return
             projects = visible_projects(
                 Project.objects.filter(workspace=entity.workspace),
@@ -670,13 +690,9 @@ def validate_reference(
             ):
                 raise ValidationError("وضعیت باید متعلق به پروژه مجاز انتخاب‌شده باشد.")
             return
-        options = LookupValue.objects.filter(
-            category__workspace=entity.workspace, category__code=field["lookup"]
-        )
+        options = LookupValue.objects.filter(category__workspace=entity.workspace, category__code=field["lookup"])
         options = (
-            options.filter(code__in=identifiers)
-            if config.get("lookup_codes")
-            else options.filter(id__in=identifiers)
+            options.filter(code__in=identifiers) if config.get("lookup_codes") else options.filter(id__in=identifiers)
         )
         options = list(options.select_related("category"))
         if len(options) != len(identifiers):
@@ -684,9 +700,7 @@ def validate_reference(
         old = old_value if isinstance(old_value, list) else [old_value]
         for option in options:
             key = option.code if config.get("lookup_codes") else str(option.id)
-            if (
-                not option.is_active or not option.category.is_active
-            ) and key not in old:
+            if (not option.is_active or not option.category.is_active) and key not in old:
                 raise ValidationError("مقدار غیرفعال برای انتخاب جدید مجاز نیست.")
             if config.get("depends_on"):
                 parent = values.get(config["depends_on"])
@@ -695,9 +709,7 @@ def validate_reference(
                 ).first()
                 if parent_field and parent_field.config.get("lookup_codes"):
                     parent = (
-                        LookupValue.objects.filter(
-                            category_id=parent_field.lookup_id, code=parent
-                        )
+                        LookupValue.objects.filter(category_id=parent_field.lookup_id, code=parent)
                         .values_list("id", flat=True)
                         .first()
                     )
@@ -733,17 +745,11 @@ def validate_reference(
                 member_workspace__deleted_at__isnull=True,
             )
         elif kind == "unit":
-            rows = OrganizationUnit.objects.filter(
-                workspace=entity.workspace, is_active=True
-            )
+            rows = OrganizationUnit.objects.filter(workspace=entity.workspace, is_active=True)
         elif kind == "role":
-            rows = OrganizationRole.objects.filter(
-                workspace=entity.workspace, is_active=True
-            )
+            rows = OrganizationRole.objects.filter(workspace=entity.workspace, is_active=True)
         else:
-            defaults = (
-                config.get("default") if isinstance(config.get("default"), list) else []
-            )
+            defaults = config.get("default") if isinstance(config.get("default"), list) else []
             normal = FileAsset.objects.filter(
                 workspace=entity.workspace,
                 is_uploaded=True,
@@ -752,8 +758,7 @@ def validate_reference(
                 attributes__entity=entity.code,
             )
             normal = normal.filter(
-                Q(user=user, entity_identifier="")
-                | Q(entity_identifier=str(getattr(request, "_engine_record_id", "")))
+                Q(user=user, entity_identifier="") | Q(entity_identifier=str(getattr(request, "_engine_record_id", "")))
             )
             rows = FileAsset.objects.filter(
                 Q(id__in=normal.values("id"))
@@ -768,15 +773,14 @@ def validate_reference(
         if rows.filter(id__in=identifiers).distinct().count() != len(identifiers):
             raise ValidationError(
                 "زیرسیستم انتخاب‌شده به پروژه انتخاب‌شده تعلق ندارد یا در دسترس نیست."
-                if config.get("project_scopes") else "انتخاب متعلق به این فضای کاری یا دامنه مجاز شما نیست."
+                if config.get("project_scopes")
+                else "انتخاب متعلق به این فضای کاری یا دامنه مجاز شما نیست."
             )
         if kind == "file":
             from .entity_files import validate_file
 
             for asset in rows.filter(id__in=identifiers):
-                validate_file(
-                    config, asset.attributes.get("name", asset.asset.name), asset.size
-                )
+                validate_file(config, asset.attributes.get("name", asset.asset.name), asset.size)
 
 
 def validate_values(
@@ -797,9 +801,7 @@ def validate_values(
     _, fields = schema_fields(entity, subtype, version=form_version)
     unknown = set(submitted) - set(fields)
     if unknown:
-        raise ValidationError(
-            {code: "این فیلد به فرم منتشرشده متصل نیست." for code in unknown}
-        )
+        raise ValidationError({code: "این فیلد به فرم منتشرشده متصل نیست." for code in unknown})
     roles, values, old = role_ids(user, entity.workspace), dict(old or {}), old or {}
     user._engine_workspace = entity.workspace
     if creating:
@@ -813,8 +815,7 @@ def validate_values(
                 default = default_value(field, user, entity)
                 default_field = (
                     {**field, "kind": "multi_select"}
-                    if field["kind"] in {"user", "unit", "role"}
-                    and field["config"].get("multiple")
+                    if field["kind"] in {"user", "unit", "role"} and field["config"].get("multiple")
                     else field
                 )
                 values[code] = normalize(default_field, default)
@@ -825,22 +826,16 @@ def validate_values(
         if not creating and entity.adapter in {"ticket", "task"} and field["binding"].get("source") == "target_date":
             raise PermissionDenied({code: "مهلت انجام را فقط از باکس مهلت انجام تغییر دهید."})
         if not creating and config.get("secret"):
-            raise PermissionDenied(
-                {code: "برای تغییر رمز عبور از عملیات اختصاصی تغییر رمز استفاده کنید."}
-            )
+            raise PermissionDenied({code: "برای تغییر رمز عبور از عملیات اختصاصی تغییر رمز استفاده کنید."})
         if field["hidden_from_form"]:
-            raise PermissionDenied(
-                {code: "این فیلد از فرم مخفی شده و مقدار جدید نمی‌پذیرد."}
-            )
-        if (
-            not can_field(field, roles, edit=True)
-            or config.get("readonly")
-            or field["kind"] == "computed"
-        ):
+            raise PermissionDenied({code: "این فیلد از فرم مخفی شده و مقدار جدید نمی‌پذیرد."})
+        if not can_field(field, roles, edit=True) or config.get("readonly") or field["kind"] == "computed":
             raise PermissionDenied({code: "اجازه ویرایش این فیلد را ندارید."})
         if not field["is_active"] and value != old.get(code):
             raise ValidationError({code: "فیلد غیرفعال قابل تغییر نیست."})
-        initial_project = entity.adapter == "ticket" and field["binding"].get("source") == "project_id" and empty(old.get(code))
+        initial_project = (
+            entity.adapter == "ticket" and field["binding"].get("source") == "project_id" and empty(old.get(code))
+        )
         if not creating and config.get("editable_after_create") is False and not initial_project:
             raise ValidationError({code: "این فیلد پس از ثبت اولیه قابل تغییر نیست."})
         try:
@@ -850,28 +845,27 @@ def validate_values(
             values[code] = normalize(normalized_field, value)
         except ValidationError as exc:
             raise ValidationError({code: exc.detail})
-    if entity.adapter == "ticket" and (creating or any(
-        field["binding"].get("source") == "project_id" and empty(old.get(code)) and not empty(values.get(code))
-        for code, field in fields.items()
-    )):
+    if entity.adapter == "ticket" and (
+        creating
+        or any(
+            field["binding"].get("source") == "project_id" and empty(old.get(code)) and not empty(values.get(code))
+            for code, field in fields.items()
+        )
+    ):
         project_code = next(
-            (
-                key
-                for key, field in fields.items()
-                if field["binding"].get("source") == "project_id"
-            ),
+            (key for key, field in fields.items() if field["binding"].get("source") == "project_id"),
             None,
         )
         try:
             project_id = UUID(str(values.get(project_code))) if project_code else None
         except (ValueError, TypeError):
             project_id = None
-        project = (
-            Project.objects.filter(workspace=entity.workspace, id=project_id).first()
-            if project_id
-            else None
-        )
+        project = Project.objects.filter(workspace=entity.workspace, id=project_id).first() if project_id else None
         if project:
+            if creating:
+                from .project_assignment import reconcile_project_recipient_defaults
+
+                reconcile_project_recipient_defaults(entity, subtype, project, user, fields, values, submitted)
             for code, field in fields.items():
                 # Designer defaults use workspace status codes; project tickets store State IDs.
                 # Resolve the code inside this project before validating the reference.
@@ -879,18 +873,29 @@ def validate_values(
                     selected = values.get(code) or field["config"].get("default")
                     if isinstance(selected, str):
                         configured = LookupValue.objects.filter(
-                            category__workspace=entity.workspace, category__code="task-status",
-                            code=selected, is_active=True,
+                            category__workspace=entity.workspace,
+                            category__code="task-status",
+                            code=selected,
+                            is_active=True,
                         ).first()
                         if configured:
-                            from plane.utils.work_statuses import canonical_status
+                            from plane.utils.work_statuses import state_status_code
 
-                            matching = next((state for state in State.objects.filter(project=project)
-                                             if canonical_status(state.name, state.group) == configured.code), None)
+                            matching = next(
+                                (
+                                    state
+                                    for state in State.objects.filter(project=project)
+                                    if state_status_code(state) == configured.code
+                                ),
+                                None,
+                            )
                             if matching:
                                 values[code] = str(matching.id)
-                if not creating and empty(old.get(project_code)) and field["binding"].get("source") == "work_status" and (
-                    empty(values.get(code)) or values.get(code) == old.get(code)
+                if (
+                    not creating
+                    and empty(old.get(project_code))
+                    and field["binding"].get("source") == "work_status"
+                    and (empty(values.get(code)) or values.get(code) == old.get(code))
                 ):
                     from plane.utils.work_statuses import WORK_STATUSES
 
@@ -910,9 +915,7 @@ def validate_values(
 
         else:
             for code, field in fields.items():
-                if field["binding"].get("source") == "work_status" and empty(
-                    values.get(code)
-                ):
+                if field["binding"].get("source") == "work_status" and empty(values.get(code)):
                     state = (
                         LookupValue.objects.filter(
                             category__workspace=entity.workspace,
@@ -926,42 +929,34 @@ def validate_values(
     values = compute(fields, values)
     for code, field in fields.items():
         config, value = field["config"], values.get(code)
-        current_stage = stage or str(
-            values.get("task_status") or values.get("ticket_state") or ""
-        )
+        current_stage = stage or str(values.get("task_status") or values.get("ticket_state") or "")
         hidden = (
             config.get("hidden", False)
             or config.get("secret")
-            and (
-                not creating
-                or bool(request and getattr(request, "_engine_invite_existing", False))
-            )
+            and (not creating or bool(request and getattr(request, "_engine_invite_existing", False)))
             or field["hidden_from_form"]
             or not condition(config.get("visible_if"), values, fields)
             or field["binding"].get("stage")
             and field["binding"]["stage"] != current_stage
         )
         if code in submitted and hidden and values.get(code) != old.get(code):
-            raise PermissionDenied(
-                {code: "این فیلد در وضعیت فعلی فرم قابل ویرایش نیست."}
-            )
+            raise PermissionDenied({code: "این فیلد در وضعیت فعلی فرم قابل ویرایش نیست."})
         if not field["is_active"]:
             continue
         required = config.get("required", False) or bool(
-            config.get("required_if")
-            and condition(config["required_if"], values, fields)
+            config.get("required_if") and condition(config["required_if"], values, fields)
         )
         if required and not hidden and empty(value) and (creating or not empty(old.get(code))):
             if can_field(field, roles):
                 raise ValidationError({code: "تکمیل این فیلد الزامی است."})
-            raise ValidationError(
-                "یک فیلد الزامی خارج از دسترسی شماست؛ تنظیمات فرم باید توسط مدیر اصلاح شود."
-            )
+            raise ValidationError("یک فیلد الزامی خارج از دسترسی شماست؛ تنظیمات فرم باید توسط مدیر اصلاح شود.")
         # A partial status update must not re-select an unchanged relation the
         # actor cannot browse. Recheck dependent references when their parent
         # changes, so changing a project still validates its subsystem.
         unchanged_reference = (
-            not creating and code not in submitted and value == old.get(code)
+            not creating
+            and code not in submitted
+            and value == old.get(code)
             and field["kind"] in {"relation", "user", "unit", "role", "file"}
             and (not config.get("depends_on") or values.get(config["depends_on"]) == old.get(config["depends_on"]))
         )
@@ -998,15 +993,17 @@ def save_native(
 ):
     adapter = entity.adapter
     data = {
-        field["binding"]["source"]: values.get(code)
-        for code, field in fields.items()
-        if field["binding"].get("source")
+        field["binding"]["source"]: values.get(code) for code, field in fields.items() if field["binding"].get("source")
     }
     if target_duration is not None:
         from .ticket_duration import target_duration_minutes
         from .shared_calendar import active
+
         data["target_minutes"] = target_duration_minutes(target_duration, entity.workspace, user)
-        data["target_calendar"] = {"mode": "working" if active(entity.workspace, timezone.now()) else "elapsed", "duration_spec": target_duration}
+        data["target_calendar"] = {
+            "mode": "working" if active(entity.workspace, timezone.now()) else "elapsed",
+            "duration_spec": target_duration,
+        }
     if adapter in {"user", "unit"}:
         from .entity_directory import save_directory
 
@@ -1026,10 +1023,7 @@ def save_native(
             None,
         )
         if value is None and model_field is not None and not model_field.null:
-            if (
-                isinstance(model_field, (models.CharField, models.TextField))
-                and model_field.blank
-            ):
+            if isinstance(model_field, (models.CharField, models.TextField)) and model_field.blank:
                 data[name] = ""
             elif model_field.has_default():
                 data[name] = model_field.get_default()
@@ -1042,7 +1036,10 @@ def save_native(
             if alias and is_ticket_recipient_alias(entity, alias):
                 selected = values.get("assignee")
                 current = (
-                    native.issue_assignee.filter(deleted_at__isnull=True).order_by("created_at", "id").values_list("assignee_id", flat=True).first()
+                    native.issue_assignee.filter(deleted_at__isnull=True)
+                    .order_by("created_at", "id")
+                    .values_list("assignee_id", flat=True)
+                    .first()
                     if native
                     else None
                 )
@@ -1059,46 +1056,40 @@ def save_native(
             list(
                 map(
                     str,
-                    native.issue_assignee.filter(deleted_at__isnull=True).values_list(
-                        "assignee_id", flat=True
-                    ),
+                    native.issue_assignee.filter(deleted_at__isnull=True).values_list("assignee_id", flat=True),
                 )
             )
             if native and adapter == "ticket"
-            else [str(native.assignee_id)] if native else []
+            else [str(native.assignee_id)]
+            if native
+            else []
         )
         recipients = data.get(
             "assignee_ids",
-            previous_recipients if native and adapter == "ticket" else [data.get("assignee_id")] if data.get("assignee_id") else [],
+            previous_recipients
+            if native and adapter == "ticket"
+            else [data.get("assignee_id")]
+            if data.get("assignee_id")
+            else [],
         )
         if not creating and sorted(map(str, recipients)) != sorted(map(str, previous_recipients)):
             raise PermissionDenied("تغییر گیرنده فقط از طریق ارجاع تیکت مجاز است.")
         if creating or sorted(recipients) != sorted(previous_recipients):
             validate_other_assignees(user, entity.workspace.slug, recipients)
-            if not creating and not has_permission(
-                user, entity.workspace, "Issue.Assign", request=request
-            ):
+            if not creating and not has_permission(user, entity.workspace, "Issue.Assign", request=request):
                 raise PermissionDenied("مجوز تغییر مسئول را ندارید.")
             if not creating and adapter == "ticket" and native.project_id:
                 from .project_assignment import validate_project_transfer
 
-                validate_project_transfer(
-                    entity.workspace.slug, native.project_id, recipients
-                )
+                validate_project_transfer(entity.workspace.slug, native.project_id, recipients)
         status_key = (
-            "state_id"
-            if adapter == "ticket"
-            and (data.get("project_id") or native and native.project_id)
-            else "status"
+            "state_id" if adapter == "ticket" and (data.get("project_id") or native and native.project_id) else "status"
         )
         if (
             not creating
             and status_key in data
-            and str(data.get(status_key) or "")
-            != str(getattr(native, status_key) or "")
-            and not has_permission(
-                user, entity.workspace, "Issue.Status.Edit", request=request
-            )
+            and str(data.get(status_key) or "") != str(getattr(native, status_key) or "")
+            and not has_permission(user, entity.workspace, "Issue.Status.Edit", request=request)
         ):
             raise PermissionDenied("مجوز تغییر وضعیت را ندارید.")
         if creating:
@@ -1107,11 +1098,7 @@ def save_native(
                 entity.workspace.slug,
                 {
                     **data,
-                    **(
-                        {"routing_rule_id": str(getattr(routing_rule, "id", "auto"))}
-                        if routing_rule
-                        else {}
-                    ),
+                    **({"routing_rule_id": str(getattr(routing_rule, "id", "auto"))} if routing_rule else {}),
                 },
                 project_id=data.get("project_id"),
                 assignee_field="assignee_ids" if adapter == "ticket" else "assignee_id",
@@ -1132,14 +1119,9 @@ def save_native(
         serializer.is_valid(raise_exception=True)
         native = serializer.save()
         if creating:
-            ProjectMember.objects.create(
-                project=native, workspace=entity.workspace, member=user, role=20
-            )
+            ProjectMember.objects.create(project=native, workspace=entity.workspace, member=user, role=20)
             State.objects.bulk_create(
-                [
-                    State(project=native, workspace=entity.workspace, **state)
-                    for state in DEFAULT_STATES
-                ]
+                [State(project=native, workspace=entity.workspace, **state) for state in DEFAULT_STATES]
             )
     elif adapter == "ticket":
         from plane.app.serializers.issue import (
@@ -1153,15 +1135,9 @@ def save_native(
 
         if subtype:
             data["type"] = str(native_type_for_subtype(subtype).id)
-        previous_json = (
-            json.dumps(IssueDetailSerializer(native).data, cls=DjangoJSONEncoder)
-            if native
-            else None
-        )
+        previous_json = json.dumps(IssueDetailSerializer(native).data, cls=DjangoJSONEncoder) if native else None
 
-        project_id = data.pop("project_id", None) or (
-            native.project_id if native else None
-        )
+        project_id = data.pop("project_id", None) or (native.project_id if native else None)
         project = (
             get_object_or_404(
                 visible_projects(
@@ -1182,6 +1158,7 @@ def save_native(
             assignees = list(native.issue_assignee.values_list("assignee_id", flat=True)) if native else []
         if project and (creating or attaching_project):
             from .project_assignment import validate_project_recipients
+
             validate_project_recipients(entity.workspace, project.pk, assignees, subjects=[user], request=request)
         if not creating:
             # Unchanged assignees may have been assigned by a published workflow.
@@ -1200,6 +1177,23 @@ def save_native(
             previous_status = native.status
             native.project = project
             native.sequence_id = last_sequence + 1
+        if creating and subtype and subtype.code in {"ticket-phone", "phone-call"}:
+            from .workflow_engine import definition_for
+
+            if definition_for(entity, subtype, project_id=project.pk if project else None) is None:
+                if project:
+                    completed = (
+                        State.objects.filter(workspace=entity.workspace, project=project, semantic_code="done")
+                        .order_by("sequence", "id")
+                        .first()
+                    )
+                    if completed is None:
+                        raise ValidationError(
+                            {"project": "برای ثبت تماس تلفنی، وضعیت «انجام‌شده» باید در همین پروژه تعریف شده باشد."}
+                        )
+                    data["state_id"] = str(completed.pk)
+                else:
+                    data["status"] = "done"
         serializer = IssueCreateSerializer(
             native,
             data=data,
@@ -1207,9 +1201,7 @@ def save_native(
             context={
                 "project_id": project.id if project else None,
                 "workspace_id": entity.workspace_id,
-                "default_assignee_id": (
-                    None
-                ),
+                "default_assignee_id": (None),
                 "actor_id": user.id,
                 "allowed_project_assignee_ids": list(map(str, assignees)) if project else None,
                 "phone_interval_valid": bool(subtype and subtype.code in {"ticket-phone", "phone-call"}),
@@ -1219,16 +1211,17 @@ def save_native(
         if "priority" in serializer.fields:
             from rest_framework import serializers
 
-            serializer.fields["priority"] = serializers.CharField(
-                required=False, max_length=30
-            )
+            serializer.fields["priority"] = serializers.CharField(required=False, max_length=30)
         serializer.is_valid(raise_exception=True)
-        native = serializer.save(**({"target_calendar": data["target_calendar"], "target_minutes": data["target_minutes"]} if target_duration is not None else {}))
+        native = serializer.save(
+            **(
+                {"target_calendar": data["target_calendar"], "target_minutes": data["target_minutes"]}
+                if target_duration is not None
+                else {}
+            )
+        )
         if attaching_project:
-            from plane.utils.work_statuses import WORK_STATUSES
-
-            previous_title = next((title for code, title, _ in WORK_STATUSES if code == previous_status), None)
-            if previous_completed_at and native.state_id and native.state.name == previous_title:
+            if previous_completed_at and native.state_id and native.state.semantic_code == previous_status:
                 Issue.objects.filter(pk=native.pk).update(completed_at=previous_completed_at)
                 native.completed_at = previous_completed_at
             # Keep the ticket identity and its related records when establishing its first project.
@@ -1238,7 +1231,9 @@ def save_native(
                 if relation.field.name != "issue" or model is IssueSequence:
                     continue
                 if any(field.name == "project" and field.is_relation for field in model._meta.fields):
-                    model._base_manager.filter(issue_id=native.id, workspace_id=entity.workspace_id, project_id__isnull=True).update(project_id=project.id)
+                    model._base_manager.filter(
+                        issue_id=native.id, workspace_id=entity.workspace_id, project_id__isnull=True
+                    ).update(project_id=project.id)
         if routing_rule:
             from .ticket_routing import TicketRoutingService, AUTO
 
@@ -1255,6 +1250,7 @@ def save_native(
 
         requested_json = json.dumps(data, cls=DjangoJSONEncoder)
         from .ticket_batch_context import enqueue_issue_activity
+
         enqueue_issue_activity(
             dict(
                 type="issue.activity.created" if creating else "issue.activity.updated",
@@ -1285,15 +1281,9 @@ def save_native(
         from rest_framework import serializers
 
         for name in ("priority", "status"):
-            serializer.fields[name] = serializers.CharField(
-                required=False, max_length=20
-            )
+            serializer.fields[name] = serializers.CharField(required=False, max_length=20)
         serializer.is_valid(raise_exception=True)
-        native = (
-            serializer.save(workspace=entity.workspace, created_by_id=user.id)
-            if creating
-            else serializer.save()
-        )
+        native = serializer.save(workspace=entity.workspace, created_by_id=user.id) if creating else serializer.save()
         notify_workspace_task(native, user.id, previous)
     else:
         data = {**data, "reason": data.get("reason") or ""}
@@ -1311,15 +1301,11 @@ def save_native(
             "Absence.Create" if creating else "Absence.Edit",
             request=request,
         ):
-            raise PermissionDenied(
-                "فقط مدیر بالادستی یا مدیر دارای مجوز می‌تواند این مرخصی را تغییر دهد."
-            )
+            raise PermissionDenied("فقط مدیر بالادستی یا مدیر دارای مجوز می‌تواند این مرخصی را تغییر دهد.")
         try:
             native.full_clean(exclude=["created_by", "updated_by"])
         except DjangoValidationError as exc:
-            raise ValidationError(
-                getattr(exc, "message_dict", {"detail": exc.messages})
-            ) from exc
+            raise ValidationError(getattr(exc, "message_dict", {"detail": exc.messages})) from exc
         native.save(created_by_id=user.id)
     return native
 
@@ -1331,8 +1317,15 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
     if engine_write_refused(entity):
         # Ticket 7: quote versions are written only by the quote service (version lock, decisions).
         raise PermissionDenied("برآورد هزینه فقط از صفحهٔ تیکت ساخته، ویرایش و ارسال می‌شود.")
-    Workspace.objects.select_for_update().get(id=entity.workspace_id)
-    entity = EntityType.objects.select_for_update().get(id=entity.id)
+    ticket = entity.adapter in {"ticket", "task"}
+    if ticket:
+        from .ticket_core import lock_ticket
+
+        if identifier is not None:
+            lock_ticket(entity.workspace_id, identifier)
+    else:
+        Workspace.objects.select_for_update().get(id=entity.workspace_id)
+        entity = EntityType.objects.select_for_update().get(id=entity.id)
     creating = identifier is None
     target_duration = payload.get("target_duration")
     if target_duration is not None and (not creating or entity.adapter != "ticket"):
@@ -1343,25 +1336,21 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
         raise ValidationError("موجودیت غیرفعال قابل ثبت یا ویرایش نیست.")
     if not FormLayout.objects.filter(entity=entity, published__isnull=False).exists():
         raise ValidationError("ابتدا فرم این موجودیت را طراحی و منتشر کنید.")
-    row, native = (
-        (None, None)
-        if creating
-        else get_record(entity, user, identifier, request, lock=True)
-    )
+    row, native = (None, None) if creating else get_record(entity, user, identifier, request, lock=True)
     if native:
         native = ADAPTERS[entity.adapter].objects.select_for_update().get(id=native.id)
-    if not creating and payload.get("revision") != (row.revision if row else 0):
-        from rest_framework.exceptions import APIException
+    if not creating and payload.get("revision") != (
+        native.revision if ticket and native is not None else (row.revision if row else 0)
+    ):
+        from .workflow_engine import Conflict
 
-        exc = APIException(
-            "این رکورد توسط شخص دیگری تغییر کرده است؛ دوباره بارگذاری کنید."
-        )
-        exc.status_code = 409
-        raise exc
+        raise Conflict()
     if not creating and entity.view_settings.get("internal_correspondence") is True:
         from .workflow_engine import actor_role, active_run, instance_for
 
-        signed = EntityEvent.objects.filter(entity=entity, record_id=row.id, event_type="correspondence.signed").exists()
+        signed = EntityEvent.objects.filter(
+            entity=entity, record_id=row.id, event_type="correspondence.signed"
+        ).exists()
         active = instance_for(entity, row.id, active_only=True)
         if signed and (not active or not actor_role(user, active_run(active), entity.workspace)):
             raise PermissionDenied("این نسخه امضا شده است؛ فقط مسئول مرحلهٔ جاری می‌تواند فیلدهای مجاز را اصلاح کند.")
@@ -1373,17 +1362,15 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
         if not isinstance(submitted, dict):
             raise ValidationError("مقادیر فرم باید یک شیء باشند.")
         _, policy_fields = schema_fields(
-            entity, subtype,
+            entity,
+            subtype,
             version=row.form_version if entity.view_settings.get("internal_correspondence") is True else None,
         )
         actions = record_edit_actions(entity, user, native, request, row.id if row else None)
         if not any(actions.values()) or any(
-            not actions[field_edit_action(entity, policy_fields.get(code, {}))]
-            for code in submitted
+            not actions[field_edit_action(entity, policy_fields.get(code, {}))] for code in submitted
         ):
-            raise PermissionDenied(
-                "مجوز ویرایش این فیلدها یا واگذاری/تغییر وضعیت این رکورد را ندارید."
-            )
+            raise PermissionDenied("مجوز ویرایش این فیلدها یا واگذاری/تغییر وضعیت این رکورد را ندارید.")
     if creating and payload.get("subtype"):
         subtype = get_object_or_404(
             EntityType,
@@ -1392,22 +1379,22 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
             code=payload["subtype"],
             is_active=True,
         )
-        if not FormLayout.objects.filter(
-            entity=subtype, published__isnull=False
-        ).exists():
+        if not FormLayout.objects.filter(entity=subtype, published__isnull=False).exists():
             raise ValidationError("ابتدا فرم این زیرنوع را منتشر کنید.")
     if request:
         request._engine_record_id = str(identifier or "")
         request._engine_sidecar_id = row.id if row else None
     _, locked_fields = schema_fields(
-        entity, subtype,
+        entity,
+        subtype,
         version=row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None,
     )
-    list(
-        FieldDefinition.objects.select_for_update()
-        .filter(workspace=entity.workspace, code__in=locked_fields)
-        .order_by("code")
-    )
+    if not ticket:
+        list(
+            FieldDefinition.objects.select_for_update()
+            .filter(workspace=entity.workspace, code__in=locked_fields)
+            .order_by("code")
+        )
     old = all_values(entity, row, native, subtype)
     if entity.view_settings.get("internal_correspondence") is True:
         from .workflow_engine import definition_for, published_version, start_step, status_field
@@ -1418,8 +1405,7 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
         if state_code and isinstance(submitted_values, dict) and state_code in submitted_values:
             supplied = submitted_values[state_code]
             expected = (
-                start_step(published_version(definition).graph).get("status_code")
-                if creating else old.get(state_code)
+                start_step(published_version(definition).graph).get("status_code") if creating else old.get(state_code)
             )
             if supplied != expected:
                 raise PermissionDenied("وضعیت مکاتبه را فقط گردش‌کار تغییر می‌دهد.")
@@ -1427,16 +1413,31 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
         from .workflow_engine import step_field_lock
 
         # A running workflow step owns the status and may lock fields it does not allow editing.
-        locked = step_field_lock(
-            entity, native.id if native else row.id, payload.get("values", {}), old
-        )
+        locked = step_field_lock(entity, native.id if native else row.id, payload.get("values", {}), old)
         if locked:
             raise PermissionDenied(locked)
     values, fields = validate_values(
-        entity, user, payload.get("values", {}), old, subtype, creating, request,
+        entity,
+        user,
+        payload.get("values", {}),
+        old,
+        subtype,
+        creating,
+        request,
         form_version=row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None,
         native=native,
     )
+    initial_revision = native.revision if ticket and native is not None else None
+    if (
+        not creating
+        and not payload.get("relation_data")
+        and all(old.get(code) == value for code, value in values.items())
+    ):
+        return (
+            record_payload(entity, user, row, native, request)
+            if include_record
+            else {"id": str(native.id if native else row.id), "revision": native.revision if ticket else row.revision}
+        )
     routing_rule = None
     if payload.get("routing_rule_id"):
         if not creating or entity.adapter != "ticket":
@@ -1450,26 +1451,33 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
         try:
             if entity.adapter == "ticket" and subtype and subtype.code in {"ticket-phone", "phone-call"}:
                 from .entity_issue_types import phone_interval
-                interval_fields = ('ticket_phone_date', 'ticket_phone_from', 'ticket_phone_to')
+
+                interval_fields = ("ticket_phone_date", "ticket_phone_from", "ticket_phone_to")
                 interval_available = all(
-                    key in fields and fields[key]['is_active']
-                    and not fields[key]['hidden_from_form']
-                    and not fields[key]['config'].get('hidden')
-                    and condition(fields[key]['config'].get('visible_if'), values, fields)
+                    key in fields
+                    and fields[key]["is_active"]
+                    and not fields[key]["hidden_from_form"]
+                    and not fields[key]["config"].get("hidden")
+                    and condition(fields[key]["config"].get("visible_if"), values, fields)
                     for key in interval_fields
                 )
-                if interval_available and all(not empty(values.get(key)) for key in interval_fields) and (
-                    creating or any(key in payload.get('values', {}) for key in interval_fields)
+                if (
+                    interval_available
+                    and all(not empty(values.get(key)) for key in interval_fields)
+                    and (creating or any(key in payload.get("values", {}) for key in interval_fields))
                 ):
                     values.update(phone_interval(values, entity.workspace))
                 if target_duration is not None:
                     from .ticket_duration import duration_minutes
+
                     if duration_minutes(target_duration):
-                        raise ValidationError({"target_duration": "برای تماس تلفنی تاریخ و ساعت شروع و پایان را وارد کنید؛ مهلت انجام ندارد."})
+                        raise ValidationError(
+                            {
+                                "target_duration": "برای تماس تلفنی تاریخ و ساعت شروع و پایان را وارد کنید؛ مهلت انجام ندارد."
+                            }
+                        )
                 target_duration = None
-            native = save_native(
-                entity, user, values, fields, native, request, subtype, routing_rule, target_duration
-            )
+            native = save_native(entity, user, values, fields, native, request, subtype, routing_rule, target_duration)
         except ValidationError as exc:
             if isinstance(exc.detail, dict):
                 names = {
@@ -1477,12 +1485,7 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
                     for code, field in fields.items()
                     if field["binding"].get("source")
                 }
-                raise ValidationError(
-                    {
-                        names.get(key, key): message
-                        for key, message in exc.detail.items()
-                    }
-                )
+                raise ValidationError({names.get(key, key): message for key, message in exc.detail.items()})
             raise
         for code, field in fields.items():
             source = field["binding"].get("source")
@@ -1491,9 +1494,9 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
                     list(
                         map(
                             str,
-                            native.issue_assignee.filter(
-                                deleted_at__isnull=True
-                            ).order_by("created_at", "id").values_list("assignee_id", flat=True),
+                            native.issue_assignee.filter(deleted_at__isnull=True)
+                            .order_by("created_at", "id")
+                            .values_list("assignee_id", flat=True),
                         )
                     )
                     if source == "assignee_ids"
@@ -1501,7 +1504,9 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
                 )
             elif is_ticket_recipient_alias(entity, field):
                 assignees = list(
-                    native.issue_assignee.filter(deleted_at__isnull=True).order_by("created_at", "id").values_list("assignee_id", flat=True)
+                    native.issue_assignee.filter(deleted_at__isnull=True)
+                    .order_by("created_at", "id")
+                    .values_list("assignee_id", flat=True)
                 )
                 values[code] = str(assignees[0]) if assignees else None
     custom = {
@@ -1533,12 +1538,19 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
             source_id=native.id if native else None,
             number=number,
             data=custom,
+            revision=native.revision if ticket else 1,
             form_version=form.published if form else None,
             workflow_version=pinned_workflow,
             created_by_id=user.id,
         )
     else:
-        row.data, row.revision = custom, row.revision + 1
+        if ticket:
+            from .ticket_core import advance_ticket_revision
+
+            native.refresh_from_db()
+            if row.data != custom and initial_revision == native.revision:
+                advance_ticket_revision(native)
+        row.data, row.revision = custom, (native.revision if ticket else row.revision + 1)
         if creating and subtype:
             row.subtype = subtype
         row.save()
@@ -1549,11 +1561,19 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
         values.update(row.data)
     from .entity_relations import save_relation_links
 
-    save_relation_links(entity, row, user, values, fields, request)
-    phone_completed = creating and entity.adapter == "ticket" and subtype and subtype.code in {"ticket-phone", "phone-call"}
+    links_changed = save_relation_links(entity, row, user, values, fields, request)
+    if ticket and links_changed and native.revision == initial_revision:
+        from .ticket_core import advance_ticket_revision
+
+        advance_ticket_revision(native)
+        row.revision = native.revision
+    phone_completed = (
+        creating and entity.adapter == "ticket" and subtype and subtype.code in {"ticket-phone", "phone-call"}
+    )
     phone_has_workflow = False
     if phone_completed:
         from .workflow_engine import definition_for
+
         phone_has_workflow = definition_for(entity, subtype, project_id=native.project_id) is not None
         from .support_activities import create as create_support_activity
         from .ticket_core import customers_of
@@ -1575,7 +1595,11 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
                 request,
             )
         if native.project_id and not phone_has_workflow:
-            completed = State.objects.filter(project_id=native.project_id, group="completed").order_by("sequence").first()
+            completed = (
+                State.objects.filter(workspace=entity.workspace, project_id=native.project_id, semantic_code="done")
+                .order_by("sequence", "id")
+                .first()
+            )
             if completed is None:
                 raise ValidationError({"project": "وضعیت انجام‌شده برای این پروژه تعریف نشده است."})
             native.state = completed
@@ -1588,15 +1612,15 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
             row.data = {**row.data, "task_status": "done"}
             row.save(update_fields=["data", "updated_at"])
             values["task_status"] = "done"
-    FieldDefinition.objects.filter(
-        workspace=entity.workspace, code__in=fields, used_at__isnull=True
-    ).update(used_at=timezone.now())
+    FieldDefinition.objects.filter(workspace=entity.workspace, code__in=fields, used_at__isnull=True).update(
+        used_at=timezone.now()
+    )
     public_id = native.id if native else row.id
     for code, field in fields.items():
         if field["kind"] == "file" and values.get(code):
-            FileAsset.objects.filter(
-                workspace=entity.workspace, id__in=values[code], entity_type="CRM_FIELD"
-            ).update(entity_identifier=str(public_id))
+            FileAsset.objects.filter(workspace=entity.workspace, id__in=values[code], entity_type="CRM_FIELD").update(
+                entity_identifier=str(public_id)
+            )
     emit(
         entity,
         user,
@@ -1604,6 +1628,10 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
         public_id,
         before=None if creating else old,
         after=values,
+        metadata={
+            "revision_before": initial_revision or 0,
+            "revision_after": native.revision if ticket else row.revision,
+        },
     )
     for code, value in values.items():
         if old.get(code) != value:
@@ -1612,16 +1640,23 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
                 user,
                 (
                     "record.status_changed"
-                    if fields.get(code, {}).get("binding", {}).get("source")
-                    in {"state_id", "status"}
+                    if fields.get(code, {}).get("binding", {}).get("source") in {"state_id", "status"}
                     else "record.field_changed"
                 ),
                 public_id,
                 code,
                 old.get(code),
                 value,
+                metadata={
+                    "revision_before": initial_revision or 0,
+                    "revision_after": native.revision if ticket else row.revision,
+                },
             )
-    if creating and (not phone_completed or phone_has_workflow) and entity.view_settings.get("internal_correspondence") is not True:
+    if (
+        creating
+        and (not phone_completed or phone_has_workflow)
+        and entity.view_settings.get("internal_correspondence") is not True
+    ):
         from .workflow_actions import auto_start
 
         # Same transaction: a record of a type with a published workflow starts it immediately.
@@ -1637,10 +1672,23 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
             and old.get(code) != values.get(code)
             for code, field in fields.items()
         )
-        if record_changed(entity, public_id, user, request=request, status_change=status_change):
+        if record_changed(
+            entity,
+            public_id,
+            user,
+            request=request,
+            status_change=status_change,
+            changed_fields={code for code, value in values.items() if old.get(code) != value},
+        ):
             row.refresh_from_db()
             if native is not None:
                 native.refresh_from_db()
+    if ticket:
+        from .ticket_core import sync_ticket_revision
+
+        native.refresh_from_db()
+        sync_ticket_revision(native)
+        row.revision = native.revision
     if not include_record:
         return {"id": str(public_id), "revision": row.revision}
     result = record_payload(entity, user, row, native, request)
@@ -1650,13 +1698,9 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
 
 def references_to(entity, identifier):
     """Return potential reverse references; callers still apply source record and field access."""
-    fields = FieldDefinition.objects.filter(
-        workspace=entity.workspace, relation_entity=entity
-    )
+    fields = FieldDefinition.objects.filter(workspace=entity.workspace, relation_entity=entity)
     for field in fields:
-        for source_entity in EntityType.objects.filter(
-            workspace=entity.workspace, parent__isnull=True
-        ):
+        for source_entity in EntityType.objects.filter(workspace=entity.workspace, parent__isnull=True):
             _, definitions = schema_fields(source_entity)
             for subtype in source_entity.subtypes.all():
                 _, subtype_fields = schema_fields(source_entity, subtype)
@@ -1667,17 +1711,11 @@ def references_to(entity, identifier):
             source = definition["binding"].get("source")
             if source and source_entity.adapter:
                 kwargs = {source: identifier}
-                native_ids = (
-                    base_native_rows(source_entity)
-                    .filter(**kwargs)
-                    .values_list("id", flat=True)
-                )
+                native_ids = base_native_rows(source_entity).filter(**kwargs).values_list("id", flat=True)
                 for native_id in native_ids:
                     yield source_entity, field, str(native_id)
             else:
-                for row in EntityRecord.objects.filter(
-                    entity=source_entity, is_active=True
-                ).filter(
+                for row in EntityRecord.objects.filter(entity=source_entity, is_active=True).filter(
                     Q(**{f"data__{field.code}": str(identifier)})
                     | Q(**{f"data__{field.code}__contains": [str(identifier)]})
                 ):
@@ -1685,23 +1723,26 @@ def references_to(entity, identifier):
 
 
 @transaction.atomic
-def delete_record(
-    entity, user, identifier, request=None, deactivate=None, confirm=False
-):
+def delete_record(entity, user, identifier, request=None, deactivate=None, confirm=False):
     from .quotes import engine_write_refused
 
     if engine_write_refused(entity):
         # Ticket 7: quote versions are written only by the quote service (version lock, decisions).
         raise PermissionDenied("برآورد هزینه فقط از صفحهٔ تیکت ساخته، ویرایش و ارسال می‌شود.")
-    Workspace.objects.select_for_update().get(id=entity.workspace_id)
-    EntityType.objects.select_for_update().get(id=entity.id)
-    require_action(
-        entity, user, "edit" if deactivate is not None else "delete", request
-    )
+    ticket = entity.adapter in {"ticket", "task"}
+    if ticket:
+        from .ticket_core import lock_ticket
+
+        lock_ticket(entity.workspace_id, identifier)
+    else:
+        Workspace.objects.select_for_update().get(id=entity.workspace_id)
+        EntityType.objects.select_for_update().get(id=entity.id)
+    require_action(entity, user, "edit" if deactivate is not None else "delete", request)
     row, native = get_record(entity, user, identifier, request, lock=True)
-    if entity.view_settings.get("internal_correspondence") is True and EntityEvent.objects.filter(
-        entity=entity, record_id=row.id, event_type="correspondence.signed"
-    ).exists():
+    if (
+        entity.view_settings.get("internal_correspondence") is True
+        and EntityEvent.objects.filter(entity=entity, record_id=row.id, event_type="correspondence.signed").exists()
+    ):
         raise PermissionDenied("درخواست امضاشده حذف یا غیرفعال نمی‌شود؛ برای پایان‌دادن از اقدام گردش‌کار استفاده کنید.")
     from .entity_relations import before_delete
 
@@ -1714,9 +1755,7 @@ def delete_record(
             apply=True,
             mode="deactivate" if deactivate else "delete",
         )
-        if deactivate is None and any(
-            impact["behavior"] == "soft_deactivate" for impact in impacts
-        ):
+        if deactivate is None and any(impact["behavior"] == "soft_deactivate" for impact in impacts):
             # Soft deactivation: the record stays, links stay, it is only marked inactive.
             require_action(entity, user, "edit", request)
             deactivate = True
@@ -1747,7 +1786,12 @@ def delete_record(
                 data={},
                 created_by_id=user.id,
             )
-        row.is_active, row.revision = not deactivate, row.revision + 1
+        if ticket:
+            from .ticket_core import advance_ticket_revision
+
+            if row.is_active != (not deactivate):
+                advance_ticket_revision(native)
+        row.is_active, row.revision = not deactivate, native.revision if ticket else row.revision + 1
         row.save()
         emit(
             entity,
@@ -1762,13 +1806,9 @@ def delete_record(
 
                 delete_directory(entity, native, request)
             elif entity.adapter == "leave":
-                if not can_manage_absence(
-                    user, native.user, entity.workspace, "Absence.End", request=request
-                ):
+                if not can_manage_absence(user, native.user, entity.workspace, "Absence.End", request=request):
                     raise PermissionDenied()
-                native.status = (
-                    "ended" if native.starts_at <= timezone.now() else "cancelled"
-                )
+                native.status = "ended" if native.starts_at <= timezone.now() else "cancelled"
                 native.save()
             else:
                 native.delete()
@@ -1796,9 +1836,7 @@ def apply_workflow_status(entity, actor, record_id, status_code, metadata=None):
         return source.apply_status(entity, actor, record_id, status_code, metadata)
     field = status_field(entity, metadata.get("definition_settings"))
     if entity.adapter == "leave":
-        native = UserAbsence.objects.select_for_update().get(
-            workspace=entity.workspace, id=record_id
-        )
+        native = UserAbsence.objects.select_for_update().get(workspace=entity.workspace, id=record_id)
         before = native.status
         if before == status_code:
             return False
@@ -1809,18 +1847,15 @@ def apply_workflow_status(entity, actor, record_id, status_code, metadata=None):
             native.full_clean(exclude=["created_by", "updated_by"])
         except DjangoValidationError as exc:
             if "starts_at" in getattr(exc, "message_dict", {}):
-                raise ValidationError(
-                    "این بازهٔ مرخصی با غیبت ثبت‌شدهٔ دیگری هم‌پوشانی دارد و قابل تأیید نیست."
-                ) from exc
+                raise ValidationError("این بازهٔ مرخصی با غیبت ثبت‌شدهٔ دیگری هم‌پوشانی دارد و قابل تأیید نیست.") from exc
             raise ValidationError("اطلاعات درخواست مرخصی معتبر نیست.") from exc
         native.save(update_fields=["status", "updated_at"])
         after = status_code
     elif entity.adapter in {"ticket", "task"}:
-        native = (
-            ADAPTERS[entity.adapter]
-            .objects.select_for_update()
-            .get(workspace=entity.workspace, id=record_id)
-        )
+        from .ticket_core import lock_ticket
+
+        lock_ticket(entity.workspace_id, record_id)
+        native = ADAPTERS[entity.adapter].objects.select_for_update().get(workspace=entity.workspace, id=record_id)
         status_choice = LookupValue.objects.filter(
             category__workspace=entity.workspace,
             category__code="task-status",
@@ -1831,31 +1866,40 @@ def apply_workflow_status(entity, actor, record_id, status_code, metadata=None):
         if status_choice is None:
             raise ValidationError("وضعیت مرحله در فهرست وضعیت کارها فعال نیست.")
         if entity.adapter == "ticket" and native.project_id:
-            from plane.utils.work_statuses import canonical_status
-
             state = (
-                next((candidate for candidate in State.objects.filter(project_id=native.project_id).order_by("sequence", "id")
-                      if candidate.name == status_choice.title or canonical_status(candidate.name) == status_code), None)
+                State.objects.filter(
+                    workspace=entity.workspace,
+                    project_id=native.project_id,
+                    semantic_code=status_code,
+                )
+                .order_by("sequence", "id")
+                .first()
             )
             if state is None:
-                raise ValidationError(
-                    "پروژهٔ این کار وضعیتی متناظر با وضعیت مرحلهٔ گردش‌کار ندارد."
-                )
+                raise ValidationError("پروژهٔ این کار وضعیتی متناظر با وضعیت مرحلهٔ گردش‌کار ندارد.")
             before, after = str(native.state_id or ""), str(state.id)
             if before == after:
                 return False
             native.state = state
-            native.save()
+            from .ticket_batch_context import ticket_write
+
+            with ticket_write(
+                "workflow", **{key: value for key, value in metadata.items() if key != "definition_settings"}
+            ):
+                native.save()
         else:
             before, after = native.status, status_code
             if before == after:
                 return False
             native.status = status_code
-            native.save()
+            from .ticket_batch_context import ticket_write
+
+            with ticket_write(
+                "workflow", **{key: value for key, value in metadata.items() if key != "definition_settings"}
+            ):
+                native.save()
     else:
-        row = EntityRecord.objects.select_for_update().get(
-            entity=entity, id=record_id
-        )
+        row = EntityRecord.objects.select_for_update().get(entity=entity, id=record_id)
         if not field:
             raise ValidationError("فیلد وضعیت این موجودیت در گردش‌کار تعیین نشده است.")
         before, after = row.data.get(field), status_code
@@ -1869,7 +1913,7 @@ def apply_workflow_status(entity, actor, record_id, status_code, metadata=None):
 
         sidecar = ensure_directory_record(entity, native)
         sidecar = EntityRecord.objects.select_for_update().get(id=sidecar.id)
-        sidecar.revision += 1
+        sidecar.revision = native.revision if entity.adapter in {"ticket", "task"} else sidecar.revision + 1
         sidecar.save(update_fields=["revision", "updated_at"])
     emit(
         entity,
@@ -1879,10 +1923,6 @@ def apply_workflow_status(entity, actor, record_id, status_code, metadata=None):
         field,
         before,
         after,
-        metadata={
-            key: value
-            for key, value in metadata.items()
-            if key != "definition_settings"
-        },
+        metadata={key: value for key, value in metadata.items() if key != "definition_settings"},
     )
     return True

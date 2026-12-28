@@ -6,6 +6,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Issue, Member } from "./types";
 import { WORK_LIST_TABS } from "./work-list-tabs";
 
+// Server rendering uses Zustand's initial snapshot; supply the authenticated
+// workspace explicitly so these tests exercise the table, not its loading gate.
+vi.mock("./store", async (original) => {
+  const actual = await original<typeof import("./store")>();
+  return {
+    ...actual,
+    useUIStore: Object.assign(
+      <T,>(selector: (value: ReturnType<typeof actual.useUIStore.getState>) => T) =>
+        selector({ ...actual.useUIStore.getState(), workspaceSlug: "workspace" }),
+      actual.useUIStore
+    ),
+  };
+});
+
 const state = vi.hoisted(() => ({
   issues: [] as Issue[],
   admin: false,
@@ -23,6 +37,7 @@ const state = vi.hoisted(() => ({
     workGroup?: string;
   }[],
   placeholder: false,
+  loading: false,
 }));
 const user: Member = {
   id: "owner",
@@ -113,17 +128,19 @@ vi.mock("./table-hooks", async (importOriginal) => {
               };
       const rows = tabs[tab] ?? Object.values(tabs)[0];
       return {
-        data: {
-          rows,
-          count: rows.length,
-          page: 1,
-          pages: 1,
-          page_size: 25,
-          tab_counts: Object.fromEntries(Object.entries(tabs).map(([key, value]) => [key, value.length])),
-          stats: { completed_this_week: 0 },
-        },
-        isLoading: false,
-        isFetching: false,
+        data: state.loading
+          ? undefined
+          : {
+              rows,
+              count: rows.length,
+              page: 1,
+              pages: 1,
+              page_size: 25,
+              tab_counts: Object.fromEntries(Object.entries(tabs).map(([key, value]) => [key, value.length])),
+              stats: { completed_this_week: 0 },
+            },
+        isLoading: state.loading,
+        isFetching: state.loading,
         isPlaceholderData: state.placeholder,
       };
     },
@@ -156,6 +173,7 @@ beforeEach(() => {
   state.tableCalls = [];
   state.tableRequests = [];
   state.placeholder = false;
+  state.loading = false;
   state.admin = false;
   state.viewAll = false;
   state.viewUnprojected = false;
@@ -170,6 +188,17 @@ beforeEach(() => {
 });
 
 describe("member task pages", () => {
+  it("keeps the work table mounted while fresh filter results are loading in both scopes", () => {
+    state.admin = true;
+    state.loading = true;
+    for (const element of [<IssuesPage key="all" />, <MyWorkPage key="mine" />]) {
+      const html = renderPage(element);
+      expect(html).toContain('class="table-card issue-list-card" aria-busy="true"');
+      expect(html).toContain("surface-work-table");
+      expect(html).toContain("در حال دریافت کارها…");
+      expect(html).not.toContain("received-from-manager");
+    }
+  });
   it("uses configured checkboxes and carries multi-selection to rows, counts and preview in both pages", () => {
     state.admin = true;
     for (const element of [<IssuesPage key="all" />, <MyWorkPage key="mine" />]) {
