@@ -7,7 +7,6 @@
   overscroll-behavior: contain;
 }
 .unit-reports-header,
-.unit-reports-date,
 .unit-report-context,
 .unit-report-item-meta {
   display: flex;
@@ -16,12 +15,115 @@
   gap: 0.6rem;
 }
 .unit-reports-header {
-  justify-content: space-between;
-  padding: 0.8rem 1rem;
+  padding: 0.65rem 1rem;
   border-bottom: 1px solid var(--border);
 }
-.unit-reports-date .persian-date-picker {
-  min-width: 9.5rem;
+.unit-reports-date {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
+  align-items: center;
+  width: min(100%, 17.5rem);
+  padding: 3px;
+  border: 1px solid var(--dashboard-border);
+  border-radius: 14px;
+  background: var(--surface-soft);
+}
+.unit-reports-date > button,
+.unit-reports-today {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.5rem;
+  border: 1px solid var(--dashboard-border);
+  border-radius: 10px;
+  color: var(--text-primary);
+  background: var(--surface);
+  cursor: pointer;
+  transition:
+    background-color 140ms,
+    color 140ms,
+    border-color 140ms;
+}
+.unit-reports-date > button {
+  padding: 0;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 5%);
+}
+.unit-reports-date > button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.unit-reports-date .persian-date-trigger {
+  justify-content: center;
+  flex-direction: row-reverse;
+  gap: 0.55rem;
+  padding: 2px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+.unit-reports-date time {
+  display: grid;
+  line-height: 1.55;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+.unit-reports-date time span {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.unit-reports-date .persian-date-trigger svg {
+  color: var(--accent);
+  flex: none;
+}
+.unit-reports-today {
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  padding-inline: 0.9rem;
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-ink);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+}
+.unit-reports-date > button:enabled:hover,
+.unit-reports-date .persian-date-trigger:is(:hover, [aria-expanded="true"]),
+.unit-reports-today:hover {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.unit-reports-header button:focus-visible,
+.persian-calendar-day-navigation button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.persian-calendar-day-navigation .persian-calendar-header > button {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-radius: 10px;
+}
+.persian-calendar-day-navigation .persian-calendar-weekdays {
+  background: var(--surface-soft);
+  border: 0;
+  border-radius: 9px;
+  font-weight: 600;
+}
+.persian-calendar-day-navigation .persian-calendar-grid button {
+  border-radius: 50%;
+  width: min(100%, 36px);
+  justify-self: center;
+}
+.persian-calendar-day-navigation .persian-calendar-grid button[aria-pressed="true"] {
+  box-shadow: 0 2px 6px var(--accent-border);
+}
+.persian-calendar-day-navigation .persian-calendar-footer button {
+  width: 100%;
+  background: var(--accent-softer);
+  font-weight: 600;
 }
 .unit-reports-body {
   padding: 0.85rem 1rem;
@@ -112,12 +214,6 @@
   color: var(--text-secondary);
 }
 @container (max-width: 520px) {
-  .unit-reports-date {
-    gap: 0.3rem;
-  }
-  .unit-reports-date .button {
-    padding-inline: 0.4rem;
-  }
   .unit-reports-header,
   .unit-reports-body {
     padding-inline: 0.65rem;
@@ -132,6 +228,29 @@
   .unit-reports-people .button {
     grid-column: 1 / -1;
     justify-self: start;
+  }
+}
+@container (max-width: 400px) {
+  .unit-reports-date {
+    flex: 1 1 12.5rem;
+    width: auto;
+  }
+  .unit-reports-today {
+    flex: 0 0 auto;
+    padding-inline: 0.55rem;
+  }
+}
+@container (max-width: 305px) {
+  .unit-reports-header {
+    gap: 0.3rem;
+  }
+  .unit-reports-date {
+    grid-template-columns: 2.25rem minmax(0, 1fr) 2.25rem;
+    flex-basis: 10rem;
+  }
+  .unit-reports-today svg,
+  .unit-reports-date .persian-date-trigger svg {
+    display: none;
   }
 }
 .dashboard-actions,

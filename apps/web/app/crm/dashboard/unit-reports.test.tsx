@@ -1,9 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { canAccessPath } from "../access/permission-map";
 import type { DayPayload, ReportItem } from "../api/reports";
-import { UnitReportContent } from "./unit-reports";
+import { UnitReportContent, UnitReportsWidget } from "./unit-reports";
+
+vi.mock("./api", () => ({
+  useUnitReportDay: () => ({ data: { date: "2026-12-28", count: 0 } }),
+}));
 
 const row: ReportItem = {
   id: "work",
@@ -73,6 +77,16 @@ const day: DayPayload = {
 };
 
 describe("unit daily reports in the dashboard", () => {
+  it("shows the selected Persian day and provides accessible navigation even with no reports", () => {
+    const html = renderToStaticMarkup(<UnitReportsWidget />);
+    expect(html).toContain("دوشنبه");
+    expect(html).toContain("۷ دی ۱۴۰۵");
+    expect(html).toContain('aria-label="روز قبل"');
+    expect(html).toContain('aria-label="روز بعد"');
+    expect(html).toContain('aria-label="تاریخ گزارش"');
+    expect(html).toContain("امروز");
+  });
+
   it("opens the dashboard for the organizational capability alone", () => {
     expect(canAccessPath("/", (permission) => permission === "Dashboard.UnitReports.View")).toBe(true);
     expect(canAccessPath("/", (permission) => permission === "Report.ViewAll")).toBe(false);

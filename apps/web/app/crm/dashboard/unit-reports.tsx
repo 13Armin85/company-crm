@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { PersianDatePicker } from "@plane/ui";
 import { Link } from "react-router";
 import { AccessModal } from "../access/components";
@@ -104,33 +104,39 @@ export function UnitReportsWidget() {
   };
   return (
     <div className="dashboard-unit-reports">
-      <div className="unit-reports-header">
+      <div className="unit-reports-header" role="group" aria-label="انتخاب روز گزارش" dir="rtl">
         <div className="unit-reports-date">
-          <Button
-            variant="secondary"
-            icon={ChevronRight}
+          <button
+            type="button"
             aria-label="روز قبل"
+            title="روز قبل"
             disabled={!selectedDate}
             onClick={() => selectedDate && changeDate(shiftDate(selectedDate, -1))}
-          />
+          >
+            <ChevronRight size={20} aria-hidden="true" />
+          </button>
           <PersianDatePicker
             id={`${id}-date`}
             label="تاریخ گزارش"
+            variant="day-navigation"
             value={selectedDate}
             onChange={changeDate}
             allowClear={false}
           />
-          <Button
-            variant="secondary"
-            icon={ChevronLeft}
+          <button
+            type="button"
             aria-label="روز بعد"
+            title="روز بعد"
             disabled={!selectedDate}
             onClick={() => selectedDate && changeDate(shiftDate(selectedDate, 1))}
-          />
-          <Button variant="secondary" onClick={() => changeDate("today")}>
-            امروز
-          </Button>
+          >
+            <ChevronLeft size={20} aria-hidden="true" />
+          </button>
         </div>
+        <button type="button" className="unit-reports-today" onClick={() => changeDate("today")}>
+          <RotateCcw size={15} aria-hidden="true" />
+          امروز
+        </button>
       </div>
       <div className="unit-reports-body" aria-busy={result.isFetching}>
         {result.isError ? (

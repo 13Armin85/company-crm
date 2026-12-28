@@ -30,6 +30,7 @@ export interface PersianDatePickerProps {
   max?: string;
   timeZone?: string;
   allowClear?: boolean;
+  variant?: "default" | "day-navigation";
 }
 
 export function PersianDatePicker({
@@ -44,12 +45,17 @@ export function PersianDatePicker({
   max,
   timeZone = CRM_TIME_ZONE,
   allowClear = true,
+  variant = "default",
 }: PersianDatePickerProps) {
   const generatedId = useId();
   const controlId = id ?? generatedId;
   const todayValue = zonedDateTime(new Date(), timeZone)!.date;
   const today = parseDateOnly(todayValue)!;
   const chosen = parseDateOnly(value);
+  const dayNavigation = variant === "day-navigation";
+  const dateText = chosen
+    ? `${persianDigits(chosen.jd)} ${persianMonths[chosen.jm - 1]} ${persianDigits(chosen.jy)}`
+    : "انتخاب تاریخ شمسی";
   const chosenYear = chosen?.jy;
   const chosenMonth = chosen?.jm;
   const [view, setView] = useState({ year: chosen?.jy ?? today.jy, month: chosen?.jm ?? today.jm });
@@ -75,13 +81,20 @@ export function PersianDatePicker({
           aria-label={label}
           aria-invalid={Boolean(error || (value && !chosen))}
         >
-          {chosen
-            ? `${persianDigits(chosen.jd)} ${persianMonths[chosen.jm - 1]} ${persianDigits(chosen.jy)}`
-            : "انتخاب تاریخ شمسی"}
+          {dayNavigation && chosen ? (
+            <time dateTime={value} aria-live="polite" aria-atomic="true">
+              <span>
+                {new Date(`${value}T00:00:00Z`).toLocaleDateString("fa-IR", { weekday: "long", timeZone: "UTC" })}
+              </span>
+              {dateText}
+            </time>
+          ) : (
+            dateText
+          )}
           <CalendarDays size={18} aria-hidden="true" />
         </PopoverButton>
         <PopoverPanel
-          className="selector-panel persian-calendar"
+          className={`selector-panel persian-calendar${dayNavigation ? " persian-calendar-day-navigation" : ""}`}
           anchor={{ to: "bottom start", gap: 8, padding: 12 }}
           portal
           modal={false}
