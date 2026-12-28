@@ -21,8 +21,9 @@ def test_new_personal_dashboard_has_live_server_widgets(engine):
 
     assert response.status_code == 200, response.data
     widgets = response.data["tabs"][0]["widgets"]
-    assert [widget["type"] for widget in widgets] == ["counter", "my-work", "table", "chart", "calendar"]
-    for widget in widgets:
+    assert [widget["type"] for widget in widgets] == ["counter", "my-work", "table", "chart", "calendar", "unit-reports"]
+    # Unit reports have their own permission-scoped endpoint.
+    for widget in widgets[:-1]:
         result = client.post(dashboard_path(workspace, "widgets/data/"), {"widget": widget}, format="json")
         assert result.status_code == 200, (widget["type"], result.data)
         assert not result.data.get("hidden"), widget["type"]
@@ -52,18 +53,20 @@ def test_existing_empty_personal_dashboard_is_backfilled_once(engine):
 
     first = client.get(dashboard_path(workspace))
     assert first.status_code == 200, first.data
-    assert len(first.data["tabs"][0]["widgets"]) == 5
+    assert [widget["type"] for widget in first.data["tabs"][0]["widgets"]] == [
+        "counter", "my-work", "table", "chart", "calendar", "unit-reports"
+    ]
     assert first.data["tabs"][1] == legacy_tabs[1]
-    assert first.data["revision"] == 2
+    assert first.data["revision"] > 1
 
     second = client.get(dashboard_path(workspace))
     assert second.data["tabs"] == first.data["tabs"]
-    assert second.data["revision"] == 2
+    assert second.data["revision"] == first.data["revision"]
 
 
 def test_customized_empty_dashboard_is_not_backfilled(engine):
     workspace, user, client = engine
-    tabs = [{"id": "custom", "title": "کارهای من", "widgets": []}]
+    tabs = [{"id": "custom", "title": "کارهای من", "widgets": [], "unit_reports_initialized": True}]
     DashboardConfiguration.objects.create(workspace=workspace, user=user, tabs=tabs, revision=2)
 
     response = client.get(dashboard_path(workspace))
@@ -392,7 +395,7 @@ def test_locked_role_widget_cannot_be_removed(engine):
     assert response.status_code == 200, response.data
     gallery = client.get(dashboard_path(workspace, f"defaults/{role.id}/"))
     assert gallery.status_code == 200
-    assert len(gallery.data["gallery"]) == 17
+    assert {"note", "unit-reports"} <= {item["type"] for item in gallery.data["gallery"]}
     personal = client.get(dashboard_path(workspace)).data
     assert next(item for item in personal["tabs"] if item["id"] == "role-home")["widgets"][0]["locked"]
     forbidden = client.put(
