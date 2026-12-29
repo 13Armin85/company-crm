@@ -12,6 +12,7 @@ export const workColumnFields: Record<string, string> = {
   "native:عنوان کار": "title",
   "native:شناسه": "reference",
   "native:پروژه": "project",
+  "native:تاریخ تیکت": "ticket_date",
   "native:دسته‌بندی تیکت": "ticket_type",
   "native:وضعیت": "status",
   "native:اولویت": "priority",

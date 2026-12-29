@@ -543,6 +543,10 @@ def emit_definition(workspace, actor, event_type, row, before=None, after=None):
 
 
 def default_value(field, user, entity=None):
+    if field.get("code") == "ticket_call_date" and getattr(entity, "adapter", None) == "ticket":
+        from .work_calendar import calendar_zone
+
+        return timezone.localdate(timezone=calendar_zone(entity.workspace)).isoformat()
     config = field["config"]
     dynamic = config.get("default_dynamic")
     if isinstance(config.get("default"), dict) and "dynamic" in config["default"]:
@@ -1358,6 +1362,13 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
             version=row.form_version if entity.view_settings.get("internal_correspondence") is True else None,
         )
         actions = record_edit_actions(entity, user, native, request, row.id if row else None)
+        if "ticket_call_date" in submitted and native and entity.adapter == "ticket" and subtype:
+            from .ticket_core import ticket_assigned_to
+
+            if submitted["ticket_call_date"] != (row.data or {}).get("ticket_call_date") and not (
+                native.created_by_id == user.id or ticket_assigned_to(native, user)
+            ):
+                raise PermissionDenied("ویرایش تاریخ تیکت فقط برای سازنده یا مسئول فعلی مجاز است.")
         if not any(actions.values()) or any(
             not actions[field_edit_action(entity, policy_fields.get(code, {}))] for code in submitted
         ):
@@ -1404,7 +1415,7 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
         from .workflow_engine import step_field_lock
 
         # A running workflow step owns the status and may lock fields it does not allow editing.
-        locked = step_field_lock(entity, native.id if native else row.id, payload.get("values", {}), old)
+        locked = step_field_lock(entity, native.id if native else row.id, payload.get("values", {}), old, user)
         if locked:
             raise PermissionDenied(locked)
     values, fields = validate_values(
@@ -1444,6 +1455,12 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
             if entity.adapter == "ticket" and subtype and subtype.code in {"ticket-phone", "phone-call"}:
                 from .entity_issue_types import phone_interval
 
+                if not creating and "ticket_call_date" in payload.get("values", {}) and not values.get("ticket_call_date"):
+                    raise ValidationError({"ticket_call_date": "تاریخ تیکت را انتخاب کنید."})
+                if creating and not values.get("ticket_call_date"):
+                    from .work_calendar import calendar_zone
+
+                    values["ticket_call_date"] = timezone.localdate(timezone=calendar_zone(entity.workspace)).isoformat()
                 interval_fields = ("ticket_phone_date", "ticket_phone_from", "ticket_phone_to")
                 interval_available = all(
                     key in fields
@@ -1625,8 +1642,19 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
             "revision_after": native.revision if ticket else row.revision,
         },
     )
+    ticket_date_changed = (
+        ticket and not creating and "ticket_call_date" in payload.get("values", {})
+        and old.get("ticket_call_date") != values.get("ticket_call_date")
+    )
+    if ticket_date_changed:
+        from .ticket_core import record
+
+        record(
+            native, user, "ticket.field_changed", field="ticket_call_date",
+            before=old.get("ticket_call_date"), after=values.get("ticket_call_date"), field_title="تاریخ تیکت",
+        )
     for code, value in values.items():
-        if old.get(code) != value:
+        if old.get(code) != value and not (code == "ticket_call_date" and ticket_date_changed):
             emit(
                 entity,
                 user,

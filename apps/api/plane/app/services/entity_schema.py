@@ -361,6 +361,19 @@ def effective_layout(entity, subtype=None, draft=False):
             result["columns"] = extra["columns"]
             for section in result["sections"]:
                 section["columns"] = extra["columns"]
+        if entity.adapter == "ticket" and subtype.code in {"ticket-phone", "phone-call"} and not draft:
+            from .entity_issue_types import PHONE_DATE_FIELD, TICKET_DATE_FIELD
+
+            if not any(item.get("field") == TICKET_DATE_FIELD for item in bindings(result)):
+                sections = result.setdefault("sections", [])
+                section = next(
+                    (part for part in sections if any(b.get("field") == PHONE_DATE_FIELD for b in part.get("bindings", []))),
+                    None,
+                )
+                if section is None:
+                    section = {"id": "call_date", "title": "تماس تلفنی", "bindings": []}
+                    sections.append(section)
+                section["bindings"].insert(0, {"field": TICKET_DATE_FIELD})
     return result
 
 

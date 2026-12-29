@@ -72,6 +72,8 @@ export interface Issue {
   } | null;
   /** Ticket 5: انجام‌نشده / در حال انجام / انجام‌شده, computed by the server's single mapping. */
   category?: "todo" | "in_progress" | "done" | "unknown" | null;
+  ticketDate?: string | null;
+  recordedAfterWork?: boolean;
   ticketType?: { id: string; title: string } | null;
   workNumber?: string;
   sequenceId: number;

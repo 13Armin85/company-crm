@@ -41,6 +41,7 @@ FIELD_KINDS = {
 NUMBER_KINDS = {"integer", "decimal", "money", "percent", "rating"}
 MULTI_KINDS = {"multi_select", "tags", "file"}
 COMPARE_OPS = {"eq", "ne", "in", "not_in", "empty", "not_empty", "contains", "not_contains", "gt", "gte", "lt", "lte"}
+COMPARE_OPS |= {"starts_with", "between", "contains_any", "contains_all"}
 
 
 def empty(value):
@@ -128,6 +129,12 @@ def condition(rule, values, fields=None):
             isinstance(left, list) and right in left
         )
         return found if op == "contains" else not found
+    if op == "starts_with":
+        return isinstance(left, str) and isinstance(right, str) and left.startswith(right)
+    if op in {"contains_any", "contains_all"}:
+        if not isinstance(left, list) or not isinstance(right, list) or not right:
+            return False
+        return (any if op == "contains_any" else all)(item in left for item in right)
     if empty(left) or empty(right):
         return False
     try:
@@ -136,6 +143,7 @@ def condition(rule, values, fields=None):
             "gte": lambda: left >= right,
             "lt": lambda: left < right,
             "lte": lambda: left <= right,
+            "between": lambda: isinstance(right, list) and len(right) == 2 and right[0] <= left <= right[1],
         }[op]()
     except (TypeError, KeyError):
         return False

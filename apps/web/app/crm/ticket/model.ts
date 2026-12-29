@@ -173,6 +173,8 @@ export const BADGE_LABELS: Record<string, { label: string; tone: Tone }> = {
 export function isTicketTimelineEvent(event: { type: string; kind: string }): boolean {
   return (
     event.type === "record.created" ||
+    event.kind === "work" ||
+    event.type === "workflow.field_changed" ||
     event.kind === "status" ||
     ["ticket.referred", "ticket.routed", "ticket.referral_accepted", "ticket.referral_rejected"].includes(event.type)
   );
@@ -184,6 +186,7 @@ export const HISTORY_KINDS = [
   { id: "", label: "همه" },
   { id: "status", label: "وضعیت" },
   { id: "assignee", label: "مسئول و ارجاع" },
+  { id: "work", label: "انجام کار" },
 ] as const;
 
 export const EVENT_TITLES: Record<string, string> = {
@@ -208,7 +211,12 @@ export const EVENT_TITLES: Record<string, string> = {
   "ticket.referral_rejected": "رد ارجاع",
   "ticket.routed": "ارجاع خودکار",
   "ticket.queued": "صف بدون مسئول",
+  "ticket.leave_adjusted": "اصلاح تایمر به علت تایید مرخصی",
   "ticket.field_changed": "تغییر فیلد",
+  "ticket.work_recorded": "ثبت انجام کار",
+  "ticket.work_corrected": "اصلاح ردیف‌های انجام کار",
+  "ticket.work_segment": "بازهٔ کاری",
+  "workflow.field_changed": "مقداردهی گردش‌کار",
   "record.created": "ثبت تیکت",
   "record.updated": "ویرایش تیکت",
   "record.deactivated": "غیرفعال‌سازی تیکت",
@@ -247,6 +255,8 @@ export const FIELD_LABELS: Record<string, string> = {
 };
 
 export function eventTitle(type: string, field: string, metadata: Record<string, unknown>): string {
+  if (type === "workflow.field_changed")
+    return `گردش‌کار · ${metadata.workflow_step_title ?? ""} · ${metadata.field_title ?? field}`;
   if (type === "ticket.field_changed" && typeof metadata.field_title === "string")
     return `تغییر ${metadata.field_title}`;
   if (type === "record.field_changed" && FIELD_LABELS[field]) return `تغییر ${FIELD_LABELS[field]}`;

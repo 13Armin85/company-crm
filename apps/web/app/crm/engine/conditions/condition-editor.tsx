@@ -25,6 +25,7 @@ import {
   MAX_GROUP_RULES,
   conditionProblems,
   describeCondition,
+  dynamicOperand,
   leafProblem,
   newLeaf,
   operatorLabel,
@@ -97,6 +98,7 @@ interface EditorContext {
   fields: FieldDefinition[];
   choicesFor: (field: ConditionField) => ChoiceOption[];
   rememberOptions: (fieldCode: string, values: SchemaOption[]) => void;
+  workflow: boolean;
 }
 
 export function ConditionEditor({
@@ -106,6 +108,7 @@ export function ConditionEditor({
   lookupValues = [],
   label,
   description,
+  workflow = false,
 }: {
   value?: Condition | null;
   onChange: (value: Condition | null) => void;
@@ -115,6 +118,7 @@ export function ConditionEditor({
   label: string;
   /** What happens while no condition is set, shown under the title. */
   description?: string;
+  workflow?: boolean;
 }) {
   const knownChoices = useChoiceOptions(fields, lookupValues);
   const [resolved, setResolved] = useState<Record<string, Record<string, SchemaOption>>>({});
@@ -131,10 +135,10 @@ export function ConditionEditor({
     for (const item of Object.values(resolved[field.code] ?? {})) indexed.set(item.id, item);
     return [...indexed.values()];
   };
-  const context: EditorContext = { fields, choicesFor, rememberOptions };
+  const context: EditorContext = { fields, choicesFor, rememberOptions, workflow };
   const root: Group | undefined = value ? ("rules" in value ? value : { op: "and", rules: [value] }) : undefined;
   const save = (next: Group | null) => onChange(simplifyCondition(next));
-  const problems = conditionProblems(value, fields);
+  const problems = conditionProblems(value, fields, workflow);
   const summary = describeCondition(value, fields, choicesFor, formatConditionDate);
 
   return (
@@ -302,10 +306,25 @@ function RuleRow({
 }) {
   const { fields, choicesFor } = context;
   const field = fields.find((f) => f.code === leaf.field);
-  const operators = operatorsFor(field);
+  const operators = operatorsFor(field, context.workflow);
   const choices = field ? choicesFor(field) : [];
   const input = valueInputFor(field, leaf.op, Boolean(field && CHOICE_KINDS.has(field.kind)));
-  const problem = leafProblem(leaf, fields);
+  const live = dynamicOperand(leaf.value);
+  const liveFields =
+    context.workflow && field && !["between", "in", "not_in", "contains_any", "contains_all"].includes(leaf.op)
+      ? fields.filter((item) => item.kind === field.kind && !item.config.secret && item.code !== field.code)
+      : [];
+  const sourceOptions = [
+    { id: "", title: "مقدار ثابت" },
+    ...(context.workflow && field?.kind === "user"
+      ? [
+          { id: "actor", title: "کاربر جاری" },
+          { id: "assignee", title: "مسئول فعلی" },
+        ]
+      : []),
+    ...liveFields.map((item) => ({ id: `field:${item.code}`, title: `فیلد ${item.title}` })),
+  ];
+  const problem = leafProblem(leaf, fields, context.workflow);
   const fieldOptions = [
     ...(field || !leaf.field ? [] : [{ id: leaf.field, title: `${leaf.field} (در دسترس نیست)` }]),
     ...fields.map((f) => ({ id: f.code, title: f.title, description: kindTitles[f.kind] })),
@@ -324,7 +343,7 @@ function RuleRow({
             options={fieldOptions}
             onChange={(code) => {
               const next = fields.find((f) => f.code === code);
-              if (next) onChange(withField(leaf, next));
+              if (next) onChange(withField(leaf, next, context.workflow));
             }}
           />
         </div>
@@ -340,15 +359,41 @@ function RuleRow({
         </div>
         {input !== "none" && (
           <div className="engine-condition-cell value">
-            <ValueControl
-              key={leaf.field}
-              leaf={leaf}
-              field={field}
-              input={input}
-              choices={choices}
-              onChange={onChange}
-              rememberOptions={context.rememberOptions}
-            />
+            {sourceOptions.length > 1 && (
+              <SearchableSelect
+                showLabel
+                label="منبع مقدار شرط"
+                options={sourceOptions}
+                value={
+                  live?.dynamic === "field"
+                    ? `field:${live.field}`
+                    : live?.dynamic === "today"
+                      ? ""
+                      : (live?.dynamic ?? "")
+                }
+                onChange={(source) =>
+                  onChange({
+                    ...leaf,
+                    value: source.startsWith("field:")
+                      ? { dynamic: "field", field: source.slice(6) }
+                      : source === "actor" || source === "assignee"
+                        ? { dynamic: source }
+                        : "",
+                  })
+                }
+              />
+            )}
+            {(!live || live.dynamic === "today") && (
+              <ValueControl
+                key={leaf.field}
+                leaf={leaf}
+                field={field}
+                input={input}
+                choices={choices}
+                onChange={onChange}
+                rememberOptions={context.rememberOptions}
+              />
+            )}
           </div>
         )}
       </div>
@@ -388,7 +433,33 @@ function ValueControl({
 }) {
   const raw = leaf.value;
   const set = (value: Leaf["value"]) => onChange({ ...leaf, value });
-  if (field && (input === "choice" || input === "choices") && field.code !== "__record_creator") {
+  if (leaf.op === "between") {
+    const bounds = Array.isArray(raw) ? raw : ["", ""];
+    return (
+      <div className="engine-condition-date">
+        <label>
+          از عدد
+          <input inputMode="decimal" value={bounds[0]} onChange={(event) => set([event.target.value, bounds[1]])} />
+        </label>
+        <label>
+          تا عدد
+          <input inputMode="decimal" value={bounds[1]} onChange={(event) => set([bounds[0], event.target.value])} />
+        </label>
+      </div>
+    );
+  }
+  if (field?.kind === "tags" && (leaf.op === "contains_any" || leaf.op === "contains_all")) {
+    return (
+      <label>
+        برچسب‌ها با ویرگول
+        <input
+          value={Array.isArray(raw) ? raw.join("،") : ""}
+          onChange={(event) => set(event.target.value.split(/[،,]/).map((tag) => tag.trim()))}
+        />
+      </label>
+    );
+  }
+  if (field && (input === "choice" || input === "choices") && field.code !== "__record_creator" && !field.choices) {
     return <ConditionOptionValue field={field} leaf={leaf} onChange={set} rememberOptions={rememberOptions} />;
   }
   if (input === "number") return <NumberValue value={raw} onChange={set} />;
@@ -489,7 +560,7 @@ function ConditionOptionValue({
     kind: "select",
     is_active: true,
     binding: { field: field.code },
-    config: { multiple: leaf.op === "in" || leaf.op === "not_in" },
+    config: { multiple: ["in", "not_in", "contains_any", "contains_all"].includes(leaf.op) },
   };
   return (
     <div>

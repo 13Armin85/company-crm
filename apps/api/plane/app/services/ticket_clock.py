@@ -5,9 +5,10 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from plane.db.models import Issue, IssueAssignee, TicketWorkSession, User
+from plane.db.models import Issue, IssueAssignee, TicketWorkSession, User, UserAbsence
 from .work_time import available_windows, seconds_in
 
 
@@ -55,6 +56,12 @@ def clock_snapshots(issues, workspace, now=None):
     windows = available_windows(workspace, users.values(), start, now + timedelta(days=8))
     result = {}
     for issue in issues:
+        if issue.recorded_work and not clock_running(issue):
+            result[issue.id] = {
+                "sampled_at": now.isoformat(), "seconds": issue.recorded_work["seconds"],
+                "direction": 1, "windows": [], "valid_until": now.isoformat(), "running": False,
+            }
+            continue
         calendar = issue.target_calendar or {}
         uid = owners[issue.id] if owners[issue.id] in users else company.id
         free = windows.get(uid, [])
@@ -104,6 +111,90 @@ def clock_snapshots(issues, workspace, now=None):
             "running": running,
         }
     return result
+
+
+@transaction.atomic
+def save_leave_absence(absence, actor):
+    """Apply a leave change to active clocks at one instant, preserving the deadline."""
+    from .entity_view_export import jalali
+    from .task_visibility import current_assignee_q
+    from .ticket_core import _store, clock_open_q, record
+    from .work_calendar import calendar_zone
+
+    now = timezone.now()
+    workspace = absence.workspace
+    running = []
+    if absence.starts_at < now:
+        running = list(
+            Issue.objects.select_for_update(of=("self",)).filter(
+                clock_open_q(), current_assignee_q([absence.user_id]),
+                workspace=workspace, is_draft=False, archived_at__isnull=True,
+                target_started_at__lt=absence.ends_at,
+            ).select_related("state").order_by("id")
+        )
+    before = clock_snapshots(running, workspace, now)
+
+    # A resumed countdown already includes work before its latest anchor.
+    # Measure that history through the recorded sessions and the same calendar.
+    anchored = {
+        issue.id: issue.target_anchor_at for issue in running
+        if issue.target_anchor_at and issue.target_anchor_minutes is not None
+        and (issue.target_calendar or {}).get("mode") == "working"
+        and (issue.target_calendar or {}).get("user_id") == str(absence.user_id)
+        and issue.target_anchor_at > absence.starts_at
+    }
+    historical = defaultdict(list)
+    end = min(absence.ends_at, now)
+    if anchored:
+        sessions = TicketWorkSession.objects.filter(
+            issue_id__in=anchored, user_id=absence.user_id, starts_at__lt=end,
+        ).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=absence.starts_at))
+        for session in sessions:
+            start = max(session.starts_at, absence.starts_at)
+            stop = min(session.ends_at or now, anchored[session.issue_id], end)
+            if start < stop:
+                historical[session.issue_id].append((start, stop))
+    prior_free = []
+    if historical:
+        prior_free = available_windows(workspace, [absence.user], absence.starts_at, end).get(absence.user_id, [])
+    absence._preserve_ticket_deadlines = True
+    if absence.status == UserAbsence.Status.CANCELLED:
+        absence.save(update_fields=["status", "updated_at"])
+    else:
+        absence.save()
+    if historical:
+        free = available_windows(workspace, [absence.user], absence.starts_at, end).get(absence.user_id, [])
+        for issue in running:
+            adjustment = sum(
+                seconds_in(prior_free, start, stop) - seconds_in(free, start, stop)
+                for start, stop in historical.get(issue.id, ())
+            )
+            if adjustment:
+                calendar = dict(issue.target_calendar)
+                calendar["anchor_seconds"] = calendar.get("anchor_seconds", issue.target_anchor_minutes * 60) + adjustment
+                _store(issue, target_calendar=calendar)
+    if not running or absence.status != UserAbsence.Status.SCHEDULED:
+        return
+    after = clock_snapshots(running, workspace, now)
+    zone = calendar_zone(workspace)
+
+    def timestamp(value):
+        local = value.astimezone(zone)
+        return f"{jalali(local.date())} {local:%H:%M}"
+
+    start, end = timestamp(absence.starts_at), timestamp(absence.ends_at)
+    for issue in running:
+        first, last = before[issue.id], after[issue.id]
+        correction = (first["seconds"] - last["seconds"]) * last["direction"]
+        if not last["running"] or correction <= 0:
+            continue
+        hours = f"{correction / 3600:.4f}".rstrip("0").rstrip(".")
+        record(
+            issue, actor, "ticket.leave_adjusted", field="clock",
+            before=first["seconds"] / 60, after=last["seconds"] / 60,
+            reason=f"به علت تایید مرخصی از تاریخ {start} تا {end}، زمان تایمر به اندازهٔ {hours} ساعت کاری اصلاح شد.",
+            corrected_seconds=correction, starts_at=absence.starts_at.isoformat(), ends_at=absence.ends_at.isoformat(),
+        )
 
 
 def refresh_deadlines(workspace, user_ids=None):

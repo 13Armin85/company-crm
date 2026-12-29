@@ -102,13 +102,23 @@ def serialize_work_rows(chunk, user, slug, project_states, *, assignment_history
             for identifier, project_id in selected.items():
                 if project_id in projects:
                     task_data[identifier]["project_context"] = projects[project_id]
+    from .work_table_columns import phone_tickets
+
+    ticket_dates = {
+        str(key): day for key, day in phone_tickets(slug).filter(source_id__in=ids)
+        .values_list("source_id", "data__ticket_call_date")
+    }
     results = []
     ticket_types = {
         str(row.id): {"id": str(row.type_id), "title": row.type.name} if row.type_id else None
         for row in [*project_items.values(), *tasks]
     }
+    recorded_after_work = {str(row.id) for row in [*project_items.values(), *tasks] if row.recorded_work.get("late")}
     for identifier, data in [*project_data.items(), *task_data.items()]:
+        if str(identifier) in ticket_dates:
+            data["ticket_date"] = ticket_dates[str(identifier)]
         data["ticket_type"] = ticket_types.get(identifier)
+        data["recorded_after_work"] = identifier in recorded_after_work
         data["has_unread_notes"] = identifier in unread
     from .access_control import resolve_workspace
 

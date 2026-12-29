@@ -136,7 +136,7 @@ def day_seconds(workspace, user, day, issue_ids=None, now=None):
     if end <= start:
         return {}
     periods = defaultdict(list)
-    rows = TicketWorkSession.objects.filter(workspace=workspace, user=user, starts_at__lt=end).filter(
+    rows = TicketWorkSession.objects.filter(workspace=workspace, user=user, starts_at__lt=end, issue__recorded_work={}).filter(
         Q(ends_at__isnull=True) | Q(ends_at__gt=start)
     )
     if issue_ids is not None:
@@ -150,7 +150,7 @@ def day_seconds(workspace, user, day, issue_ids=None, now=None):
     assignment = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee=user).order_by("created_at")
     measured = TicketWorkSession.objects.filter(issue_id=OuterRef("pk"), user=user)
     legacy = (
-        Issue.objects.filter(workspace=workspace, is_draft=False, target_started_at__lt=end)
+        Issue.objects.filter(workspace=workspace, is_draft=False, target_started_at__lt=end, recorded_work={})
         .filter(clock_open_q() | Q(target_calendar__stopped_at__gte=(start - timedelta(days=1)).isoformat()))
         .annotate(
             _assigned_at=Subquery(assignment.values("created_at")[:1]),
@@ -179,4 +179,6 @@ def day_seconds(workspace, user, day, issue_ids=None, now=None):
             else:
                 merged.append((a, b))
         result[issue_id] = sum(seconds_in(windows, a, b) for a, b in merged)
-    return result
+    from .ticket_completion import day_totals
+
+    return {**result, **day_totals(workspace, user, day, issue_ids)}

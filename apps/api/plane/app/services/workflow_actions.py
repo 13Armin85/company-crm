@@ -223,11 +223,21 @@ def _fail(instance, actor, message, now):
     _audit(instance, actor, "workflow.error", None, {"message": message, "step": instance.current_step}, message)
 
 
-def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
+def _enter(instance, step_code, actor, now, *, explicit=None, reason="", hold=False):
     """Enter a step: status, assignee, deadline, then any automatic transitions (bounded)."""
     steps = engine.steps_of(engine.form_graph(instance.definition, instance.version.graph))
     while True:
         step = steps[step_code]
+        if step.get("entry_condition"):
+            from . import workflow_fields
+
+            old_run = instance.step_runs.order_by("-entered_at", "-id").first()
+            message = workflow_fields.entry_problem(
+                step, _values(instance), engine.entity_fields(instance.entity, instance.definition.subtype),
+                instance.workspace, actor, old_run.assignee if old_run else None, now,
+            )
+            if message:
+                raise ValidationError({"transition": message})
         instance.current_step = step_code
         if step.get("status_code"):
             apply_workflow_status(
@@ -244,6 +254,11 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
             )
         values = _values(instance)
         if step.get("type") == "end":
+            if step.get("field_actions"):
+                from . import workflow_fields
+
+                workflow_fields.apply(instance, step, "enter", actor, None, now)
+                values = _values(instance)
             WorkflowStepRun.objects.create(
                 instance=instance,
                 version=instance.version,
@@ -273,6 +288,11 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
 
         if synchronize_ticket_assignee(instance, step, resolved, actor, now, explicit=explicit is not None):
             values = _values(instance)
+        if step.get("field_actions") and not resolved["error"]:
+            from . import workflow_fields
+
+            workflow_fields.apply(instance, step, "enter", actor, resolved["assignee"], now)
+            values = _values(instance)
         explicit = None
         target = None
         if step.get("target_minutes") and not resolved["error"]:
@@ -296,11 +316,13 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
         instance.status = WorkflowInstance.Status.RUNNING
         instance.error_message = ""
         instance.save()
+        if hold:
+            return
         auto = next(
             (
                 row
                 for row in engine.transitions_from(instance.version.graph, step_code)
-                if row.get("auto") and engine.transition_available(instance, row, values)
+                if row.get("auto") and engine.transition_available(instance, row, values, actor, now)
             ),
             None,
         )
@@ -317,6 +339,8 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason=""):
             )
             return
         instance.auto_steps_in_row += 1
+        if step.get("field_actions"):
+            workflow_fields.apply(instance, step, "exit", actor, run.assignee, now)
         _close_run(run, auto.get("kind", "advance"), now)
         _decide(
             instance,
@@ -676,7 +700,12 @@ def start(workspace, actor, entity_code, record_id, data, request=None, *, via_c
     return _start(entity, record_id, actor, definition)
 
 
-def _run_transition(instance, run, actor, row, reason, now, *, explicit=None, data=None):
+def _run_transition(instance, run, actor, row, reason, now, *, explicit=None, data=None, hold=False):
+    step = engine.current_step(instance)
+    if step.get("field_actions"):
+        from . import workflow_fields
+
+        workflow_fields.apply(instance, step, "exit", actor, run.assignee, now)
     values = _values(instance)
     changed = engine.changed_values(run, values)
     _close_run(run, row.get("kind", ""), now)
@@ -694,7 +723,7 @@ def _run_transition(instance, run, actor, row, reason, now, *, explicit=None, da
     )
     before = {"step": instance.current_step, "assignee": str(run.assignee_id) if run.assignee_id else None}
     instance.auto_steps_in_row = 0
-    _enter(instance, row["to"], actor, now, explicit=explicit, reason=f"ارجاع: {reason}" if explicit else "")
+    _enter(instance, row["to"], actor, now, explicit=explicit, reason=f"ارجاع: {reason}" if explicit else "", hold=hold)
     _bump(instance)
     _audit(
         instance,
@@ -709,6 +738,52 @@ def _run_transition(instance, run, actor, row, reason, now, *, explicit=None, da
         **({"data": data} if data else {}),
     )
     _after_transition(instance, actor, row, reason)
+
+
+def ticket_completion_route(instance, actor, now, run=None):
+    _require_running(instance)
+    run = run or engine.active_run(instance)
+    if run is None:
+        raise ValidationError("این فرایند مرحلهٔ جاری ندارد.")
+    _require_actor(actor, run, instance, now)
+    if engine.current_step(instance).get("type") == "approval":
+        raise ValidationError({"status": "برای تکمیل تیکت ابتدا تصمیم مرحلهٔ تأیید را ثبت کنید."})
+    values = _values(instance)
+    fields = engine.entity_fields(instance.entity, instance.definition.subtype)
+    proposed = {
+        **values,
+        **{code: "done" for code, field in fields.items()
+           if field["binding"].get("source") in {"work_status", "status", "state_id"}},
+    }
+    steps = engine.steps_of(instance.version.graph)
+    edges = engine.transitions_from(instance.version.graph, instance.current_step)
+    row = next((
+        edge for edge in edges
+        if edge.get("kind") in {"advance", "end"} and steps[edge["to"]].get("status_code") == "done"
+        and engine.transition_available(instance, edge, proposed, actor, now)
+    ), None)
+    if row is None:
+        raise ValidationError({"status": "از مرحلهٔ فعلی مسیر مجاز به «انجام شده» وجود ندارد."})
+    _check_forward(instance, run, row, values, now)
+    return run, row
+
+
+def complete_ticket_step(entity, issue, actor, now, reason):
+    instance = engine.instance_for(entity, issue.pk, active_only=True)
+    if instance is None:
+        return False, ""
+    instance = _locked_instance(issue.workspace, instance.pk, instance.revision)
+    run, row = ticket_completion_route(instance, actor, now, _active_run(instance))
+    if row.get("reason_required") and not reason:
+        raise ValidationError({"reason": "برای این انتقال گردش‌کار دلیل لازم است."})
+    _run_transition(instance, run, actor, row, reason, now, hold=True, data={"trigger": "ticket.work_recorded"})
+    if instance.status == WorkflowInstance.Status.ERROR:
+        raise ValidationError({"status": instance.error_message})
+    following = engine.transitions_from(instance.version.graph, instance.current_step)
+    final_values = _values(instance)
+    if following and not any(engine.transition_available(instance, edge, final_values, actor, now) for edge in following):
+        return True, "شروط مسیر بعدی با مقادیر فعلی تیکت برقرار نیست."
+    return True, ""
 
 
 def _check_forward(instance, run, row, values, now):
@@ -743,7 +818,7 @@ def record_changed(entity, record_id, actor, request=None, *, status_change=Fals
             for row in engine.transitions_from(instance.version.graph, instance.current_step)
             if row.get("auto")
             and (changed_fields is None or bool(engine._safe_fields(row.get("condition")) & set(changed_fields)))
-            and engine.transition_available(instance, row, values)
+            and engine.transition_available(instance, row, values, actor)
         ),
         None,
     )
@@ -895,7 +970,7 @@ def transition(
         (t for t in engine.transitions_from(instance.version.graph, instance.current_step) if t.get("code") == code),
         None,
     )
-    if row is None or row.get("auto"):
+    if row is None or row.get("auto") and not engine.completion_held(instance):
         raise ValidationError({"transition": "این انتقال از مرحلهٔ جاری مجاز نیست."})
     if (
         instance.entity.view_settings.get("internal_correspondence") is True
@@ -918,7 +993,7 @@ def transition(
     if needs_reason and not reason:
         raise ValidationError({"reason": f"ثبت دلیل برای «{label}» الزامی است."})
     values = _values(instance)
-    if not engine.transition_available(instance, row, values):
+    if not engine.transition_available(instance, row, values, actor, now):
         raise ValidationError({"transition": f"شرط انتقال «{label}» با مقادیر فعلی رکورد برقرار نیست."})
     step = engine.current_step(instance)
     if row.get("kind") in engine.FORWARD_KINDS:

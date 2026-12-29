@@ -6,6 +6,7 @@ import { ChoiceLabelsContext } from "../choice-label-context";
 import { Link, useNavigate } from "react-router";
 import { CircleDot, Clock3, FileText, FolderKanban, Inbox, MoreHorizontal, Phone, Share2 } from "lucide-react";
 import { TicketRowDialog } from "../ticket/row-dialogs";
+import { WorkCompletionDialog, WorkCompletionMenuItem } from "../ticket/work-completion";
 import { useTicketCard } from "../api/ticket";
 import type { RowDialog } from "../ticket/row-dialogs";
 import { useCurrentUser, useUpdateIssueStatus, useWorkspaceAccess } from "../api";
@@ -234,8 +235,12 @@ export function IssueActionsMenu({
             }))
         : Object.entries(WORK_STATUS_LABELS).map(([id, title]) => ({ id, title, status: WORK_STATUS_UI[id] }));
   const currentStatus = issue.stateId || issue.statusCode || issue.status;
+  const [completion, setCompletion] = useState<"record" | "correct" | null>(null);
   return (
     <>
+      {completion && (
+        <WorkCompletionDialog id={issue.id} correct={completion === "correct"} onClose={() => setCompletion(null)} />
+      )}
       {ticketDialog && <TicketRowDialog issueId={issue.id} kind={ticketDialog} onClose={() => setTicketDialog(null)} />}
       <Popover className="issue-actions" onPointerDown={(event) => event.stopPropagation()}>
         {({ close }) => (
@@ -266,6 +271,13 @@ export function IssueActionsMenu({
                 <FileText size={15} aria-hidden="true" />
                 ویرایش و جزئیات فرم
               </Link>
+              <WorkCompletionMenuItem
+                id={issue.id}
+                select={(correct) => {
+                  setCompletion(correct ? "correct" : "record");
+                  close();
+                }}
+              />
               {canContact && (
                 <button
                   className="issue-action-item"

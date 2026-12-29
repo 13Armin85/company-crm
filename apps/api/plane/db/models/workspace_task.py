@@ -26,13 +26,14 @@ class WorkspaceTask(Issue):
         IN_PROGRESS = "in_progress", "در حال انجام"
         DONE = "done", "انجام شده"
         MERGED = "merged", "مرج شده"
-        TESTING = "testing", "در حال تست"
+        TESTING = "testing", "درخواست تست"
         TEST_FAILED = "test_failed", "تست شده با خطا"
-        TEST_PASSED = "test_passed", "تست شده نهایی"
-        NOT_BUG = "not_bug", "عدم اشکال برنامه"
+        TEST_PASSED = "test_passed", "تایید تست"
+        INITIAL_REVIEW = "initial_review", "بررسی اولیه"
+        NOT_BUG = "not_bug", "عدم اشکال نرم افزار"
         BLOCKED = "blocked", "منتظر جواب"
         DUPLICATE = "duplicate", "تکراری"
-        IMPOSSIBLE = "impossible", "غیر قابل انجام"
+        IMPOSSIBLE = "impossible", "غیرقابل انجام"
         CLOSED = "closed", "بسته"
 
     class Priority(models.TextChoices):

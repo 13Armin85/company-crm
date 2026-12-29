@@ -166,7 +166,7 @@ export function useTasksTable({
   return usePagedTable<
     {
       kind: "issue" | "task";
-      item: Raw & { ticket_type?: Issue["ticketType"] };
+      item: Raw & { ticket_date?: string | null; ticket_type?: Issue["ticketType"] };
       deadline?: Issue["deadline"];
       category?: Issue["category"];
     },
@@ -210,6 +210,8 @@ export function useTasksTable({
           : mapWorkspaceTask(row.item, [])),
         deadline: row.deadline ?? null,
         category: row.category ?? null,
+        ticketDate: row.item.ticket_date,
+        recordedAfterWork: row.item.recorded_after_work === true,
         ticketType: row.item.ticket_type ?? null,
         hasUnreadNotes: row.item.has_unread_notes === true,
         referralAccess: row.item.referral_access as Issue["referralAccess"],

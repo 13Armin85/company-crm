@@ -8,13 +8,14 @@ WORK_STATUSES = (
     ("in_progress", "در حال انجام", "started"),
     ("done", "انجام شده", "completed"),
     ("merged", "مرج شده", "completed"),
-    ("testing", "در حال تست", "started"),
+    ("testing", "درخواست تست", "started"),
     ("test_failed", "تست شده با خطا", "started"),
-    ("test_passed", "تست شده نهایی", "completed"),
-    ("not_bug", "عدم اشکال برنامه", "completed"),
+    ("test_passed", "تایید تست", "completed"),
+    ("initial_review", "بررسی اولیه", "started"),
+    ("not_bug", "عدم اشکال نرم افزار", "completed"),
     ("blocked", "منتظر جواب", "started"),
     ("duplicate", "تکراری", "cancelled"),
-    ("impossible", "غیر قابل انجام", "cancelled"),
+    ("impossible", "غیرقابل انجام", "cancelled"),
     ("closed", "بسته", "completed"),
 )
 
@@ -31,6 +32,12 @@ def known_status_code(value):
     """Normalize legacy input once; never infer a precise status from a broad group."""
     normalized = " ".join(str(value or "").replace("\u200c", " ").split()).casefold()
     aliases = {"to do": "todo", "to-do": "todo", "in progress": "in_progress", "in-progress": "in_progress"}
+    aliases.update({
+        "در حال تست": "testing",
+        "تست شده نهایی": "test_passed",
+        "عدم اشکال برنامه": "not_bug",
+        "غیر قابل انجام": "impossible",
+    })
     if normalized in aliases:
         return aliases[normalized]
     for code, title, _ in STATE_SEMANTICS:

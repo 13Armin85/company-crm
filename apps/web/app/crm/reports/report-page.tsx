@@ -27,12 +27,26 @@ import {
 } from "./components";
 import { definitionErrors, definitionForDate, incompatibleError, repairDefinition, tooLarge } from "./model";
 
+type ReportReturn = {
+  path: string;
+  code: string;
+  definition: ReportDefinition;
+  page: number;
+  overridden: boolean;
+  scroll: number;
+};
+
 type Sharing = Pick<SavedReport, "visibility" | "shared_roles" | "shared_units">;
 
 export default function ReportPage() {
   const { code, id } = useParams();
   const [searchParams] = useSearchParams();
   const selectedDate = searchParams.get("date");
+  const [restored] = useState<ReportReturn | undefined>(() => {
+    const savedView =
+      typeof window !== "undefined" ? (window.history.state?.reportReturn as ReportReturn | undefined) : undefined;
+    return savedView && savedView.path === window.location.pathname + window.location.search ? savedView : undefined;
+  });
   const navigate = useNavigate();
   const { data: access, isLoading } = useWorkspaceAccess();
   const catalog = useReportCatalog();
@@ -53,10 +67,11 @@ export default function ReportPage() {
   useEffect(() => {
     if (!source) return;
     const merged = definitionForDate(source, saved.data?.definition, id ? null : selectedDate);
-    setDraft(merged);
-    setApplied(merged);
-    setOverridden(false);
-    setPage(1);
+    const previous = restored?.code === source.code ? restored : undefined;
+    setDraft(previous?.definition ?? merged);
+    setApplied(previous?.definition ?? merged);
+    setOverridden(previous?.overridden ?? false);
+    setPage(previous?.page ?? 1);
     setName(saved.data?.name ?? source.title);
     if (saved.data)
       setSharing({
@@ -64,13 +79,24 @@ export default function ReportPage() {
         shared_roles: saved.data.shared_roles,
         shared_units: saved.data.shared_units,
       });
-  }, [source, saved.data, id, selectedDate]);
+  }, [source, saved.data, id, selectedDate, restored]);
 
   const run = useRunReport(
     // A saved report runs its stored definition until the viewer changes something (then as overrides).
     { source: source?.code, savedId: id, definition: id && !overridden ? {} : applied, page },
     Boolean(source && applied)
   );
+  useEffect(() => {
+    if (!restored || !run.data || run.data.page !== restored.page) return;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo(0, restored.scroll);
+      const state = { ...window.history.state };
+      delete state.reportReturn;
+      window.history.replaceState(state, "");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [restored, run.data]);
+
   if (isLoading || catalog.isLoading || (id && saved.isLoading)) return <Skeleton rows={6} />;
   if (!access?.can("Report.View") && !access?.can("Report.ViewAll")) return <Navigate to="/" replace />;
   if (catalog.isError)
@@ -231,7 +257,26 @@ export default function ReportPage() {
           <ResultMeta result={run.data} />
           <Aggregates result={run.data} />
           <Groups result={run.data} />
-          <ResultTable result={run.data} onPage={setPage} />
+          <ResultTable
+            result={run.data}
+            onPage={setPage}
+            onOpenDay={() => {
+              window.history.replaceState(
+                {
+                  ...window.history.state,
+                  reportReturn: {
+                    path: window.location.pathname + window.location.search,
+                    code: source.code,
+                    definition: applied,
+                    page,
+                    overridden,
+                    scroll: window.scrollY,
+                  },
+                },
+                ""
+              );
+            }}
+          />
           {can.export && (
             <ExportPanel key={JSON.stringify(applied)} source={source.code} savedId={id} definition={applied} />
           )}

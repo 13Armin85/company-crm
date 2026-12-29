@@ -120,6 +120,13 @@ class WorkflowMetaEndpoint(WorkflowBase):
             roles = role_ids(request.user, workspace)
             fields = {code: field for code, field in engine.entity_fields(entity, subtype).items()
                       if field.get("is_active") and not field.get("config", {}).get("secret") and can_field(field, roles)}
+            if "workflow_ticket_type" in fields:
+                from plane.db.models import IssueType
+
+                fields["workflow_ticket_type"]["choices"] = [
+                    {"id": str(row.pk), "title": row.name}
+                    for row in IssueType.objects.filter(workspace=workspace, is_active=True).order_by("name", "id")
+                ]
             selected = request.query_params.get("status_field", "")
             settings = {"status_field": selected}
             result["status_field"] = selected
@@ -129,7 +136,7 @@ class WorkflowMetaEndpoint(WorkflowBase):
             result["fields"] = [
                 {**{key: field[key] for key in ("code", "title", "kind", "lookup", "relation_entity", "choices", "is_active") if key in field},
                  "config": {key: value for key, value in field.get("config", {}).items()
-                            if key in {"lookup_codes", "provider", "multiple", "depends_on", "parent_required", "readonly"}}}
+                            if key in {"lookup_codes", "provider", "multiple", "depends_on", "parent_required", "readonly", "auto_number", "min", "max"}}}
                 for field in fields.values()
             ]
         return Response(result)
@@ -196,11 +203,42 @@ class WorkflowSimulateEndpoint(WorkflowBase):
         graph = request.data.get("graph") if "graph" in request.data else version.graph
         values = request.data.get("values") if isinstance(request.data.get("values"), dict) else {}
         subject = None
+        creator = request.user
+        if identifier := request.data.get("ticket"):
+            from uuid import UUID
+            from plane.app.services.entity_records import get_record
+            from plane.app.services.entity_schema import can_field, role_ids
+
+            entity = version.definition.entity
+            if entity.adapter not in {"ticket", "task"}:
+                raise ValidationError({"ticket": "این گردش‌کار برای تیکت تعریف نشده است."})
+            try:
+                identifier = UUID(str(identifier))
+            except ValueError as exc:
+                raise ValidationError({"ticket": "شناسهٔ تیکت نمونه معتبر نیست."}) from exc
+            row, native = get_record(entity, request.user, identifier, request)
+            if version.definition.project_id and native.project_id != version.definition.project_id:
+                raise ValidationError({"ticket": "تیکت نمونه باید از همین پروژه باشد."})
+            if version.definition.subtype_id and (not row or row.subtype_id != version.definition.subtype_id):
+                raise ValidationError({"ticket": "نوع تیکت نمونه با تعریف گردش‌کار سازگار نیست."})
+            fields = engine.entity_fields(entity, row.subtype if row else version.definition.subtype)
+            roles = role_ids(request.user, workspace)
+            values = {
+                code: value for code, value in engine.record_values(entity, row, native).items()
+                if code in fields and not fields[code]["config"].get("secret") and can_field(fields[code], roles)
+            }
+            creator = native.created_by
+            subject = engine.record_subject(entity, row, native, engine.version_settings(version))
         if request.data.get("subject"):
             subject = actions._member(workspace, request.data["subject"], "subject")
         with transaction.atomic():
             issues = engine.validate_graph(version.definition, graph)
-            path = [] if issues else engine.simulate(version.definition, graph, values, subject=subject, creator=request.user)
+            from_step = request.data.get("from_step")
+            if not issues and from_step and (not isinstance(from_step, str) or from_step not in engine.steps_of(graph)):
+                raise ValidationError({"from_step": "مرحلهٔ شروع پیش‌نمایش معتبر نیست."})
+            path = [] if issues else engine.simulate(
+                version.definition, graph, values, subject=subject, creator=creator, actor=request.user, from_step=from_step
+            )
             transaction.set_rollback(True)
         return Response({"issues": issues, "path": path})
 

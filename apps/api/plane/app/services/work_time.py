@@ -1,8 +1,6 @@
 """Batched calendar arithmetic shared by ticket clocks and daily activity totals."""
 
-from collections import defaultdict
-from plane.db.models import UserAbsence, WorkEvent
-from .work_calendar import bulk_resolvers, calendar_zone
+from .work_calendar import bulk_busy_blocks, bulk_resolvers, calendar_zone
 
 
 def available_windows(workspace, users, start, end):
@@ -11,31 +9,13 @@ def available_windows(workspace, users, start, end):
         return {}
     zone = calendar_zone(workspace)
     resolvers = bulk_resolvers(workspace, users, start.astimezone(zone).date(), end.astimezone(zone).date())
-    busy = defaultdict(list)
-    ids = [user.id for user in users]
-    for uid, a, b in WorkEvent.objects.filter(
-        workspace=workspace,
-        status="planned",
-        starts_at__lt=end,
-        ends_at__gt=start,
-        participant_rows__user_id__in=ids,
-        participant_rows__deleted_at__isnull=True,
-    ).values_list("participant_rows__user_id", "starts_at", "ends_at"):
-        busy[uid].append((max(a, start), min(b, end)))
-    from .report_absences import effective_period
-
-    for row in UserAbsence.objects.filter(
-        workspace=workspace, user_id__in=ids, status__in=["scheduled", "ended"], starts_at__lt=end, ends_at__gt=start
-    ):
-        period = effective_period(row)
-        if period:
-            busy[row.user_id].append((max(period[0], start), min(period[1], end)))
+    busy = bulk_busy_blocks(workspace, list(resolvers), start, end)
     result = {}
     for uid, resolver in resolvers.items():
         free = []
         for a, b in resolver.working_intervals(start, end):
             cursor = a
-            for s, e in sorted(busy[uid]):
+            for s, e, _ in sorted(busy[uid]):
                 if e <= cursor or s >= b:
                     continue
                 if s > cursor:

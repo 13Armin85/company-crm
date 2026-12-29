@@ -53,12 +53,17 @@ export function matchesCondition(
   const raw = Array.isArray(rule.value) ? rule.value.map((value) => alias(value)) : alias(rule.value);
   const kind = field?.kind;
   const zone = schema?.time_zone || CRM_TIME_ZONE;
-  const today = raw && typeof raw === "object" && "dynamic" in raw ? zonedDateTime(new Date(), zone)?.date : undefined;
+  const today =
+    raw && typeof raw === "object" && "dynamic" in raw && raw.dynamic === "today"
+      ? zonedDateTime(new Date(), zone)?.date
+      : undefined;
   const right =
     raw && typeof raw === "object" && "dynamic" in raw
       ? kind === "datetime" && today
         ? zonedDateTimeToISO(today, "00:00", zone)
-        : today
+        : raw.dynamic === "field"
+          ? values[raw.field]
+          : today
       : raw;
   if (
     kind &&
@@ -70,6 +75,11 @@ export function matchesCondition(
     if (rule.op === "in" || rule.op === "not_in") {
       const found = Array.isArray(right) && right.some((v) => decimalComparison(left, v) === 0);
       return rule.op === "in" ? found : !found;
+    }
+    if (rule.op === "between" && Array.isArray(right) && right.length === 2) {
+      const lower = decimalComparison(left, right[0]);
+      const upper = decimalComparison(left, right[1]);
+      return lower !== undefined && upper !== undefined && lower >= 0 && upper <= 0;
     }
     if (compared === undefined) return false;
     if (rule.op === "eq") return compared === 0;
@@ -112,6 +122,18 @@ export function matchesCondition(
       return typeof left === "string"
         ? !left.includes(String(right))
         : !Array.isArray(left) || !left.includes(String(right));
+    case "starts_with":
+      return typeof left === "string" && typeof right === "string" && left.startsWith(right);
+    case "contains_any":
+    case "contains_all":
+      return (
+        Array.isArray(left) &&
+        Array.isArray(right) &&
+        right.length > 0 &&
+        (rule.op === "contains_any"
+          ? right.some((entry) => left.includes(entry))
+          : right.every((entry) => left.includes(entry)))
+      );
     default: {
       if (emptyFieldValue(left) || emptyFieldValue(right)) return false;
       if (

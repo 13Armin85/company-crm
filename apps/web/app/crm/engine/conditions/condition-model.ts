@@ -43,17 +43,26 @@ export const isMultiValue = (field?: ConditionField) =>
   );
 
 /** Operators that make sense for a field kind, in the order users usually need them. */
-export function operatorsFor(field?: ConditionField): Operator[] {
+export function operatorsFor(field?: ConditionField, workflow = false): Operator[] {
   if (!field) return ["eq", "ne", "empty", "not_empty"];
   const { kind } = field;
   if (kind === "boolean" || kind === "checkbox") return ["eq", "ne"];
   if (PRESENCE_ONLY_KINDS.has(kind)) return ["not_empty", "empty"];
-  if (isMultiValue(field)) return ["contains", "not_contains", "empty", "not_empty"];
-  if (NUMBER_KINDS.has(kind) || kind === "date" || kind === "datetime")
-    return ["eq", "ne", "gt", "gte", "lt", "lte", "empty", "not_empty"];
+  if (isMultiValue(field))
+    return workflow
+      ? ["contains", "contains_any", "contains_all", "not_contains", "empty", "not_empty"]
+      : ["contains", "not_contains", "empty", "not_empty"];
+  if (NUMBER_KINDS.has(kind))
+    return workflow
+      ? ["eq", "ne", "gt", "gte", "lt", "lte", "between", "empty", "not_empty"]
+      : ["eq", "ne", "gt", "gte", "lt", "lte", "empty", "not_empty"];
+  if (kind === "date" || kind === "datetime") return ["eq", "ne", "gt", "gte", "lt", "lte", "empty", "not_empty"];
   if (kind === "select" || kind === "relation" || PEOPLE_KINDS.has(kind))
     return ["eq", "ne", "in", "not_in", "empty", "not_empty"];
-  if (TEXT_KINDS.has(kind)) return ["eq", "ne", "contains", "empty", "not_empty"];
+  if (TEXT_KINDS.has(kind))
+    return workflow
+      ? ["eq", "ne", "contains", "starts_with", "empty", "not_empty"]
+      : ["eq", "ne", "contains", "empty", "not_empty"];
   return ["eq", "ne", "empty", "not_empty"];
 }
 
@@ -76,6 +85,10 @@ export function operatorLabel(op: Operator, field?: ConditionField): string {
     gte: date ? "در تاریخ یا بعد از" : "بیشتر یا مساوی",
     lt: date ? "قبل از" : "کمتر از",
     lte: date ? "در تاریخ یا قبل از" : "کمتر یا مساوی",
+    starts_with: "با این عبارت شروع شود",
+    between: "بین دو مقدار باشد",
+    contains_any: "شامل یکی از مقادیر باشد",
+    contains_all: "شامل همهٔ مقادیر باشد",
   };
   return labels[op];
 }
@@ -88,24 +101,25 @@ export function valueInputFor(field: ConditionField | undefined, op: Operator, h
   if (field.kind === "boolean" || field.kind === "checkbox") return "none";
   if (NUMBER_KINDS.has(field.kind)) return "number";
   if (field.kind === "date" || field.kind === "datetime") return "date";
-  if (hasChoices) return op === "in" || op === "not_in" ? "choices" : "choice";
+  if (hasChoices) return ["in", "not_in", "contains_any", "contains_all"].includes(op) ? "choices" : "choice";
   return "text";
 }
 
-const isDynamicToday = (value: Leaf["value"]): value is { dynamic: "today" } =>
-  Boolean(value && typeof value === "object" && !Array.isArray(value) && "dynamic" in value);
+export const dynamicOperand = (value: Leaf["value"]) =>
+  value && typeof value === "object" && !Array.isArray(value) && "dynamic" in value ? value : undefined;
 
 /** The value a condition starts with for an operator, reusing the previous value where it still fits. */
 export function valueForOperator(field: ConditionField | undefined, op: Operator, previous?: Leaf["value"]) {
   if (!needsValue(op)) return undefined;
   // Yes/no rules always compare with "yes"; "ne" then also matches an untouched (empty) checkbox.
   if (field?.kind === "boolean" || field?.kind === "checkbox") return true;
-  if (op === "in" || op === "not_in") {
+  if (op === "between") return Array.isArray(previous) ? previous : ["", ""];
+  if (["in", "not_in", "contains_any", "contains_all"].includes(op)) {
     if (Array.isArray(previous)) return previous;
     return typeof previous === "string" && previous ? [previous] : [];
   }
   if (Array.isArray(previous)) return previous[0] ?? "";
-  if (isDynamicToday(previous)) return field?.kind === "date" || field?.kind === "datetime" ? previous : "";
+  if (dynamicOperand(previous)) return previous;
   if (previous === undefined || previous === null || typeof previous === "object") return "";
   return previous;
 }
@@ -125,8 +139,8 @@ export function withOperator(leaf: Leaf, op: Operator, field?: ConditionField): 
 }
 
 /** Applies a field change; the old value means nothing for another field, so it starts over. */
-export function withField(leaf: Leaf, field: ConditionField): Leaf {
-  const allowed = operatorsFor(field);
+export function withField(leaf: Leaf, field: ConditionField, workflow = false): Leaf {
+  const allowed = operatorsFor(field, workflow);
   const op = allowed.includes(leaf.op) ? leaf.op : allowed[0];
   const value = valueForOperator(field, op);
   return value === undefined ? { field: field.code, op } : { field: field.code, op, value };
@@ -146,14 +160,22 @@ export function parseNumber(input: string): number | undefined {
 }
 
 /** Why a condition cannot be saved yet, or undefined when it is complete. */
-export function leafProblem(leaf: Leaf, fields: ConditionField[]): string | undefined {
+export function leafProblem(leaf: Leaf, fields: ConditionField[], workflow = false): string | undefined {
   const field = fields.find((f) => f.code === leaf.field);
   if (!leaf.field) return "ورودی‌ای برای این شرط انتخاب نشده است.";
   if (!field) return "ورودی این شرط دیگر در دسترس نیست؛ ورودی دیگری انتخاب کنید.";
-  if (!operatorsFor(field).includes(leaf.op)) return "این نوع مقایسه برای این ورودی مناسب نیست.";
+  if (!operatorsFor(field, workflow).includes(leaf.op)) return "این نوع مقایسه برای این ورودی مناسب نیست.";
   if (!needsValue(leaf.op)) return undefined;
   const value = leaf.value;
-  if (isDynamicToday(value)) return undefined;
+  if (dynamicOperand(value)) return undefined;
+  if (
+    leaf.op === "between" &&
+    (!Array.isArray(value) ||
+      value.length !== 2 ||
+      value.some((entry) => parseNumber(entry) === undefined) ||
+      Number(value[0]) > Number(value[1]))
+  )
+    return "دو عدد معتبر به ترتیب از کوچک به بزرگ وارد کنید.";
   if (Array.isArray(value)) return value.length ? undefined : "دست‌کم یک گزینه انتخاب کنید.";
   if (value === undefined || value === null || value === "") return "مقدار مقایسه را مشخص کنید.";
   if (NUMBER_KINDS.has(field.kind) && typeof value !== "number" && parseNumber(String(value)) === undefined)
@@ -162,13 +184,17 @@ export function leafProblem(leaf: Leaf, fields: ConditionField[]): string | unde
 }
 
 /** All problems in a condition tree, each with a readable path such as «شرط ۲ در گروه ۱». */
-export function conditionProblems(rule: Condition | null | undefined, fields: ConditionField[]): string[] {
+export function conditionProblems(
+  rule: Condition | null | undefined,
+  fields: ConditionField[],
+  workflow = false
+): string[] {
   if (!rule) return [];
   if ("rules" in rule) {
     if (!rule.rules.length) return ["یک گروه شرط خالی است."];
-    return rule.rules.flatMap((child) => conditionProblems(child, fields));
+    return rule.rules.flatMap((child) => conditionProblems(child, fields, workflow));
   }
-  const problem = leafProblem(rule, fields);
+  const problem = leafProblem(rule, fields, workflow);
   return problem ? [problem] : [];
 }
 
@@ -194,7 +220,17 @@ function describeValue(
   formatDate: (value: string) => string
 ): string {
   const value = leaf.value;
-  if (isDynamicToday(value)) return "امروز";
+  const live = dynamicOperand(value);
+  if (live)
+    return live.dynamic === "today"
+      ? "امروز"
+      : live.dynamic === "actor"
+        ? "کاربر جاری"
+        : live.dynamic === "assignee"
+          ? "مسئول فعلی"
+          : "field" in live
+            ? `فیلد «${live.field}»`
+            : "مقدار زنده";
   if (typeof value === "boolean") return value ? "«بله»" : "«خیر»";
   const label = (item: string) => choices.find((c) => c.id === item)?.title ?? item;
   if (Array.isArray(value)) return value.map((item) => `«${label(item)}»`).join("، ") || "…";

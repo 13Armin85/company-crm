@@ -45,8 +45,12 @@ export type Condition =
         | "gt"
         | "gte"
         | "lt"
-        | "lte";
-      value?: FieldValue | { dynamic: "today" };
+        | "lte"
+        | "starts_with"
+        | "between"
+        | "contains_any"
+        | "contains_all";
+      value?: FieldValue | { dynamic: "today" | "actor" | "assignee" } | { dynamic: "field"; field: string };
     };
 export type Formula =
   | { field: string }
@@ -54,6 +58,7 @@ export type Formula =
   | { dynamic: "today" }
   | { op: "add" | "subtract" | "multiply" | "divide" | "date_diff"; args: [Formula, Formula] };
 export interface FieldConfig {
+  auto_number?: unknown;
   /** Evaluated creation default per parent scope; empty key means no parent. */
   scope_defaults?: Record<string, FieldValue>;
   condition_aliases?: Record<string, string>;

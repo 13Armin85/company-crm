@@ -67,6 +67,8 @@ export interface DayEvent {
 }
 
 export interface DayPayload {
+  recorded_work?: { id: string | null; number: string; title: string; seconds: number }[];
+  recorded_work_warning?: boolean;
   date: string;
   date_text: string;
   weekday: string;

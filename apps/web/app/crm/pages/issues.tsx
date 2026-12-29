@@ -158,8 +158,11 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
   const slug = useUIStore((state) => state.workspaceSlug) ?? "";
   const tabPreferenceKey = `work-status:${slug}:${currentUser?.id || "pending"}:${scope}`;
   const [hiddenTabs, setHiddenTabs] = useHiddenTabs(tabPreferenceKey);
-  const visibleTabs = WORK_LIST_TABS.filter((item) => !hiddenTabs.includes(item.id));
-  const shownTabs = visibleTabs.length ? visibleTabs : WORK_LIST_TABS.filter((item) => item.id === defaultTab);
+  const tabs = WORK_LIST_TABS.map((item) =>
+    personal && item.id === "unreferred" ? { ...item, label: "تیکت‌های من" } : item
+  );
+  const visibleTabs = tabs.filter((item) => !hiddenTabs.includes(item.id));
+  const shownTabs = visibleTabs.length ? visibleTabs : tabs.filter((item) => item.id === defaultTab);
   const updateStatus = useUpdateIssueStatus(slug);
   const reassign = useReassignIssue(slug);
   const canCreate = access?.can("Issue.Create") === true;
@@ -453,11 +456,11 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
               <TableTabPicker
                 label="نمایش تب‌ها"
                 includeMain={false}
-                tabs={WORK_LIST_TABS.map((item) => ({ id: item.id, title: item.label }))}
+                tabs={tabs.map((item) => ({ id: item.id, title: item.label }))}
                 hidden={hiddenTabs.filter((id) => !shownTabs.some((item) => item.id === id))}
                 onChange={(next) => {
                   setHiddenTabs(next);
-                  const nextTabs = WORK_LIST_TABS.filter((item) => !next.includes(item.id));
+                  const nextTabs = tabs.filter((item) => !next.includes(item.id));
                   setTab(
                     nextTabs.some((item) => item.id === activeTab)
                       ? activeTab
@@ -491,6 +494,9 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
               }}
             />
           )}
+          {personal && activeTab === "unreferred" && table.data?.count === 0 && !table.isFetching && !table.error && (
+            <p role="status">هیچ تیکتی با مسئولیت شما در این فهرست وجود ندارد.</p>
+          )}
           {table.error && <ErrorState message="دریافت کارها انجام نشد." onRetry={() => void table.refetch()} />}
           {view === "list" ? (
             <div className="table-card issue-list-card" aria-busy={table.isFetching}>
@@ -522,6 +528,7 @@ function WorkListContent({ personal, storageKey }: { personal: boolean; storageK
               </p>
               <IssueKanbanBoard
                 issues={filtered}
+                statusCodes={["todo", "queued", "in_progress", "done"]}
                 onStatusChange={(issue, nextStatus, nativeValue) =>
                   updateStatus.mutate({ issue, status: nextStatus, nativeValue })
                 }

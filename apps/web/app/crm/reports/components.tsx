@@ -97,7 +97,15 @@ export function Groups({ result }: { result: ReportResult }) {
   );
 }
 
-export function ResultTable({ result, onPage }: { result: ReportResult; onPage: (page: number) => void }) {
+export function ResultTable({
+  result,
+  onPage,
+  onOpenDay,
+}: {
+  result: ReportResult;
+  onPage: (page: number) => void;
+  onOpenDay?: () => void;
+}) {
   if (!result.rows.length) return <p className="rp-empty">با این فیلترها رکوردی پیدا نشد.</p>;
   return (
     <>
@@ -142,7 +150,13 @@ export function ResultTable({ result, onPage }: { result: ReportResult; onPage: 
                     data-field={result.columns[position].key}
                   >
                     {position === 0 && row.link ? (
-                      <Link to={row.link}>{displayCell(row.cells[position], column.type)}</Link>
+                      <Link
+                        to={row.link}
+                        state={{ fromReports: true }}
+                        onClick={row.link.startsWith("/daily-report?") ? onOpenDay : undefined}
+                      >
+                        {displayCell(row.cells[position], column.type)}
+                      </Link>
                     ) : (
                       displayCell(row.cells[position], column.type)
                     )}

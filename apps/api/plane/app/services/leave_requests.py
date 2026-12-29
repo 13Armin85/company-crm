@@ -1039,7 +1039,9 @@ def ensure_absence(row, actor):
         if "starts_at" in getattr(exc, "message_dict", {}):
             raise ValidationError("این مرخصی با عدم حضور ثبت‌شدهٔ دیگری هم‌پوشانی دارد و قابل تأیید نهایی نیست.")
         raise ValidationError("ثبت عدم حضور برای این درخواست ممکن نشد.")
-    absence.save()
+    from .ticket_clock import save_leave_absence
+
+    save_leave_absence(absence, actor)
     if row.absence_id != absence.id:
         row.absence = absence
         row.save(update_fields=["absence", "updated_at"])
@@ -1061,8 +1063,10 @@ def release_absence(row, actor, now=None):
     absence = UserAbsence.objects.select_for_update().get(id=row.absence_id)
     if absence.status != UserAbsence.Status.SCHEDULED:
         return False
+    from .ticket_clock import save_leave_absence
+
     absence.status = UserAbsence.Status.CANCELLED
-    absence.save(update_fields=["status", "updated_at"])
+    save_leave_absence(absence, actor)
     _audit(row, actor, "leave.absence_cancelled", {"absence_id": str(absence.id)}, {"status": absence.status})
     return True
 

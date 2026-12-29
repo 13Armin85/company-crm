@@ -22,16 +22,25 @@ import { Avatar, IssueActionsMenu, PriorityBadge } from "./components";
 import type { Issue, Member, Project, ProjectState, Status } from "./types";
 import { statusFa, toFa } from "./utils";
 import { WORK_STATUS_LABELS, WORK_STATUS_UI } from "./work-statuses";
-import { kanbanStatusCode } from "./kanban-statuses";
+import { KANBAN_STATUS_CODES, kanbanStatusCode } from "./kanban-statuses";
+import type { KanbanStatusCode } from "./kanban-statuses";
 import { UnreadNoteDot } from "./engine/note-read-state";
 
-export const ISSUE_STATUS_COLUMNS = [
-  { id: "todo", color: "#9ca3af" },
-  { id: "queued", color: "#f59e0b" },
-  { id: "in_progress", color: "#3b82f6" },
-  { id: "done", color: "#10b981" },
-  { id: "merged", color: "#14b8a6" },
-];
+const STATUS_COLORS: Partial<Record<(typeof KANBAN_STATUS_CODES)[number], string>> = {
+  queued: "#f59e0b",
+  in_progress: "#3b82f6",
+  done: "#10b981",
+  merged: "#14b8a6",
+  testing: "#8b5cf6",
+  test_passed: "#059669",
+  test_failed: "#dc2626",
+  initial_review: "#6366f1",
+};
+
+export const ISSUE_STATUS_COLUMNS = KANBAN_STATUS_CODES.map((id) => ({
+  id,
+  color: STATUS_COLORS[id] ?? "#9ca3af",
+}));
 
 export const statusFromDropTarget = (id: UniqueIdentifier | undefined): Status | undefined =>
   ISSUE_STATUS_COLUMNS.some((column) => column.id === id) ? WORK_STATUS_UI[String(id)] : undefined;
@@ -47,8 +56,12 @@ const issueTitle = (id: UniqueIdentifier, issues: Issue[]) =>
 const columnTitle = (id: UniqueIdentifier | undefined, columns: { id: string; title: string }[]) =>
   `«${columns.find((column) => column.id === id)?.title || "ستون"}»`;
 
-export const kanbanColumns = (states?: ProjectState[]) =>
+export const kanbanColumns = (
+  states?: ProjectState[],
+  statusCodes: readonly KanbanStatusCode[] = KANBAN_STATUS_CODES
+) =>
   ISSUE_STATUS_COLUMNS.flatMap((column) => {
+    if (!statusCodes.includes(column.id)) return [];
     const title = WORK_STATUS_LABELS[column.id];
     const state = states?.find((item) => kanbanStatusCode(item.semanticCode || item.name) === column.id);
     if (states?.length && !state) return [];
@@ -175,6 +188,7 @@ function KanbanCard({
 
       <h3>
         <UnreadNoteDot unread={issue.hasUnreadNotes} /> {issue.name}
+        {issue.recordedAfterWork && <small className="ticket-work-label">ثبت پس‌از انجام</small>}
       </h3>
       <TicketDeadlineBadge badge={issue.deadline ?? undefined} />
       <p className="issue-people">
@@ -265,6 +279,7 @@ function KanbanColumn({
 
 export function IssueKanbanBoard({
   issues,
+  statusCodes,
   project,
   transferPresentation = "menu",
   onStatusChange,
@@ -277,6 +292,7 @@ export function IssueKanbanBoard({
   allowTransfer = false,
 }: {
   issues: Issue[];
+  statusCodes?: readonly KanbanStatusCode[];
   project?: Project;
   transferPresentation?: "inline" | "menu";
   onStatusChange: (issue: Issue, status: Status, nativeValue?: string) => void;
@@ -291,7 +307,7 @@ export function IssueKanbanBoard({
   const { data: user } = useCurrentUser();
   const { data: access } = useWorkspaceAccess();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
-  const columns = kanbanColumns(project ? states : undefined);
+  const columns = kanbanColumns(project ? states : undefined, statusCodes);
   const [moving, setMoving] = useState<Issue | null>(null);
   const dragStart = ({ active }: DragStartEvent) => setMoving((active.data.current?.issue as Issue) ?? null);
   const dragEnd = ({ active, over }: DragEndEvent) => {

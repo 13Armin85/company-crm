@@ -32,6 +32,7 @@ DEFAULT_TICKET_TYPES = (
 PHONE_REASON_FIELD = "ticket_phone_reason"
 PHONE_START_FIELD = "ticket_phone_started_at"
 PHONE_END_FIELD = "ticket_phone_ended_at"
+TICKET_DATE_FIELD = "ticket_call_date"
 PHONE_DATE_FIELD = "ticket_phone_date"
 PHONE_FROM_FIELD = "ticket_phone_from"
 PHONE_TO_FIELD = "ticket_phone_to"
@@ -75,6 +76,11 @@ def ensure_phone_ticket_reason(workspace, subtype):
             code=code,
             defaults={"title": title, "kind": "datetime", "config": {"required": True}},
         )
+    FieldDefinition.objects.get_or_create(
+        workspace=workspace,
+        code=TICKET_DATE_FIELD,
+        defaults={"title": "تاریخ تیکت", "kind": "date", "config": {"default_dynamic": "today"}},
+    )
     for code, title, kind in (
         (PHONE_DATE_FIELD, "تاریخ تماس", "date"),
         (PHONE_FROM_FIELD, "از ساعت", "time"),

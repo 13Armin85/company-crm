@@ -29,6 +29,19 @@ export interface WorkflowStep {
   pause?: Partial<Record<PauseKind, boolean>>;
   reminder?: { type: "percent" | "minutes"; value: number } | null;
   absence_policy?: "delegate" | "keep";
+  entry_condition?: Condition | null;
+  field_actions?: WorkflowFieldAction[];
+  ordered_exits?: boolean;
+}
+
+export interface WorkflowFieldAction {
+  id?: string;
+  field: string;
+  phase: "enter" | "exit";
+  mode: "constant" | "actor" | "assignee" | "creator" | "copy" | "today" | "now" | "clear" | "add" | "subtract";
+  value?: import("@plane/ui").FieldValue;
+  source?: string;
+  condition?: Condition | null;
 }
 
 export interface WorkflowTransition {
@@ -40,6 +53,7 @@ export interface WorkflowTransition {
   condition?: Condition | null;
   reason_required?: boolean;
   auto?: boolean;
+  default?: boolean;
 }
 
 export interface WorkflowGraph {
@@ -101,6 +115,8 @@ export interface SimulatedStep {
   target_at: string | null;
   target_text: string;
   transition?: { code: string; label: string; auto: boolean };
+  field_changes?: { field: string; before: unknown; after: unknown; phase: "enter" | "exit" }[];
+  conditions?: { title: string; matches: boolean }[];
 }
 
 export interface WorkflowMeta {
@@ -432,7 +448,14 @@ export const useValidateWorkflow = () => {
 export const useSimulateWorkflow = () => {
   const slug = useSlug();
   return useMutation({
-    mutationFn: async (payload: { id: string; graph: WorkflowGraph; values: object; subject?: string }) =>
+    mutationFn: async (payload: {
+      id: string;
+      graph: WorkflowGraph;
+      values: object;
+      subject?: string;
+      ticket?: string;
+      from_step?: string;
+    }) =>
       (await api.post(`${base(slug)}versions/${payload.id}/simulate/`, payload)).data as {
         issues: ValidationIssue[];
         path: SimulatedStep[];

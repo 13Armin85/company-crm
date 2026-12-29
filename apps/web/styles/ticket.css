@@ -322,6 +322,67 @@
   align-items: center;
   gap: 6px;
 }
+
+.create-modal.ticket-work-modal {
+  width: min(52rem, calc(100vw - 2rem));
+  max-width: 52rem;
+}
+
+.ticket-work-period {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.ticket-work-period-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.75rem;
+}
+
+.ticket-work-row-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.ticket-work-period .ticket-work-midnight {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ticket-work-label {
+  display: inline-block;
+  margin-inline: 0.4rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.workflow-field-action {
+  margin-block: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.workflow-orderable-transition {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.workflow-orderable-transition > fieldset {
+  flex: 1;
+  min-width: 0;
+}
+
+.issue-action-item small {
+  white-space: normal;
+}
 .ticket-preview {
   display: grid;
   gap: 4px;

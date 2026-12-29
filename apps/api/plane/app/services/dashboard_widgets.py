@@ -336,22 +336,15 @@ def widget_data(widget, request, workspace):
                 for column in query.spec["columns"]
             ],
         }
+    from .task_visibility import current_assignee_q
+
     if kind == "my-work":
         if entity.code != "ticket":
             raise ValidationError("فهرست کارهای من به موجودیت کارها نیاز دارد.")
         size = min(30, max(1, int(config.get("rows", 8))))
         from .ticket_core import open_q
 
-        # One status mapping (ticket 5, ن۶): "open" = not in the done category.
-        issues = (
-            _ticket_rows(query)
-            .filter(
-                Q(assignee=request.user)
-                | Q(issue_assignee__assignee=request.user, issue_assignee__deleted_at__isnull=True)
-            )
-            .filter(open_q())
-            .distinct()
-        )
+        issues = _ticket_rows(query).filter(current_assignee_q([request.user.id]), open_q()).distinct()
         count = issues.count()
         ordered_ids = list(
             issues.annotate(
@@ -379,7 +372,7 @@ def widget_data(widget, request, workspace):
         size = min(30, max(1, int(config.get("rows", 8))))
         pending = (
             _ticket_rows(query)
-            .filter(Q(assignee=request.user) | Q(issue_assignee__assignee=request.user))
+            .filter(current_assignee_q([request.user.id]))
             .filter(Q(project__isnull=True, status="review") | Q(project__isnull=False, state__semantic_code="review"))
             .distinct()
         )

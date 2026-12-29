@@ -45,6 +45,8 @@ import { stateNameFa } from "../issue-status";
 import { Button, Skeleton } from "../components";
 import { RelatedRecords } from "../engine/related-records";
 import { TicketHeader, TicketTabs } from "./ticket-header";
+import { WorkCompletionDialog } from "./work-completion";
+import type { RecordedWork, WorkPeriod } from "../api/ticket";
 import { PortalTab } from "./portal-tab";
 import type { HeaderAction, TicketMenuAction, TicketTab } from "./ticket-header";
 import { api, useSlug } from "../api/client";
@@ -1180,7 +1182,14 @@ const EVENT_GLYPHS: Record<string, LucideIcon> = {
   contact: Phone,
   lifecycle: CheckCircle2,
   fields: PenLine,
+  work: Clock,
 };
+
+function describeWorkPeriod(value: unknown) {
+  const row = value as WorkPeriod | null;
+  if (!row?.date) return "—";
+  return `${persianDate(row.date, { year: "numeric" })}، ${faDigits(row.from)} تا ${faDigits(row.to)}، ${formatWorkingMinutes(row.seconds / 60)}، ${row.performer}${row.note ? `، ${row.note}` : ""}`;
+}
 
 export function TicketHistory({ id, inTab = false }: { id: string; inTab?: boolean }) {
   const [kind, setKind] = useState("");
@@ -1265,6 +1274,38 @@ export function TicketHistory({ id, inTab = false }: { id: string; inTab?: boole
                   {referredStatus && (
                     <span className="ticket-event-change">وضعیت پس از ارجاع: {stateNameFa(referredStatus)}</span>
                   )}
+                  {event.type === "ticket.work_segment" && (
+                    <span className="ticket-event-change">
+                      {event.before ? `${describeWorkPeriod(event.before)} ← ` : ""}
+                      {describeWorkPeriod(event.after)}
+                    </span>
+                  )}
+                  {(event.type === "ticket.work_recorded" || event.type === "ticket.work_corrected") && (
+                    <span className="ticket-event-change">
+                      مجموع: {formatWorkingMinutes((event.after as RecordedWork).seconds / 60)}
+                      {event.type === "ticket.work_recorded" &&
+                        `، ${stateNameFa(String((event.before as { status?: string })?.status ?? ""))} ← انجام شده`}
+                    </span>
+                  )}
+                  {event.type === "ticket.work_recorded" &&
+                    (event.after as RecordedWork).previous_timer_seconds != null && (
+                      <span className="ticket-event-change">
+                        مدت تایمر پیش از ثبت:{" "}
+                        {formatWorkingMinutes((event.after as RecordedWork).previous_timer_seconds! / 60)} · اختلاف با
+                        مدت ثبت‌شده:{" "}
+                        {formatWorkingMinutes(
+                          Math.abs(
+                            (event.after as RecordedWork).seconds -
+                              (event.after as RecordedWork).previous_timer_seconds!
+                          ) / 60
+                        )}
+                      </span>
+                    )}
+                  {event.type === "workflow.field_changed" && (
+                    <span className="ticket-event-change">
+                      {before} ← {after}
+                    </span>
+                  )}
                   {event.reason && <span className="ticket-event-reason">دلیل: {plainText(event.reason)}</span>}
                 </div>
               </li>
@@ -1286,6 +1327,7 @@ type Open =
   | { kind: "contact" }
   | { kind: "refer"; mode: "refer" | "forward" | "reject"; withDeadline?: boolean }
   | { kind: "parent" }
+  | { kind: "completion"; correct: boolean }
   | null;
 
 function ReferralList({ card }: { card: TicketCard }) {
@@ -1396,6 +1438,25 @@ export function TicketCorePanel({
       </div>
     );
   const data = card.data;
+  const recorded = data.completion?.work;
+  const completionActions: TicketMenuAction[] = data.completion
+    ? [
+        {
+          label: "ثبت انجام کار",
+          disabled: !data.completion.can_record,
+          why: data.completion.why,
+          onClick: () => setOpen({ kind: "completion", correct: false }),
+        },
+        ...(data.completion.can_correct
+          ? [
+              {
+                label: "اصلاح ردیف‌های انجام کار",
+                onClick: () => setOpen({ kind: "completion", correct: true }),
+              },
+            ]
+          : []),
+      ]
+    : [];
   const close = () => setOpen(null);
   const selectAction = (action: HeaderAction) =>
     setOpen(
@@ -1409,7 +1470,7 @@ export function TicketCorePanel({
       page={Boolean(page)}
       onAction={selectAction}
       onEdit={page?.onEdit}
-      extraActions={page?.actions}
+      extraActions={[...completionActions, ...(page?.actions ?? [])]}
       extraFacts={page?.facts}
     />
   );
@@ -1419,7 +1480,13 @@ export function TicketCorePanel({
         <h3>زمان تماس تلفنی</h3>
       </header>
       <div className="ticket-target-overview">
-        <span>تاریخ: {data.phone_period.date ? persianDate(data.phone_period.date) : "ثبت نشده"}</span>
+        <span>
+          تاریخ تیکت{" "}
+          {data.phone_period.ticket_date
+            ? persianDate(data.phone_period.ticket_date, { year: "numeric" })
+            : "تاریخ ثبت نشده"}
+        </span>
+        <span>تاریخ تماس: {data.phone_period.date ? persianDate(data.phone_period.date) : "ثبت نشده"}</span>
         <span>
           از ساعت {data.phone_period.from || "—"} تا ساعت {data.phone_period.to || "—"}
         </span>
@@ -1481,6 +1548,21 @@ export function TicketCorePanel({
   );
   return (
     <div className={`ticket-core${page ? " ticket-core-page" : ""}`}>
+      {recorded && (
+        <section className="ticket-card" aria-label="زمان ثبت انجام کار">
+          {recorded.late && <strong>ثبت پس‌از انجام</strong>}
+          <p>
+            زمان واقعی انجام: {persianMoment(recorded.started_at)} تا {persianMoment(recorded.ended_at)}
+          </p>
+          <p>مدت کاری خالص: {formatWorkingMinutes(recorded.seconds / 60)}</p>
+          <p>
+            زمان ساخت تیکت: {persianMoment(recorded.created_at)} · زمان ثبت انجام کار:{" "}
+            {persianMoment(recorded.recorded_at)}
+          </p>
+          {recorded.late_seconds > 0 && <p>دیرکرد: {formatWorkingMinutes(recorded.late_seconds / 60)}</p>}
+          {recorded.workflow_message && <p>{recorded.workflow_message}</p>}
+        </section>
+      )}
       {page ? (
         <>
           <section className="ticket-at-a-glance" aria-label="خلاصه تیکت">
@@ -1510,6 +1592,7 @@ export function TicketCorePanel({
         <ReferDialog id={id} card={data} mode={open.mode} withDeadline={open.withDeadline} onClose={close} />
       )}
       {open?.kind === "parent" && <ParentDialog id={id} card={data} onClose={close} />}
+      {open?.kind === "completion" && <WorkCompletionDialog id={id} correct={open.correct} onClose={close} />}
     </div>
   );
 }

@@ -200,6 +200,7 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
     target_at = models.DateTimeField(null=True, blank=True, db_index=True)
     # {"source": person|team|company|exception, "source_id": ..., "user_id": ...}
     target_calendar = models.JSONField(default=dict, blank=True)
+    recorded_work = models.JSONField(default=dict, db_default={}, blank=True, editable=False)
     # Ticket 7: customer portal. The submitting portal account (never a fake internal
     # ``created_by``) and the triage stage of a portal request ("" for internal tickets).
     portal_account = models.ForeignKey(

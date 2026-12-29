@@ -428,14 +428,14 @@ def item_payload(item, labels):
             if item.start_time and item.end_time else item.worked_seconds / 60 if item.worked_seconds is not None else None
         ),
         "source_kind": item.source_kind,
-        "source_id": item.source_id,
+        "source_id": "" if issue and issue.get("hidden") else item.source_id,
         "position": item.position,
         "recorded_at": item.created_at.isoformat(),
         "recorded_by": str(item.created_by_id) if item.created_by_id else None,
     }
 
 
-def visible_report_items(workspace, viewer, items, request=None, *, author=False):
+def visible_report_items(workspace, viewer, items, request=None, *, author=False, report_reader=False):
     from .project_visibility import visible_projects
     from .work_calendar_actions import visible_events
 
@@ -467,7 +467,8 @@ def visible_report_items(workspace, viewer, items, request=None, *, author=False
     } if event_ids else set()
     visible = [
         item for item in items
-        if (not item.issue_id or item.issue_id in labels)
+        # A scoped daily report grants its saved narrative, never the linked ticket.
+        if (report_reader or not item.issue_id or item.issue_id in labels)
         and (not item.project_id or item.project_id in allowed_projects)
         and (item.source_kind != "event" or item.source_id in allowed_events)
     ]
@@ -572,6 +573,7 @@ REQUIREMENT_TEXT = {
 
 def day_payload(workspace, viewer, target, day, request=None, now=None):
     from .work_calendar_actions import visible_events
+    from .ticket_completion import daily_warning, day_totals
 
     now = now or timezone.now()
     zone = calendar_zone(workspace)
@@ -609,8 +611,21 @@ def day_payload(workspace, viewer, target, day, request=None, now=None):
     ).first()
     report = get_report(workspace, target, day)
     items = list(report.items.select_related("project").order_by("kind", "position", "created_at")) if report else []
-    visible_items, labels = visible_report_items(workspace, viewer, items, request, author=viewer.id == target.id)
     submitted = bool(report and report.status == DailyReport.Status.SUBMITTED and items)
+    visible_items, labels = visible_report_items(
+        workspace, viewer, items, request, author=viewer.id == target.id,
+        report_reader=submitted and viewer.id != target.id,
+    )
+    manual = day_totals(workspace, target, day)
+    _refresh_recorded_items(items, target.id, day, dict(
+        Issue.objects.filter(pk__in={item.issue_id for item in items if item.issue_id}, workspace=workspace)
+        .exclude(recorded_work={}).values_list("pk", "recorded_work")
+    ))
+    work_labels = _ticket_labels(viewer, workspace, manual.keys(), request)
+    recorded_work = [
+        {**work_labels.get(identifier, {"id": None, "number": "", "title": "تیکت خارج از دسترسی شما"}), "seconds": seconds}
+        for identifier, seconds in manual.items()
+    ]
     report_status = DailyReport.Status.SUBMITTED if submitted else DailyReport.Status.DRAFT
     mine = target.id == viewer.id
     need = requirement(schedule, leaves, day, today, zone, [period for _, period in absences])
@@ -631,6 +646,8 @@ def day_payload(workspace, viewer, target, day, request=None, now=None):
         "absences": [absence_payload(row, period, workspace, schedule, can_open_absence) for row, period in absences],
         "requirement": need,
         "requirement_text": REQUIREMENT_TEXT[need],
+        "recorded_work": recorded_work,
+        "recorded_work_warning": bool(recorded_work) and daily_warning(workspace, target, day, sum(manual.values())),
         "events": [
             {
                 "id": str(event.id),
@@ -806,7 +823,9 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
             ).only("source_id", "data")
         }
         from .ticket_work_sessions import day_seconds
+        from .ticket_completion import day_totals
         worked = day_seconds(workspace, actor, day, issue_ids=issue_ids, now=now)
+        manual = day_totals(workspace, actor, day, issue_ids)
         for item in cleaned:
             if not item["issue_id"]:
                 continue
@@ -815,6 +834,9 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
                 if not Issue.objects.filter(pk=item["issue_id"], workspace=workspace, created_by=actor, created_at__gte=start, created_at__lt=min(end,now)).exists():
                     raise ValidationError({"items": "ساخت این تیکت توسط شما در روز انتخاب‌شده ثبت نشده است."})
                 item.update(kind=DailyReportItem.Kind.CREATED, start_time=None, end_time=None, worked_seconds=None, time_source="")
+                continue
+            if item["issue_id"] in manual:
+                item.update(start_time=None, end_time=None, worked_seconds=manual[item["issue_id"]], time_source="recorded")
                 continue
             interval = intervals.get(item["issue_id"])
             if item["kind"] == DailyReportItem.Kind.PHONE and not interval:
@@ -1035,7 +1057,9 @@ def work_options(workspace, actor, query="", request=None, now=None, day=None):
     now = now or timezone.now()
     day = day or local_today(workspace, now)
     from .ticket_work_sessions import day_seconds
+    from .ticket_completion import day_totals
     worked = day_seconds(workspace, actor, day, now=now)
+    manual = day_totals(workspace, actor, day)
     calls_on_day = EntityRecord.objects.filter(
         workspace=workspace, entity__code="ticket",
         subtype__code__in=("ticket-phone", "phone-call"),
@@ -1043,8 +1067,8 @@ def work_options(workspace, actor, query="", request=None, now=None, day=None):
     ).values("source_id")
     rows = (
         Issue.objects.filter(workspace=workspace, is_draft=False, id__in=visible_ticket_ids(actor, workspace, request))
-        .filter(owner_q([actor.id]) | participant_q(actor, workspace))
-        .filter(Q(created_at__lt=_day_bounds(day, calendar_zone(workspace))[1]) | Q(id__in=calls_on_day))
+        .filter(owner_q([actor.id]) | participant_q(actor, workspace) | Q(id__in=manual))
+        .filter(Q(created_at__lt=_day_bounds(day, calendar_zone(workspace))[1]) | Q(id__in=calls_on_day) | Q(id__in=manual))
         .select_related("state", "project")
         .distinct()
     )
@@ -1061,6 +1085,8 @@ def work_options(workspace, actor, query="", request=None, now=None, day=None):
     from .entity_issue_types import report_phone_interval
     phone_intervals = {key: report_phone_interval(record.data, workspace, day) for key,record in records.items()}
     def ticket_time(issue_id):
+        if issue_id in manual:
+            return {"worked_seconds": manual[issue_id], "time_source": "recorded"}
         interval = phone_intervals.get(issue_id) or {}
         if interval:
             starts = datetime.fromisoformat(interval['starts_at'])
@@ -1148,6 +1174,19 @@ def save_templates(workspace, actor, raw, request=None):
 # ---------------------------------------------------------------- team / range statuses (single source)
 
 
+def _refresh_recorded_items(items, user, day, recorded):
+    day_key, user_id = day.isoformat(), str(user)
+    for item in items:
+        if item.kind == DailyReportItem.Kind.CREATED or item.issue_id not in recorded:
+            continue
+        item.worked_seconds = sum(
+            row["seconds"] for row in recorded[item.issue_id]["rows"]
+            if row["date"] == day_key and row["performer_id"] == user_id
+        )
+        item.start_time = item.end_time = None
+        item.time_source = "recorded"
+
+
 def day_statuses(workspace, user_ids, date_from, date_to, now=None, *, include_items=True):
     """Per person and day: status (submitted/late/draft/missing/not_required/off/future).
 
@@ -1168,6 +1207,11 @@ def day_statuses(workspace, user_ids, date_from, date_to, now=None, *, include_i
     if include_items:
         report_query = report_query.prefetch_related("items")
     reports = {(row.user_id, row.work_date): row for row in report_query}
+    recorded = dict(Issue.objects.filter(
+        workspace=workspace, pk__in=DailyReportItem.objects.filter(
+            report_id__in=[report.pk for report in reports.values()], issue_id__isnull=False
+        ).values("issue_id"),
+    ).exclude(recorded_work={}).values_list("pk", "recorded_work")) if include_items and reports else {}
     rows = []
     for user in users:
         day = date_from
@@ -1184,6 +1228,7 @@ def day_statuses(workspace, user_ids, date_from, date_to, now=None, *, include_i
             else:
                 status = "draft" if report else "missing"
             items = [i for i in report.items.all() if i.deleted_at is None] if report and include_items else []
+            _refresh_recorded_items(items, user.id, day, recorded)
             rows.append(
                 {
                     "user": user,

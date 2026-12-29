@@ -27,6 +27,7 @@ FIELDS = {
     "reference",
     "project",
     "ticket_type",
+    "ticket_date",
     "status",
     "priority",
     "deadline",
@@ -194,6 +195,37 @@ def _uuids(values):
         raise ValidationError({"column_filters": "شناسهٔ فیلتر ستون معتبر نیست."})
 
 
+def ticket_date_search(raw):
+    """Match ISO or the same Solar Hijri date rendered in the table."""
+    from datetime import timedelta
+    from .entity_view_export import jalali
+
+    digits = raw.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).replace("/", "-")
+    if not re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", digits):
+        return None
+    year, month, day = map(int, digits.split("-"))
+    try:
+        if year >= 1700:
+            return date(year, month, day).isoformat()
+        if 1200 <= year and 1 <= month <= 12 and 1 <= day <= 31:
+            offset = 31 * (month - 1) - max(month - 7, 0) + day - 1
+            for march in (20, 21, 22):
+                candidate = date(year + 621, 3, march) + timedelta(days=offset)
+                if jalali(candidate) == f"{year:04}/{month:02}/{day:02}":
+                    return candidate.isoformat()
+    except ValueError:
+        return None
+    return None
+
+
+def phone_tickets(workspace):
+    from plane.db.models import EntityRecord
+
+    return EntityRecord.objects.filter(
+        workspace__slug=workspace, entity__code="ticket", subtype__code__in=["ticket-phone", "phone-call"]
+    )
+
+
 def apply_filters(rows, filters, exclude=None, request=None, workspace=None):
     for field, values in filters.items():
         if field == exclude:
@@ -210,6 +242,12 @@ def apply_filters(rows, filters, exclude=None, request=None, workspace=None):
             rows = rows.filter(
                 Q(project_id__in=_uuids(named)) | (Q(project__isnull=True) if EMPTY in values else Q(pk__in=[]))
             )
+        elif field == "ticket_date":
+            dates = phone_tickets(workspace)
+            condition = Q(data__ticket_call_date__in=named)
+            if EMPTY in values:
+                condition |= ~Q(data__has_key="ticket_call_date") | Q(data__ticket_call_date=None)
+            rows = rows.filter(pk__in=dates.filter(condition).values("source_id"))
         elif field == "ticket_type":
             rows = rows.filter(
                 Q(type_id__in=_uuids(named)) | (Q(type__isnull=True) if EMPTY in values else Q(pk__in=[]))
@@ -271,6 +309,24 @@ def apply_filters(rows, filters, exclude=None, request=None, workspace=None):
 def column_options(rows, field, request, workspace=None):
     if field not in FIELDS and not engine_field(field):
         raise ValidationError({"options_for": "این ستون فیلتر ندارد."})
+    if field == "ticket_date":
+        from .entity_view_export import jalali
+
+        dates = phone_tickets(workspace).filter(source_id__in=rows.values("pk")).order_by()
+        term = request.query_params.get("options_q", "").strip()[:100]
+        options = []
+        for value in dates.values_list("data__ticket_call_date", flat=True).distinct():
+            label = jalali(date.fromisoformat(value)) if value else "تاریخ ثبت نشده"
+            if term in label or term in (value or ""):
+                options.append({"id": value or EMPTY, "label": label})
+        options.sort(key=lambda option: option["id"], reverse=True)
+        try:
+            page = int(request.query_params.get("options_page", 1))
+            if not 1 <= page <= 100000:
+                raise ValueError()
+        except ValueError:
+            raise ValidationError({"options_page": "شماره صفحه معتبر نیست."})
+        return {"options": options[(page - 1) * 100:page * 100], "more": len(options) > page * 100, "page": page}
     if field == "status":
         # A status is a catalog choice, independent of rows, active tab or page.
         term = request.query_params.get("options_q", "").strip()[:100]

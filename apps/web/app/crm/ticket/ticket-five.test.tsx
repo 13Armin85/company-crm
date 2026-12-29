@@ -31,6 +31,7 @@ import {
 import { TicketRecordWorkspace } from "../engine/ticket-record-workspace";
 import { isUnassignedEntry } from "../role-queue-model";
 import { ticketActionPermissions } from "../access/permission-map";
+import { WorkCompletionMenuItem } from "./work-completion";
 
 const noop = () => undefined;
 
@@ -110,6 +111,57 @@ function withClient(node: ReactNode, seed?: (client: QueryClient) => void) {
 }
 
 describe("concise ticket history", () => {
+  it("keeps unavailable work completion visible with the server reason", () => {
+    const html = withClient(<WorkCompletionMenuItem id="closed-ticket" select={noop} />, (client) => {
+      client.setQueryData(["ticket-completion", "", "closed-ticket"], {
+        can_record: false,
+        can_correct: false,
+        why: "این تیکت بسته شده است.",
+      });
+    });
+    expect(html).toContain("ثبت انجام کار");
+    expect(html).toContain("این تیکت بسته شده است.");
+    expect(html).toContain('disabled=""');
+  });
+
+  it("shows logged periods and workflow changes in the ticket timeline", () => {
+    const html = withClient(<TicketHistory id="recorded-ticket" />, (client) => {
+      const event = { before: null, reason: "", actor: "علی", created_at: null, metadata: {} };
+      client.setQueryData(
+        ["ticket-history", "", "recorded-ticket", ""],
+        [
+          {
+            ...event,
+            id: "segment",
+            field: "",
+            kind: "work",
+            type: "ticket.work_segment",
+            after: {
+              date: "2027-01-09",
+              from: "08:00",
+              to: "10:00",
+              seconds: 7200,
+              performer: "رضا",
+              note: "رفع اشکال",
+            },
+          },
+          {
+            ...event,
+            id: "workflow",
+            field: "title",
+            kind: "fields",
+            type: "workflow.field_changed",
+            before: "عنوان قبلی",
+            after: "عنوان جدید",
+            metadata: { workflow_step_title: "انجام شده", field_title: "عنوان" },
+          },
+        ]
+      );
+    });
+    for (const text of ["بازهٔ کاری", "رضا", "رفع اشکال", "گردش‌کار", "عنوان قبلی", "عنوان جدید"]) {
+      expect(html).toContain(text);
+    }
+  });
   it("shows creation actor, every referral and actual status changes without initial-value noise", () => {
     const event = { field: "", before: null, after: null, reason: "", actor: "علی", created_at: null, metadata: {} };
     const html = withClient(<TicketHistory id="history-ticket" />, (client) => {
@@ -625,6 +677,7 @@ describe("status categories (ن۶)", () => {
       blocked: "in_progress",
       done: "done",
       merged: "done",
+      initial_review: "in_progress",
       testing: "in_progress",
       test_failed: "in_progress",
       test_passed: "done",

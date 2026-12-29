@@ -15,7 +15,7 @@ from plane.db.models import UserAbsence, WorkEvent, WorkEventParticipant, WorkHo
 @receiver(post_save, sender=WorkHoliday)
 @receiver(post_delete, sender=WorkHoliday)
 def availability_changed(sender, instance, raw=False, **kwargs):
-    if raw:
+    if raw or (sender == UserAbsence and getattr(instance, "_preserve_ticket_deadlines", False)):
         return
     from plane.app.services.ticket_clock import refresh_deadlines
     from plane.db.models import Workspace

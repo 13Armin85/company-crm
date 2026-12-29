@@ -20,7 +20,7 @@ from plane.app.services.access_control import has_permission
 from plane.app.services.table_filters import UNASSIGNED, WORKSPACE_TASKS, deadline_q, parse_day, status_q
 from plane.app.services.table_page import count_by_filters, list_values, normalize, paginate
 from plane.app.services.task_policy import is_workspace_administrator
-from plane.app.services.task_visibility import visible_issues, personal_issue_q
+from plane.app.services.task_visibility import visible_issues, personal_issue_q, current_assignee_q
 from plane.app.views.base import BaseAPIView
 from plane.app.services.work_table_serialization import serialize_work_rows
 from plane.app.services.work_groups import filter_work_group, filter_ticket_types
@@ -239,7 +239,9 @@ class TaskTableEndpoint(BaseAPIView):
                 "all": Q(),
                 "in_progress": in_progress,
                 "referred": Q(pk__in=all_referred_ids),
-                "unreferred": ~Q(pk__in=all_referred_ids),
+                "unreferred": (
+                    current_assignee_q([user.id]) if view == "mine" else ~Q(pk__in=all_referred_ids)
+                ),
                 "active": ~closed,
                 "overdue": ~closed
                 & (
@@ -330,7 +332,14 @@ class TaskTableEndpoint(BaseAPIView):
             rows = rows.filter(query)
         rows = rows.filter(deadline_q(request, "target_date", completed=DONE))
         if search:
-            rows = rows.filter(pk__in=rows.filter(_search(search)).values("pk"))
+            from plane.app.services.work_table_columns import phone_tickets, ticket_date_search
+
+            query = _search(search)
+            selected = ticket_date_search(search)
+            if selected:
+                dates = phone_tickets(slug).filter(data__ticket_call_date=selected)
+                query |= Q(pk__in=dates.values("source_id"))
+            rows = rows.filter(pk__in=rows.filter(query).values("pk"))
         rows = performance_call(
             request,
             "filtering",

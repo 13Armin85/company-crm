@@ -119,11 +119,15 @@ def visible_ticket_ids(viewer, workspace, request=None):
     return visible_issues(rows, viewer, workspace.slug, request=request).values("id")
 
 
-def ticket_rows(viewer, workspace, scope, request=None):
+def ticket_rows(viewer, workspace, scope, request=None, *, assignees_only=False):
     """Tickets visible to the viewer and owned by a person in scope (never wider than either)."""
     rows = Issue.objects.filter(
         workspace=workspace, is_draft=False, id__in=visible_ticket_ids(viewer, workspace, request)
     )
+    if assignees_only:
+        from .task_visibility import current_assignee_q
+
+        return (rows if scope.all_people else rows.filter(current_assignee_q(scope.user_ids))).distinct()
     # Portal submissions may have neither a staff creator nor an assignee yet. Report.ViewAll
     # includes that queue, while ticket visibility still limits the result.
     from .assistant_policy import personal

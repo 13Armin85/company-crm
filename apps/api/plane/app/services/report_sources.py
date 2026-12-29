@@ -285,8 +285,8 @@ def _related(workspace, viewer, issue_ids, codes, request):
     return result
 
 
-def _tickets(ctx, date_field=None):
-    rows = ticket_rows(ctx.viewer, ctx.workspace, ctx.scope, ctx.request)
+def _tickets(ctx, date_field=None, *, assignees_only=False):
+    rows = ticket_rows(ctx.viewer, ctx.workspace, ctx.scope, ctx.request, assignees_only=assignees_only)
     if date_field and ctx.date_from:
         start, end = ctx.moment_range()
         rows = rows.filter(**{f"{date_field}__gte": start, f"{date_field}__lt": end})
@@ -299,13 +299,37 @@ def _tickets(ctx, date_field=None):
 CATEGORY_CHOICES = dict(CATEGORY_TITLES)
 KIND_CHOICES = {"standalone": "تیکت / کار مستقل", "project": "کار پروژه"}
 PRIORITY_CHOICES = {"urgent": "فوری", "high": "زیاد", "medium": "متوسط", "low": "کم", "none": "بدون اولویت"}
+RECORDING_CHOICES = {"normal": "عادی", "after_work": "ثبت پس‌از انجام"}
+
+
+def _recorded_times(issue):
+    work = issue.recorded_work
+    return {
+        "recording_type": "after_work" if work.get("late") else "normal",
+        "work_started_at": datetime.fromisoformat(work["started_at"]) if work else issue.target_started_at,
+        "work_ended_at": datetime.fromisoformat(work["ended_at"]) if work else issue.completed_at,
+        "work_recorded_at": datetime.fromisoformat(work["recorded_at"]) if work else None,
+        "ticket_registered_at": issue.created_at,
+        "work_minutes": work["seconds"] / 60 if work else None,
+    }
+
+
+def _recorded_fields():
+    return [
+        Field("recording_type", "نوع ثبت", "choice", choices=RECORDING_CHOICES, group=True),
+        Field("work_started_at", "شروع واقعی انجام", "datetime"),
+        Field("work_ended_at", "پایان واقعی انجام", "datetime"),
+        Field("work_recorded_at", "زمان ثبت انجام کار در سیستم", "datetime"),
+        Field("ticket_registered_at", "زمان ساخت تیکت در سیستم", "datetime"),
+        Field("work_minutes", "مدت کاری خالص (دقیقه)", "number", agg=True),
+    ]
 
 
 # ---------------------------------------------------------------- 1. my_work
 
 
 def build_my_work(ctx):
-    issues = ctx.cap(_tickets(ctx, "updated_at"))
+    issues = ctx.cap(_tickets(ctx, "updated_at", assignees_only=True))
     ids = [i.id for i in issues]
     numbers, people, lookup = _ticket_numbers(ctx.workspace, ids), _assignees(ids), _status_titles(ctx.workspace)
     customers = _related(ctx.workspace, ctx.viewer, ids, ["customer"], ctx.request)
@@ -332,7 +356,9 @@ def build_my_work(ctx):
                 "completed_at": issue.completed_at,
                 "updated_at": issue.updated_at,
                 "target_at": issue.target_at,
+                **_recorded_times(issue),
                 "overdue": bool(
+                    issue.recorded_work.get("late_seconds") if issue.recorded_work else
                     issue.target_at and issue.target_anchor_at and category != DONE and ctx.now > issue.target_at
                 ),
                 "_link": f"/edit/ticket/{issue.id}",
@@ -377,6 +403,7 @@ MY_WORK = Source(
         Field("updated_at", "آخرین تغییر", "datetime"),
         Field("target_at", "موعد", "datetime"),
         Field("overdue", "عقب‌افتاده", "bool", group=True, method="باز و موعد تقویمی گذشته (ticket_core.overdue_q)"),
+        *_recorded_fields(),
     ],
     build=build_my_work,
     default={
@@ -390,6 +417,10 @@ MY_WORK = Source(
             "customer",
             "target_at",
             "updated_at",
+            "recording_type",
+            "work_started_at",
+            "work_ended_at",
+            "work_recorded_at",
         ],
         "filters": [{"field": "category", "op": "ne", "value": "done"}],
         "range": None,
@@ -399,6 +430,56 @@ MY_WORK = Source(
     },
     date_field="updated_at",
     date_label="آخرین تغییر",
+)
+
+
+def build_phone_tickets(ctx):
+    from .work_table_columns import phone_tickets
+
+    records = phone_tickets(ctx.workspace.slug).filter(source_id__in=_tickets(ctx).order_by().values("pk"))
+    if ctx.date_from:
+        records = records.filter(
+            data__ticket_call_date__gte=ctx.date_from.isoformat(), data__ticket_call_date__lte=ctx.date_to.isoformat()
+        )
+    records = ctx.cap(records.order_by("id").values("source_id", "data__ticket_call_date", "number"))
+    tickets = {
+        ticket.id: ticket for ticket in _tickets(ctx).filter(pk__in=[row["source_id"] for row in records])
+    }
+    return [
+        {
+            "ticket_date": date.fromisoformat(row["data__ticket_call_date"]) if row["data__ticket_call_date"] else None,
+            "number": str(row["number"] or issue.sequence_id),
+            "title": issue.name,
+            "project": issue.project.name if issue.project_id else "",
+            **_recorded_times(issue),
+            "_link": f"/edit/ticket/{issue.id}",
+        }
+        for row in records if (issue := tickets.get(row["source_id"]))
+    ]
+
+
+PHONE_TICKETS = Source(
+    code="phone_tickets",
+    title="تیکت‌های تماس تلفنی",
+    description="تماس‌ها بر اساس تاریخ انتخابی تیکت",
+    fields=[
+        Field("ticket_date", "تاریخ تیکت", "date", group=True),
+        Field("number", "شماره", "text"),
+        Field("title", "عنوان", "text"),
+        Field("project", "پروژه", "text", group=True),
+        *_recorded_fields(),
+    ],
+    build=build_phone_tickets,
+    default={
+        "columns": ["ticket_date", "number", "title", "project"],
+        "filters": [],
+        "range": None,
+        "sort": [{"field": "ticket_date", "dir": "desc"}],
+        "group_by": ["ticket_date"],
+        "aggregates": [{"fn": "count"}],
+    },
+    date_field="ticket_date",
+    date_label="تاریخ تیکت",
 )
 
 
@@ -572,10 +653,13 @@ def build_daily_report_items(ctx):
         ctx.viewer, ctx.workspace, "DailyReport.Team.View", request=ctx.request
     ) or has_permission(ctx.viewer, ctx.workspace, "Report.ViewAll", request=ctx.request)
     rows = []
+    seen_work = set()
     for day in statuses:
         report = day["report"]
         for item in day["items"]:
             ticket = ticket_labels.get(item.issue_id)
+            if item.time_source == "recorded" and item.kind != DailyReportItem.Kind.CREATED:
+                seen_work.add((str(day["user"].id), day["date"].isoformat(), item.issue_id))
             rows.append(
                 {
                     "date": day["date"],
@@ -601,13 +685,53 @@ def build_daily_report_items(ctx):
                     "_link": _daily_link(ctx, day["user"].id, day["date"], can_open_team_day),
                 }
             )
+    bounds = [day.isoformat() for day in (ctx.date_from, ctx.date_to)]
+    people_by_id = {str(day["user"].id): day["user"] for day in statuses}
+    status_by_date = {(str(day["user"].id), day["date"].isoformat()): day for day in statuses}
+    recorded = ctx.cap(
+        _tickets(ctx).exclude(recorded_work={})
+        .filter(recorded_work__started_at__lt=(ctx.date_to + timedelta(days=1)).isoformat(),
+                recorded_work__ended_at__gte=bounds[0])
+    )
+    numbers = _ticket_numbers(ctx.workspace, [issue.id for issue in recorded])
+    for issue in recorded:
+        work = issue.recorded_work
+        for segment in work["rows"]:
+            uid, day = segment["performer_id"], segment["date"]
+            if (uid, day, issue.id) in seen_work or (uid, day) not in status_by_date:
+                continue
+            day_row = status_by_date[uid, day]
+            user = people_by_id[uid]
+            number = _number(numbers, issue)
+            rows.append({
+                "date": day_row["date"],
+                "person": _person(user),
+                "unit": units.get(user.id, ""),
+                "status": day_row["status"],
+                "submitted_at": None,
+                "recorded_at": datetime.fromisoformat(work["recorded_at"]),
+                "kind": DailyReportItem.Kind.DONE,
+                "text": segment["note"] or issue.name,
+                "needs_help": False,
+                "ticket": number,
+                "ticket_title": issue.name,
+                "project": issue.project.name if issue.project_id else "",
+                "start_time": segment["from"],
+                "end_time": segment["to"],
+                "duration_minutes": segment["seconds"] / 60,
+                "estimated_minutes": None,
+                "position": None,
+                "_link": _daily_link(ctx, user.id, day_row["date"], can_open_team_day),
+            })
+            if len(rows) > ctx.limit:
+                raise TooLarge()
     return rows
 
 
 DAILY_REPORT_ITEMS = Source(
     code="daily_report_items",
     title="جزئیات گزارش‌های روزانه",
-    description="هر مورد ثبت‌شدهٔ گزارش در یک ردیف؛ متن کامل، نوع، ارتباط با تیکت و پروژه، و وضعیت ثبت.",
+    description="موارد ذخیره‌شدهٔ گزارش و بازه‌های انجام تیکت در روز واقعی کار.",
     fields=[
         Field("date", "تاریخ گزارش", "date", group=True),
         Field("person", "فرد", "person", group=True),
@@ -1439,7 +1563,8 @@ def build_ticket_deadlines(ctx):
         if issue.id not in states:
             continue
         state = states[issue.id]
-        closed_at = issue.completed_at if category_of(issue) == DONE else None
+        actual = _recorded_times(issue)
+        closed_at = actual["work_ended_at"] if category_of(issue) == DONE else None
         delay = 0
         if issue.target_at:
             if closed_at and closed_at > issue.target_at:
@@ -1467,6 +1592,7 @@ def build_ticket_deadlines(ctx):
                 "extensions": ext_count.get(issue.id, 0),
                 "extensions_approved": ext_approved.get(issue.id, 0),
                 "new_target_at": new_target.get(issue.id),
+                **actual,
                 "_link": f"/edit/ticket/{issue.id}",
             }
         )
@@ -1517,6 +1643,7 @@ TICKET_DEADLINES = Source(
         Field("extensions", "تعداد درخواست تمدید", "number", agg=True),
         Field("extensions_approved", "تمدید تأییدشده", "number", agg=True),
         Field("new_target_at", "موعد جدید (پس از تمدید)", "datetime"),
+        *_recorded_fields(),
     ],
     build=build_ticket_deadlines,
     default={
@@ -1635,6 +1762,7 @@ SOURCES = {
     source.code: source
     for source in (
         MY_WORK,
+        PHONE_TICKETS,
         DAILY_REPORTS,
         DAILY_REPORT_ITEMS,
         LEAVE,
@@ -1823,7 +1951,7 @@ def resolve_range(rng, workspace, cap_days, now):
 def cell(item, value, zone):
     """The one display value of a cell; the page and the file export both use it."""
     if value is None or value == "":
-        return ""
+        return "تاریخ ثبت نشده" if item.key == "ticket_date" else ""
     if item.type == "person":
         return value.get("name", "") if isinstance(value, dict) else str(value)
     if item.type == "choice":
@@ -2090,6 +2218,7 @@ def all_rows(workspace, viewer, source, definition, request=None, now=None, limi
 
 
 SOURCE_CONNECTIONS = {
+    "phone_tickets": [("فهرست کارها", "/issues", ("Issue.View",))],
     "my_work": [("فهرست کارها", "/issues", ("Issue.View",)), ("پروژه‌ها", "/projects", ("Project.View",))],
     "daily_reports": [
         ("گزارش روزانه", "/daily-report", ("DailyReport.Submit",)),

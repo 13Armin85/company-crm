@@ -275,7 +275,7 @@ describe("member task pages", () => {
     ] as const) {
       state.tableCalls = [];
       const html = renderPage(element, "/?tab=unreferred");
-      expect(html).toContain("تیکت‌های ارجاع‌نشده");
+      expect(html).toContain(view === "mine" ? "تیکت‌های من" : "تیکت‌های ارجاع‌نشده");
       expect(html).toContain("درگاه و منتظر مشتری");
       expect(html).not.toContain("تمام تیکت‌های ارجاع شده");
       expect(state.tableCalls[0]).toEqual({ view, tab: "unreferred" });
@@ -351,7 +351,7 @@ describe("member task pages", () => {
       for (const item of WORK_LIST_TABS) expect(html).toContain(item.label);
       expect(html).not.toContain('aria-label="فیلترهای آماده تیکت"');
       expect(html).toContain('data-grid-virtual="true"');
-      expect(html).toContain('aria-colcount="13"');
+      expect(html).toContain('aria-colcount="14"');
       expect(html).toContain("مهلت انجام");
       expect(html).toContain("فیلتر");
     } finally {
@@ -424,6 +424,27 @@ describe("member task pages", () => {
     expect(html).not.toContain("kanban-scroll-controls");
     expect(html).not.toContain('aria-label="افزودن کار به');
     expect(html).not.toContain('role="combobox"');
+  });
+  it.each([false, true])("shows the four original work board columns for personal=%s", (personal) => {
+    state.admin = true;
+    state.issues.push(task("in-testing", { statusCode: "testing" }));
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (key.startsWith("crm:work-filters:v1:") ? '{"view":"board"}' : null),
+    });
+    try {
+      const html = renderPage(personal ? <MyWorkPage /> : <IssuesPage />);
+      expect(Array.from(html.matchAll(/data-status="([^"]+)"/g), (match) => match[1])).toEqual([
+        "todo",
+        "queued",
+        "in_progress",
+        "done",
+      ]);
+      expect(html).toContain("received-from-manager");
+      expect(html).toContain("historical-completed");
+      expect(html).not.toContain("in-testing");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it.each([false, true])("omits transfer controls from My Work for administrator=%s", (admin) => {
     state.admin = admin;

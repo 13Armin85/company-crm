@@ -48,6 +48,7 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
     end = min(end, now)
     zone = calendar_zone(workspace)
     from .ticket_work_sessions import day_seconds
+    from .ticket_completion import day_totals
 
     worked = day_seconds(workspace, user, day, now=now)
     actions = {key: {"phrases": [], "at": end} for key, seconds in worked.items() if seconds > 0}
@@ -56,6 +57,7 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
         workspace=workspace, event_type="ticket.category_changed", metadata__category_after=DONE,
         created_at__gte=start, created_at__lt=end,
     ).filter(Q(record_id__in=Issue.objects.filter(workspace=workspace).filter(Q(issue_assignee__assignee=user) | Q(assignee=user)).values("id")) | Q(record_id__in=worked))
+    completed = completed.exclude(record_id__in=Issue.objects.filter(workspace=workspace).exclude(recorded_work={}).values("id"))
     for event in completed.only("record_id", "created_at"):
         actions.setdefault(event.record_id, {"phrases": [], "at": event.created_at})
     issues = {
@@ -114,12 +116,13 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
         elif event.record_id not in future_before:
             future_before[event.record_id] = event.metadata.get("category_before")
     result = []
+    manual = day_totals(workspace, user, day, issues)
     for issue_id, entry in actions.items():
         issue = issues.get(issue_id)
         if issue is None:
             continue  # no access any more (or not a ticket): never suggested
         number = numbers.get(issue.id) or f"#{issue.sequence_id}"
-        category = historical.get(issue.id) or future_before.get(issue.id) or category_of(issue)
+        category = DONE if issue.id in manual else historical.get(issue.id) or future_before.get(issue.id) or category_of(issue)
         description = (issue.description_stripped or "").strip()
         # Describe the actual ticket; internal operations never become report text.
         summary = f"{number} «{issue.name}»"
@@ -127,7 +130,7 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
             summary += f" — {description[:1200]}"
         interval = {}
         record = records.get(issue_id)
-        if record and record.data.get("ticket_phone_date"):
+        if record and record.data.get("ticket_phone_date") and issue.id not in manual:
             from .entity_issue_types import report_phone_interval
 
             if record.data["ticket_phone_date"] != day.isoformat():
@@ -156,7 +159,7 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
                 )
                 if interval
                 else worked.get(issue.id, 0),
-                "time_source": "phone" if interval else "timer",
+                "time_source": "phone" if interval else "recorded" if issue.id in manual else "timer",
                 **interval,
             }
         )

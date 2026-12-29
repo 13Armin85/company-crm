@@ -29,6 +29,14 @@ def managed_issue_q(user, workspace, request=None):
     return Q(created_by_id__in=people) | Q(assignee_id__in=people) | Q(pk__in=assigned)
 
 
+def current_assignee_q(user_ids):
+    """Use the standalone foreign key only when no active assignment rows exist."""
+    active = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), deleted_at__isnull=True)
+    return Q(Exists(active.filter(assignee_id__in=user_ids))) | (
+        ~Q(Exists(active)) & Q(assignee_id__in=user_ids)
+    )
+
+
 def personal_issue_q(user, workspace):
     """Current and historical participation, never blanket project/team membership."""
     slug = workspace if isinstance(workspace, str) else workspace.slug

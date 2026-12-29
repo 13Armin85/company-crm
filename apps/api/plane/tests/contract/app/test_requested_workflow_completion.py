@@ -19,7 +19,8 @@ pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 def test_exact_status_catalog_and_terminal_categories(org):
     options = core.status_payload(ticket(org, org["employee"]), org["employee"])["options"]
     assert [option["title"] for option in options] == [title for _, title, _ in WORK_STATUSES]
-    assert len(options) == 15
+    assert len(options) == 16
+    assert "initial_review" in {option["id"] for option in options}
     assert [option["id"] for option in options][5:8] == ["done", "merged", "testing"]
     for code, category in STATUS_CATEGORIES.items():
         item = ticket(org, org["employee"], status=code)
@@ -100,10 +101,15 @@ def test_status_migration_preserves_existing_ticket_and_state_identity(org):
     semantics.backfill(apps, SimpleNamespace(connection=connection))
     merged = import_module("plane.db.migrations.0203_merged_status_and_empty_reports")
     merged.add_merged_status(apps, SimpleNamespace(connection=connection))
+    revision = import_module("plane.db.migrations.0204_ticket_labels_and_phone_date")
+    revision.update_catalog(apps, SimpleNamespace(connection=connection))
+    revision.update_catalog(apps, SimpleNamespace(connection=connection))
     item.refresh_from_db()
     old.refresh_from_db()
     assert item.state_id == old.id and old.name == "در حال انجام"
-    assert list(State.objects.filter(project=project).order_by("sequence").values_list("name", flat=True)) == [title for _, title, _ in WORK_STATUSES]
+    titles = list(State.objects.filter(project=project).order_by("sequence").values_list("name", flat=True))
+    assert sorted(titles) == sorted(title for _, title, _ in WORK_STATUSES)
+    assert titles.index("بررسی اولیه") == titles.index("در انتظار تحلیل") + 1
     assert LookupValue.objects.filter(category__workspace=workspace, category__code="task-status", is_active=True).count() == len(WORK_STATUSES)
 
 

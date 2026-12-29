@@ -84,6 +84,7 @@ SURFACES = {
             "ایجادکنندهٔ تیکت",
             "تاریخ ایجاد تیکت",
             "تاریخ پایان تیکت",
+            "تاریخ تیکت",
             "عملیات",
         ],
     },
@@ -104,6 +105,7 @@ SURFACES = {
             "ایجادکنندهٔ تیکت",
             "تاریخ ایجاد تیکت",
             "تاریخ پایان تیکت",
+            "تاریخ تیکت",
             "عملیات",
         ],
     },
@@ -365,6 +367,10 @@ def configuration(workspace, code):
         columns = definition["columns"]
         position = columns.index("native:پروژه") + 1 if "native:پروژه" in columns else len(columns)
         columns.insert(position, "native:دسته‌بندی تیکت")
+    if code in {"ticket", "task"} and "native:تاریخ تیکت" not in definition["columns"]:
+        columns = definition["columns"]
+        position = columns.index("native:عملیات") if "native:عملیات" in columns else len(columns)
+        columns.insert(position, "native:تاریخ تیکت")
     if "عملیات" in SURFACES[code].get("columns", []):
         # Row operations are controls, not optional data fields in the form layout.
         for layout in [definition, *definition["table_tabs"]]:

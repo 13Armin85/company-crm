@@ -1,7 +1,7 @@
 /** «گزارش روزانه»: one page, four sections, quick entry; leave and calendar are shown read-only. */
 import { toFa } from "../utils";
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
 import {
   BellRing,
   ChevronLeft,
@@ -122,6 +122,8 @@ function TemplatesMenu({ onUse, items }: { onUse: (item: ReportItem) => void; it
 
 export default function DailyReportPage() {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const { data: access, isLoading: accessLoading } = useWorkspaceAccess();
   const meta = useDailyMeta();
   const date = params.get("date") || meta.data?.today || "";
@@ -178,13 +180,16 @@ export default function DailyReportPage() {
     );
   if (!day.data) return <Skeleton rows={6} />;
   const data = day.data;
+  const recordedMinutes = new Intl.NumberFormat("fa-IR");
+  const hiddenWork = data.recorded_work?.filter((row) => !row.id) ?? [];
   const editable = data.can.edit;
+  const lines = editable ? items : (data.report?.items ?? []);
   const hideForm = data.requirement === "not_required" && !data.report && !volunteer;
   const badge = dayBadge(data);
   const go = (next: string) => {
     const copy = new URLSearchParams(params);
     copy.set("date", next);
-    setParams(copy);
+    setParams(copy, { replace: Boolean(location.state?.fromReports), state: location.state });
   };
   const submit = (final: boolean) => {
     const problems = itemErrors(items, true);
@@ -212,6 +217,18 @@ export default function DailyReportPage() {
         description="کارهای انجام‌شده، در حال انجام، مانع‌ها و گام بعدی را سریع ثبت کنید. مرخصی و برنامهٔ تقویم خودکار نمایش داده می‌شود."
         actions={
           <>
+            {location.state?.fromReports ? (
+              <button type="button" className="button button-secondary" onClick={() => navigate(-1)}>
+                بازگشت به گزارش‌ها
+              </button>
+            ) : user ? (
+              <Link
+                className="button button-secondary"
+                to={meta.data?.can.team ? `/daily-report/team?date=${date}` : "/reports"}
+              >
+                بازگشت به گزارش‌ها
+              </Link>
+            ) : null}
             {meta.data?.can.team && (
               <Link className="button button-secondary" to="/daily-report/team">
                 <Users size={16} /> گزارش تیم
@@ -256,8 +273,33 @@ export default function DailyReportPage() {
         {data.report?.is_late && data.report.status === "submitted" && <Pill tone="warning">دیرهنگام</Pill>}
       </div>
       <LeaveBanner leaves={data.leaves} />
+      {Boolean(data.recorded_work?.length) && (
+        <section className="dr-notice" aria-label="زمان ثبت‌شدهٔ انجام تیکت‌ها">
+          <strong>انجام تیکت در این روز</strong>
+          <ul>
+            {data.recorded_work
+              ?.filter((row) => row.id)
+              .map((row) => (
+                <li key={row.id}>
+                  {row.number && `${row.number} · `}
+                  {row.title} · {recordedMinutes.format(row.seconds / 60)} دقیقهٔ کاری
+                </li>
+              ))}
+            {hiddenWork.length > 0 && (
+              <li>
+                تیکت‌های خارج از دسترسی شما ·{" "}
+                {recordedMinutes.format(hiddenWork.reduce((sum, row) => sum + row.seconds, 0) / 60)} دقیقهٔ کاری
+              </li>
+            )}
+          </ul>
+          {data.recorded_work_warning && <p role="status">مجموع مدت خالص ثبت‌شده از ساعت کاری این روز بیشتر است.</p>}
+        </section>
+      )}
       <AbsenceBanner absences={data.absences ?? []} />
       <LockNotice day={data} />
+      {data.report && !data.report.items.length && !data.report.restricted_item_count && (
+        <p className="dr-notice">برای این گزارش توضیحی ثبت نشده است.</p>
+      )}
       {!!data.report?.restricted_item_count && (
         <p className="dr-notice">{toFa(data.report.restricted_item_count)} مورد از گزارش محدودیت دسترسی دارد.</p>
       )}
@@ -327,13 +369,13 @@ export default function DailyReportPage() {
                 {[
                   ...KINDS,
                   ...(["blocker", "next_step"] as const)
-                    .filter((kind) => items.some((item) => item.kind === kind))
+                    .filter((kind) => lines.some((item) => item.kind === kind))
                     .map((code) => ({ code })),
                 ].map((kind) => (
                   <ItemSection
                     key={kind.code}
                     kind={kind.code}
-                    items={itemsOf(items, kind.code)}
+                    items={itemsOf(lines, kind.code)}
                     disabled={!editable}
                     options={options.data}
                     onSearch={setQuery}

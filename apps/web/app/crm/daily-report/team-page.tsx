@@ -1,6 +1,5 @@
 import { SurfaceTable } from "../engine/surface";
 /** «گزارش روزانهٔ تیم»: who has (not) reported, blockers and help requests — only the manager's own scope. */
-import { useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { LifeBuoy, OctagonAlert } from "lucide-react";
 import { useWorkspaceAccess } from "../api";
@@ -58,7 +57,9 @@ export function TeamTable({ team, date }: { team: TeamDay; date: string }) {
           {people.map((row) => (
             <tr key={row.person.id}>
               <td>
-                <Link to={`/daily-report?date=${date}&user=${row.person.id}`}>{row.person.name}</Link>
+                <Link to={`/daily-report?date=${date}&user=${row.person.id}`} state={{ fromReports: true }}>
+                  {row.person.name}
+                </Link>
               </td>
               <td>
                 <Pill tone={DAY_STATUS_TONES[row.status]}>{row.status_label}</Pill>
@@ -139,11 +140,12 @@ export default function DailyReportTeamPage() {
   const { data: access, isLoading } = useWorkspaceAccess();
   const meta = useDailyMeta();
   const [params, setParams] = useSearchParams();
-  const [filter, setFilter] = useState<TeamDayFilter>("all");
+  const filter = GROUPS.find((group) => group.id === params.get("filter"))?.id ?? "all";
+  const page = Math.max(1, Math.min(100000, Math.floor(Number(params.get("page")) || 1)));
   const date = params.get("date") || meta.data?.today || "";
   const paging = useTablePaging("daily-team", [date, filter]);
   const allowed = Boolean(meta.data?.can.team);
-  const team = useTeamDay(date, allowed, { page: paging.page, pageSize: paging.pageSize, filter });
+  const team = useTeamDay(date, allowed, { page, pageSize: paging.pageSize, filter });
   if (isLoading || meta.isLoading) return <Skeleton rows={6} />;
   if (meta.isError)
     return (
@@ -183,7 +185,7 @@ export default function DailyReportTeamPage() {
               className={filter === group.id ? "active" : ""}
               onClick={() => {
                 paging.setPage(1);
-                setFilter(group.id);
+                setParams({ date, filter: group.id });
               }}
             >
               {group.label}
@@ -202,8 +204,11 @@ export default function DailyReportTeamPage() {
           <>
             <TeamResults
               team={team.data}
-              onPage={paging.setPage}
-              onPageSize={paging.setPageSize}
+              onPage={(next) => setParams({ date, filter, page: String(next) })}
+              onPageSize={(size) => {
+                paging.setPageSize(size);
+                setParams({ date, filter });
+              }}
               loading={team.isFetching}
             />
             <p className="dr-muted">

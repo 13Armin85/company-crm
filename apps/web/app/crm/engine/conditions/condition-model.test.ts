@@ -33,6 +33,18 @@ const schemaFor = (...codes: ConditionField[]): EntityFormSchema =>
   ({ fields: codes.map((f) => ({ code: f.code, kind: f.kind })) }) as unknown as EntityFormSchema;
 
 describe("operators per field kind", () => {
+  it("supports ticket workflow ranges, text prefixes, tag sets, and live operands", () => {
+    expect(operatorsFor(field("title", "short_text"), true)).toContain("starts_with");
+    expect(operatorsFor(amount, true)).toContain("between");
+    expect(operatorsFor(tags, true)).toEqual(expect.arrayContaining(["contains_all", "contains_any"]));
+    const rule: Condition = { field: amount.code, op: "between", value: ["2", "6"] };
+    expect(conditionProblems(rule, fields, true)).toEqual([]);
+    expect(matchesCondition(rule, { amount: 5 }, schemaFor(amount))).toBe(true);
+    expect(matchesCondition(rule, { amount: 8 }, schemaFor(amount))).toBe(false);
+    expect(matchesCondition({ field: "title", op: "starts_with", value: "فوری" }, { title: "فوری ـ تماس" })).toBe(true);
+    expect(matchesCondition({ field: "tags", op: "contains_all", value: ["a", "b"] }, { tags: ["a", "b"] })).toBe(true);
+    expect(matchesCondition({ field: "tags", op: "contains_any", value: ["a", "b"] }, { tags: ["c"] })).toBe(false);
+  });
   it("compares a project by its id and maps project status ids consistently", () => {
     expect(operatorsFor(field("project", "relation"))).toEqual(["eq", "ne", "in", "not_in", "empty", "not_empty"]);
     const schema = {

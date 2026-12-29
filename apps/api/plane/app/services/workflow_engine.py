@@ -49,6 +49,7 @@ from .work_calendar import (
     working_minutes_between,
 )
 from .work_calendar_actions import fa_date
+from . import workflow_fields
 
 STEP_TYPES = {"start": "شروع", "normal": "عادی", "approval": "تأیید", "end": "پایان"}
 TRANSITION_KINDS = {
@@ -302,7 +303,8 @@ def steps_of(graph):
 
 
 def transitions_from(graph, step_code):
-    return [row for row in graph.get("transitions", []) if row.get("from") == step_code]
+    rows = [row for row in graph.get("transitions", []) if row.get("from") == step_code]
+    return [row for row in rows if not row.get("default")] + [row for row in rows if row.get("default")]
 
 
 def start_step(graph):
@@ -311,6 +313,8 @@ def start_step(graph):
 
 def entity_fields(entity, subtype=None):
     fields = schema_fields(entity, subtype)[1]
+    if entity.adapter in {"ticket", "task"}:
+        fields.update(deepcopy(workflow_fields.TICKET_FIELDS))
     source = record_source(entity)
     if source is not None and hasattr(source, "fields"):
         fields.update(source.fields(entity))
@@ -709,6 +713,14 @@ def validate_graph(definition, graph):
         if definition.entity.adapter in {"leave_request", "leave"}:
             if message := leave_assignee_problem(step):
                 _issue(issues, message, step=code)
+        if step.get("field_actions") or step.get("entry_condition") or step.get("ordered_exits"):
+            if definition.entity.adapter not in {"ticket", "task"}:
+                _issue(issues, "اقدامات و شروط فیلدی فقط برای تیکت‌ها مجاز است.", step=code)
+            else:
+                try:
+                    workflow_fields.validate_step(step, fields)
+                except (ValidationError, TypeError, KeyError) as exc:
+                    _issue(issues, str(getattr(exc, "detail", "تنظیمات فیلدی مرحله معتبر نیست.")), step=code)
     seen = set()
     outgoing = {code: [] for code in steps}
     for index, row in enumerate(transitions):
@@ -747,6 +759,8 @@ def validate_graph(definition, graph):
         if row.get("condition") is not None:
             try:
                 validate_condition(row["condition"], {**removed_conditions, **fields})
+                if definition.entity.adapter in {"ticket", "task"}:
+                    workflow_fields.validate_rule(row["condition"], {**removed_conditions, **fields})
                 validate_requester_role_condition(row["condition"], definition.workspace)
             except (ValidationError, TypeError, KeyError, AttributeError):
                 missing = sorted(field for field in _safe_fields(row["condition"]) if field not in fields)
@@ -754,6 +768,9 @@ def validate_graph(definition, graph):
                 _issue(issues, f"شرط انتقال «{label}» ناقص یا نامعتبر است{detail}.", transition=code)
         outgoing[row["from"]].append(row)
     for code, step in steps.items():
+        defaults = [row for row in outgoing.get(code, []) if row.get("default")]
+        if len(defaults) > 1 or any(row.get("condition") for row in defaults):
+            _issue(issues, "هر مرحله حداکثر یک خروجی پیش‌فرض بدون شرط دارد.", step=code)
         if step.get("type") != "end" and not outgoing.get(code):
             _issue(
                 issues, f"مرحلهٔ «{step.get('title') or code}» انتقال خروجی ندارد و فرایند در آن گیر می‌کند.", step=code
@@ -884,6 +901,8 @@ def record_values(entity, row, native):
             values = requester_role_values(entity, values, source.subject(native) if native else None)
         return values
     values = all_values(entity, row, native)
+    if entity.adapter in {"ticket", "task"} and native is not None:
+        values.update(workflow_fields.ticket_values(native))
     # Form controls use project state UUIDs; workflow status options use the
     # shared status catalog. Conditions must compare the same representation.
     if entity.adapter in {"ticket", "task"} and getattr(native, "project_id", None) and native.state_id:
@@ -1264,11 +1283,34 @@ def transition_matches(row, values, fields):
     return condition(row.get("condition"), values, fields)
 
 
-def transition_available(instance, row, values):
+def transition_available(instance, row, values, actor=None, now=None):
     fields = entity_fields(instance.entity, instance.definition.subtype)
-    if not _safe_fields(row.get("condition")).issubset(fields):
-        row = form_graph(instance.definition, {"steps": [], "transitions": [row]})["transitions"][0]
-    return transition_matches(row, values, fields)
+    step = steps_of(instance.version.graph).get(row["from"], {})
+    candidates = transitions_from(instance.version.graph, row["from"]) if step.get("ordered_exits") or row.get("default") else [row]
+    live = instance.entity.adapter in {"ticket", "task"} and any(
+        workflow_fields.has_live_operand(edge.get("condition")) for edge in candidates
+    )
+    run = active_run(instance) if live else None
+    assignee = run.assignee if run else None
+    now = now or timezone.now()
+
+    def matches(edge):
+        if not _safe_fields(edge.get("condition")).issubset(fields):
+            edge = form_graph(instance.definition, {"steps": [], "transitions": [edge]})["transitions"][0]
+        effective = {**edge, "condition": workflow_fields.live_rule(
+            edge.get("condition"), values, instance.workspace, actor, assignee, now
+        )} if live else edge
+        return transition_matches(effective, values, fields)
+
+    winner = next((edge for edge in candidates if matches(edge)), None)
+    return bool(winner and winner.get("code") == row.get("code"))
+
+
+def completion_held(instance):
+    if instance.entity.adapter not in {"ticket", "task"} or current_step(instance).get("status_code") != "done":
+        return False
+    decision = instance.decisions.exclude(transition_code="").order_by("-created_at", "-id").first()
+    return bool(decision and decision.to_step == instance.current_step and decision.data.get("trigger") == "ticket.work_recorded")
 
 
 def visited_steps(instance):
@@ -1283,16 +1325,17 @@ def allowed_transitions(instance, step_run, actor, values, now=None):
         return []
     visited = visited_steps(instance)
     source = record_source(instance.entity)
+    held = completion_held(instance)
     result = []
     for row in transitions_from(instance.version.graph, instance.current_step):
-        if row.get("auto"):
+        if row.get("auto") and not held:
             continue
         # The record owns this move (e.g. "sign and submit" of a leave request).
         if source is not None and source.blocks_transition(instance, row):
             continue
         if row.get("kind") == "return" and not return_available(instance, row, visited):
             continue
-        if not transition_available(instance, row, values):
+        if not transition_available(instance, row, values, actor, now):
             continue
         result.append(row)
     return result
@@ -1370,7 +1413,7 @@ def instance_for(entity, record_id, *, active_only=False):
     return rows.order_by("-created_at").first()
 
 
-def step_field_lock(entity, record_id, submitted, old):
+def step_field_lock(entity, record_id, submitted, old, actor=None):
     """Enforce stage field locks; authorized ticket status edits remain independent."""
     if not submitted:
         return {}
@@ -1386,10 +1429,34 @@ def step_field_lock(entity, record_id, submitted, old):
     if not entity.adapter:
         status_codes.add(status_field(entity, version_settings(instance.version)))
     errors = {}
+    fields = entity_fields(entity, instance.definition.subtype)
     for code, value in submitted.items():
         if value == old.get(code):
             continue
         if code in status_codes and manual_ticket_status(entity):
+            candidate_steps = [step for step in steps_of(instance.version.graph).values() if step.get("entry_condition")]
+            if candidate_steps:
+                from plane.utils.work_statuses import state_status_code
+                from plane.db.models import State
+
+                _, native = record_parts(entity, record_id)
+                semantic = value
+                if native and native.project_id:
+                    try:
+                        state = State.objects.filter(project_id=native.project_id, pk=value).first()
+                    except (ValueError, DjangoValidationError):
+                        state = None
+                    semantic = state_status_code(state) if state else value
+                run = active_run(instance)
+                for destination in candidate_steps:
+                    if destination.get("status_code") == semantic:
+                        message = workflow_fields.entry_problem(
+                            destination, {**old, **submitted}, fields, instance.workspace,
+                            actor, run.assignee if run else None, timezone.now(),
+                        )
+                        if message:
+                            errors[code] = message
+                            break
             continue
         if code in status_codes and not status_input_allowed(instance, code, value):
             errors[code] = "وضعیت این رکورد را گردش‌کار تعیین می‌کند؛ از دکمه‌های اقدام گردش‌کار استفاده کنید."
@@ -1505,7 +1572,7 @@ def definition_for(entity, subtype=None, kind=None, *, project_id=None):
 # ---------------------------------------------------------------- dry run
 
 
-def simulate(definition, graph, values, *, subject=None, creator=None, now=None):
+def simulate(definition, graph, values, *, subject=None, creator=None, actor=None, now=None, from_step=None):
     """Walk the graph with sample values without saving anything.
 
     At each step the first automatic transition whose condition holds is taken,
@@ -1532,11 +1599,21 @@ def simulate(definition, graph, values, *, subject=None, creator=None, now=None)
         values = dict(values or {})
     graph = form_graph(definition, graph)
     steps = steps_of(graph)
-    step = start_step(graph)
+    step = steps.get(from_step) if from_step else start_step(graph)
     path, moment, guard = [], now, 0
+    actor = actor or creator
+    previous_assignee = subject
     limit = max(len(steps) * 2, max_auto_steps())
     while step is not None and guard <= limit:
         guard += 1
+        error = workflow_fields.entry_problem(step, values, fields, workspace, actor, previous_assignee, moment)
+        if error:
+            path.append({"step": step["code"], "title": step["title"], "type": step["type"], "error": error})
+            break
+        if definition.entity.adapter in {"ticket", "task"} and step.get("status_code"):
+            for code, field in fields.items():
+                if field["binding"].get("source") in {"work_status", "status", "state_id"}:
+                    values[code] = step["status_code"]
         resolved = resolve_assignee(
             step,
             workspace=workspace,
@@ -1549,6 +1626,14 @@ def simulate(definition, graph, values, *, subject=None, creator=None, now=None)
         target = None
         if step.get("target_minutes") and not resolved["error"]:
             target = target_for(resolved["assignee"], moment, step["target_minutes"], workspace)
+        previous_assignee = resolved["assignee"]
+        changes = []
+        if step.get("field_actions") and not resolved["error"]:
+            for code, before, after in workflow_fields.action_values(
+                step, "enter", values, fields, workspace, actor, previous_assignee, moment
+            ):
+                values[code] = after
+                changes.append({"field": fields[code]["title"], "before": before, "after": after, "phase": "enter"})
         path.append(
             {
                 "step": step["code"],
@@ -1562,13 +1647,25 @@ def simulate(definition, graph, values, *, subject=None, creator=None, now=None)
                 "entered_at": iso(moment, workspace),
                 "target_at": iso(target, workspace),
                 "target_text": fa_moment(target, workspace),
+                "field_changes": changes,
             }
         )
         if step.get("type") == "end" or resolved["error"]:
             break
         rows = transitions_from(graph, step["code"])
-        usable = [row for row in rows if transition_matches(row, values, fields)]
-        chosen = next((row for row in usable if row.get("auto")), None) or next(
+        def matches(row):
+            if definition.entity.adapter not in {"ticket", "task"}:
+                return transition_matches(row, values, fields)
+            resolved_rule = workflow_fields.live_rule(row.get("condition"), values, workspace, actor, previous_assignee, moment)
+            return transition_matches({**row, "condition": resolved_rule}, values, fields)
+
+        usable = [row for row in rows if matches(row)]
+        if any(row.get("default") for row in rows):
+            usable = [row for row in usable if not row.get("default")] or usable
+        path[-1]["conditions"] = [{"title": row.get("label") or row["code"], "matches": row in usable} for row in rows]
+        chosen = (usable[0] if usable else None) if step.get("ordered_exits") else next(
+            (row for row in usable if row.get("auto")), None
+        ) or next(
             (row for row in usable if row.get("kind") in FORWARD_KINDS), None
         )
         if chosen is None:
@@ -1579,6 +1676,12 @@ def simulate(definition, graph, values, *, subject=None, creator=None, now=None)
             "label": chosen.get("label"),
             "auto": bool(chosen.get("auto")),
         }
+        if step.get("field_actions"):
+            for code, before, after in workflow_fields.action_values(
+                step, "exit", values, fields, workspace, actor, previous_assignee, moment
+            ):
+                values[code] = after
+                changes.append({"field": fields[code]["title"], "before": before, "after": after, "phase": "exit"})
         moment = target or moment
         step = steps.get(chosen.get("to"))
     if guard > limit:

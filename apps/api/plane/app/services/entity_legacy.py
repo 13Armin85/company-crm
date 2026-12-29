@@ -259,7 +259,7 @@ def prepare_native_request(request):
     if native is not None:
         from .workflow_engine import step_field_lock
 
-        locked = step_field_lock(entity, native.id, submitted, old)
+        locked = step_field_lock(entity, native.id, submitted, old, request.user)
         if locked:
             raise PermissionDenied(locked)
     values, fields = validate_values(

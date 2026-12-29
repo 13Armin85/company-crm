@@ -2,7 +2,7 @@ import { ScrollableTable } from "@plane/ui";
 /** Workflow designer of one record type: ordered steps and transitions, check, dry run and publish. */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { CompactMultiSelector, SearchableSelect } from "@plane/ui";
+import { CompactMultiSelector, OptionField, SearchableSelect } from "@plane/ui";
 import { CheckCircle2, FlaskConical, Plus, Send, Trash2 } from "lucide-react";
 import {
   useCreateWorkflow,
@@ -29,6 +29,10 @@ import { errorMessage, useWorkspaceAccess } from "../api";
 import { useEngineDefinitions } from "../engine/api";
 import type { FieldDefinition, LookupOptionDefinition } from "../engine/api";
 import { ConditionEditor } from "../engine/rule-editors";
+import { keyedRows, OrderHandle, reorder, WorkflowFieldActions } from "./field-actions";
+import { api, useSlug } from "../api/client";
+import { enginePath } from "../engine/api";
+import type { EnginePage } from "../engine/api";
 import {
   STEP_TYPE_LABELS,
   availableStepCode,
@@ -145,7 +149,22 @@ export function SimulationResult({ path }: { path: SimulatedStep[] }) {
               {row.assignment_reason && <small> ({row.assignment_reason})</small>}
             </td>
             <td>{row.target_text || "—"}</td>
-            <td>{row.transition ? `${row.transition.label}${row.transition.auto ? " (خودکار)" : ""}` : "—"}</td>
+            <td>
+              {row.transition ? `${row.transition.label}${row.transition.auto ? " (خودکار)" : ""}` : "—"}
+              {keyedRows(row.conditions, (check) => check.title).map(({ row: check, key }) => (
+                <p key={key}>
+                  {check.title} · {check.matches ? "شرط برقرار" : "شرط برقرار نیست"}
+                </p>
+              ))}
+              {keyedRows(row.field_changes, (change) => `${change.phase}:${change.field}`).map(
+                ({ row: change, key }) => (
+                  <p key={key}>
+                    {change.phase === "enter" ? "ورود" : "خروج"} · {change.field} · {String(change.before ?? "خالی")} ←{" "}
+                    {String(change.after ?? "خالی")}
+                  </p>
+                )
+              )}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -584,6 +603,7 @@ export function TransitionEditor({
   readOnly,
   onChange,
   onRemove,
+  ticketRules = false,
 }: {
   row: WorkflowTransition;
   graph: WorkflowGraph;
@@ -594,6 +614,7 @@ export function TransitionEditor({
   readOnly: boolean;
   onChange: (next: WorkflowTransition) => void;
   onRemove: () => void;
+  ticketRules?: boolean;
 }) {
   const steps = graph.steps.map((step) => ({ id: step.code, title: `${step.title || step.code} (${step.code})` }));
   const set = (patch: Partial<WorkflowTransition>) => onChange({ ...row, ...patch });
@@ -672,14 +693,29 @@ export function TransitionEditor({
             خودکار انجام شود (وقتی شرط برقرار است)
           </label>
         </div>
-        <ConditionEditor
-          label="فقط وقتی نمایش داده شود که…"
-          description="بدون شرط، این دکمه همیشه در دسترس است."
-          value={row.condition ?? null}
-          fields={fields}
-          lookupValues={lookupValues}
-          onChange={(condition) => set({ condition })}
-        />
+        {ticketRules && (
+          <label className="workflow-check">
+            <input
+              type="checkbox"
+              checked={Boolean(row.default)}
+              onChange={(event) =>
+                set({ default: event.target.checked, condition: event.target.checked ? null : row.condition })
+              }
+            />
+            خروجی پیش‌فرض وقتی هیچ شرطی برقرار نیست
+          </label>
+        )}
+        {!row.default && (
+          <ConditionEditor
+            label="فقط وقتی نمایش داده شود که…"
+            description="بدون شرط، این دکمه همیشه در دسترس است."
+            value={row.condition ?? null}
+            fields={fields}
+            lookupValues={lookupValues}
+            onChange={(condition) => set({ condition })}
+            workflow={ticketRules}
+          />
+        )}
       </Advanced>
     </fieldset>
   );
@@ -981,6 +1017,10 @@ function DefinitionEditor({
   const [pendingStep, setPendingStep] = useState<WorkflowStep | null>(null);
   const [pendingTransitionIndex, setPendingTransitionIndex] = useState<number | null>(null);
   const [sampleSubject, setSampleSubject] = useState("");
+  const [sampleTicket, setSampleTicket] = useState("");
+  const [sampleStep, setSampleStep] = useState("");
+  const slug = useSlug() ?? "";
+  const ticketRules = ["ticket", "task"].includes(definition.entity);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const save = useSaveWorkflowDraft();
   const validate = useValidateWorkflow();
@@ -1022,6 +1062,8 @@ function DefinitionEditor({
           graph,
           values: {},
           subject: sampleSubject || undefined,
+          ticket: sampleTicket || undefined,
+          from_step: sampleStep || undefined,
         });
         setIssues(result.issues);
         setPath(result.path);
@@ -1056,10 +1098,19 @@ function DefinitionEditor({
       fields={conditionFields}
       lookupValues={lookupValues}
       readOnly={readOnly}
+      ticketRules={ticketRules}
       issues={issuesForTransition(shown, row.code)}
-      onChange={(next) =>
-        setGraph({ ...graph, transitions: graph.transitions.map((item, i) => (i === index ? next : item)) })
-      }
+      onChange={(next) => {
+        const enableOrderedExits =
+          ticketRules && ((next.condition !== row.condition && next.condition) || (next.default && !row.default));
+        setGraph({
+          ...graph,
+          steps: enableOrderedExits
+            ? graph.steps.map((item) => (item.code === next.from ? { ...item, ordered_exits: true } : item))
+            : graph.steps,
+          transitions: graph.transitions.map((item, i) => (i === index ? next : item)),
+        });
+      }}
       onRemove={() => setGraph({ ...graph, transitions: graph.transitions.filter((_, i) => i !== index) })}
     />
   );
@@ -1223,13 +1274,82 @@ function DefinitionEditor({
                       setOpenIndex(null);
                     }}
                   />
+                  {ticketRules && (
+                    <>
+                      <WorkflowFieldActions
+                        step={step}
+                        fields={conditionFields}
+                        lookups={lookupValues}
+                        readOnly={readOnly}
+                        onChange={(patch) =>
+                          setGraph({
+                            ...graph,
+                            steps: graph.steps.map((row, i) => (i === stepIndex ? { ...row, ...patch } : row)),
+                          })
+                        }
+                      />
+                      <fieldset className="workflow-step-editor" disabled={readOnly}>
+                        <legend>شروط و خروجی‌ها</legend>
+                        <ConditionEditor
+                          label="شرط ورود به مرحله"
+                          value={step.entry_condition}
+                          fields={conditionFields}
+                          lookupValues={lookupValues}
+                          workflow
+                          onChange={(entry_condition) =>
+                            setGraph({
+                              ...graph,
+                              steps: graph.steps.map((row, i) => (i === stepIndex ? { ...row, entry_condition } : row)),
+                            })
+                          }
+                        />
+                        {step.type !== "end" && (
+                          <label className="workflow-check">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(step.ordered_exits)}
+                              onChange={(event) =>
+                                setGraph({
+                                  ...graph,
+                                  steps: graph.steps.map((row, i) =>
+                                    i === stepIndex ? { ...row, ordered_exits: event.target.checked } : row
+                                  ),
+                                })
+                              }
+                            />
+                            اولین خروجی با شرط برقرار انتخاب شود
+                          </label>
+                        )}
+                      </fieldset>
+                    </>
+                  )}
                   {step.type !== "end" && (
                     <section className="workflow-buttons-editor" aria-label={`دکمه‌های ${step.title}`}>
                       <h5>بعد از این مرحله چه می‌شود؟</h5>
                       <p className="workflow-muted">
                         هر دکمه، کار را به یک مرحله می‌فرستد. مثلاً «تأیید» به مرحلهٔ بعد و «رد» به پایان.
                       </p>
-                      {outgoing.map(renderTransition)}
+                      {outgoing.map((edge, index) => (
+                        <div key={edge.row.code} className={ticketRules ? "workflow-orderable-transition" : undefined}>
+                          {ticketRules && (
+                            <OrderHandle
+                              group="application/x-workflow-exit"
+                              index={index}
+                              length={outgoing.length}
+                              disabled={readOnly}
+                              move={(from, to) => {
+                                const reordered = reorder(outgoing, from, to);
+                                const byIndex = new Map(outgoing.map((item, i) => [item.index, reordered[i].row]));
+                                setGraph({
+                                  ...graph,
+                                  transitions: graph.transitions.map((item, i) => byIndex.get(i) ?? item),
+                                });
+                              }}
+                            />
+                          )}
+                          {renderTransition(edge)}
+                        </div>
+                      ))}
                       {!readOnly && graph.steps.length > 1 && (
                         <Button variant="secondary" icon={Plus} onClick={() => setPendingTransitionIndex(stepIndex)}>
                           افزودن دکمه
@@ -1342,6 +1462,60 @@ function DefinitionEditor({
               onChange={setSampleSubject}
               options={[{ id: "", title: "بدون فرد" }, ...meta.members.map((row) => ({ id: row.id, title: row.name }))]}
             />
+            {ticketRules && (
+              <>
+                <div>
+                  <label htmlFor={`workflow-sample-${version.id}`}>تیکت نمونه</label>
+                  <OptionField
+                    id={`workflow-sample-${version.id}`}
+                    field={{
+                      id: "ticket",
+                      code: "ticket",
+                      title: "تیکت نمونه",
+                      kind: "select",
+                      is_active: true,
+                      binding: { field: "ticket" },
+                      config: {},
+                    }}
+                    value={sampleTicket || null}
+                    disabled={!canDesign}
+                    invalid={false}
+                    onChange={(value) => setSampleTicket(typeof value === "string" ? value : "")}
+                    loadOptions={async (_field, search, page, _parent, selected, resolve) => {
+                      if (resolve && selected?.length) {
+                        const { data } = await api.get<EnginePage["results"][number]>(
+                          `${enginePath(slug)}/entities/${definition.entity}/records/${selected[0]}/`
+                        );
+                        return { results: [{ id: data.id, title: data.title }], count: 1 };
+                      }
+                      const { data } = await api.get<EnginePage>(
+                        `${enginePath(slug)}/entities/${definition.entity}/records/`,
+                        {
+                          params: { search, page, page_size: 30, subtype: definition.subtype || undefined },
+                        }
+                      );
+                      return {
+                        results: data.results.map((row) => ({
+                          id: row.id,
+                          title: `${row.number ?? ""} ${row.title}`.trim(),
+                        })),
+                        count: data.count,
+                      };
+                    }}
+                  />
+                </div>
+                <SearchableSelect
+                  showLabel
+                  label="شروع پیش‌نمایش از"
+                  value={sampleStep}
+                  onChange={setSampleStep}
+                  options={[
+                    { id: "", title: "مرحلهٔ شروع" },
+                    ...graph.steps.map((row) => ({ id: row.code, title: row.title })),
+                  ]}
+                />
+              </>
+            )}
             <Button variant="secondary" icon={FlaskConical} disabled={!canDesign} onClick={() => void run("simulate")}>
               امتحان مسیر
             </Button>

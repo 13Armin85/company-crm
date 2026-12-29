@@ -27,7 +27,13 @@ function ReclaimButton({ id }: { id: string }) {
   );
 }
 
-export type TicketMenuAction = { label: string; onClick: () => void; danger?: boolean; disabled?: boolean };
+export type TicketMenuAction = {
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+  disabled?: boolean;
+  why?: string;
+};
 
 export function TicketHeader({
   card,
@@ -162,7 +168,7 @@ export function TicketHeader({
                           {label}
                         </button>
                       ))}
-                    {extraActions.map(({ label, onClick, danger, disabled }) => (
+                    {extraActions.map(({ label, onClick, danger, disabled, why }) => (
                       <button
                         key={label}
                         type="button"
@@ -175,6 +181,7 @@ export function TicketHeader({
                         }}
                       >
                         {label}
+                        {disabled && why && <small>{why}</small>}
                       </button>
                     ))}
                   </PopoverPanel>

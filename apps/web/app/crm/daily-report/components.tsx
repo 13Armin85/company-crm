@@ -333,16 +333,21 @@ export function ItemSection({
         <ol className="dr-items">
           {items.map((item, index) => (
             <li key={item.id ?? item.clientKey} className="dr-item">
-              <textarea
-                data-surface-field="text"
-                aria-label={`${meta.title} ${toFa(index + 1)}`}
-                value={item.text}
-                rows={Math.min(4, Math.max(1, Math.ceil(item.text.length / 70)))}
-                disabled={disabled}
-                maxLength={2000}
-                placeholder={meta.placeholder}
-                onChange={(event) => update(index, { text: event.target.value })}
-              />
+              {disabled ? (
+                <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                  {item.text || "توضیحی ثبت نشده است."}
+                </p>
+              ) : (
+                <textarea
+                  data-surface-field="text"
+                  aria-label={`${meta.title} ${toFa(index + 1)}`}
+                  value={item.text}
+                  rows={Math.min(4, Math.max(1, Math.ceil(item.text.length / 70)))}
+                  maxLength={2000}
+                  placeholder={meta.placeholder}
+                  onChange={(event) => update(index, { text: event.target.value })}
+                />
+              )}
               <div className="dr-item-tools">
                 <LinkPicker
                   item={item}

@@ -10,6 +10,14 @@ import type {
   WorkflowMeta,
 } from "../api/workflow";
 import { DefinitionSettings, PathPreview, SimulationResult, StepEditor, TransitionEditor } from "./designer";
+import { reorder } from "./field-actions";
+
+it("reorders workflow field actions and exits without mutating the published sequence", () => {
+  const rows = ["amount = 2", "amount + 3", "amount - 1"];
+  expect(reorder(rows, 1, 0)).toEqual(["amount + 3", "amount = 2", "amount - 1"]);
+  expect(reorder(rows, 0, 2)).toEqual(["amount + 3", "amount - 1", "amount = 2"]);
+  expect(rows[0]).toBe("amount = 2");
+});
 import {
   contactErrors,
   availableStepCode,

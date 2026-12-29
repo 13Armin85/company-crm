@@ -112,7 +112,8 @@ export interface TicketStatusOption {
 }
 
 export interface TicketCard {
-  phone_period?: { date: string | null; from: string | null; to: string | null } | null;
+  completion?: TicketCompletion;
+  phone_period?: { ticket_date?: string | null; date: string | null; from: string | null; to: string | null } | null;
   id: string;
   revision?: number;
   progress_percent?: number;
@@ -155,6 +156,58 @@ export interface TicketCard {
   portal?: boolean;
 }
 
+export interface WorkPeriodInput {
+  id?: string;
+  date: string;
+  from: string;
+  to: string;
+  performer_id: string;
+  note: string;
+}
+
+export interface WorkPeriod extends WorkPeriodInput {
+  performer: string;
+  seconds: number;
+}
+
+export interface RecordedWork {
+  rows: WorkPeriod[];
+  seconds: number;
+  started_at: string;
+  ended_at: string;
+  created_at: string;
+  recorded_at: string;
+  recorded_by: string;
+  note: string;
+  late_reason: string;
+  late: boolean;
+  late_seconds: number;
+  workflow_message: string;
+  previous_timer_seconds?: number | null;
+}
+
+export interface TicketCompletion {
+  can_record: boolean;
+  can_correct: boolean;
+  why: string;
+  revision: number;
+  today: string;
+  default_performer: string;
+  performers: { id: string; name: string }[];
+  work: RecordedWork | null;
+}
+
+export interface WorkCompletionPreview {
+  rows: (WorkPeriod & { index: number })[];
+  seconds: number;
+  errors: Record<string, string>;
+  deductions: Record<string, Record<string, number>>;
+  warnings: { date: string; performer: string }[];
+  started_at: string | null;
+  ended_at: string | null;
+  late: boolean;
+}
+
 export interface HistoryEvent {
   id: string;
   type: string;
@@ -189,6 +242,70 @@ export interface InboxExtension extends TicketExtension {
 }
 
 const base = (slug: string, id: string) => `/api/workspaces/${slug}/tickets/${id}/`;
+
+export function useTicketCompletion(id: string) {
+  const slug = useSlug() ?? "";
+  return useQuery({
+    queryKey: ["ticket-completion", slug, id],
+    enabled: Boolean(slug && id),
+    queryFn: async ({ signal }) => (await api.get<TicketCompletion>(`${base(slug, id)}completion/`, { signal })).data,
+  });
+}
+
+export function useWorkCompletionPreview(id: string, rows: WorkPeriodInput[], correct: boolean, enabled: boolean) {
+  const slug = useSlug() ?? "";
+  return useQuery({
+    queryKey: ["work-completion-preview", slug, id, correct, rows],
+    enabled: Boolean(slug && id && enabled),
+    retry: false,
+    queryFn: async ({ signal }) =>
+      (
+        await api.post<WorkCompletionPreview>(
+          `${base(slug, id)}completion/`,
+          { action: "preview", rows, correct },
+          { signal }
+        )
+      ).data,
+  });
+}
+
+export function useSaveWorkCompletion(id: string) {
+  const slug = useSlug() ?? "";
+  const query = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: {
+      action: "record" | "correct";
+      rows: WorkPeriodInput[];
+      revision: number;
+      note: string;
+      late_reason: string;
+      reason: string;
+    }) => (await api.post<{ work: RecordedWork }>(`${base(slug, id)}completion/`, body)).data,
+    onSuccess: async () => {
+      const prefixes = [
+        "ticket-completion",
+        "ticket-core",
+        "ticket-history",
+        "work-completion-preview",
+        "entity-engine",
+        "issues",
+        "task-history",
+        "tasks-table",
+        "workflow-inbox",
+        "workflow-record",
+        "workflow-instances",
+        "daily-day",
+        "daily-options",
+        "daily-team",
+        "report-run",
+        "dashboard-team",
+        "ticket-action-center",
+      ];
+      await Promise.all(prefixes.map((prefix) => query.invalidateQueries({ queryKey: [prefix, slug] })));
+      toastSuccess("انجام کار ثبت شد");
+    },
+  });
+}
 
 export const ticketKey = (slug: string, id: string) => ["ticket-core", slug, id];
 

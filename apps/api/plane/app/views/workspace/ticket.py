@@ -41,6 +41,8 @@ class TicketActionCenterEndpoint(TicketAPIView):
 
 
 def _card(workspace, user, issue, request):
+    from plane.app.services import ticket_completion
+
     active = core._active_referral(issue)
     from plane.db.models import EntityRecord, ProjectMember, WorkspaceMember
     from plane.app.services.task_policy import is_workspace_administrator
@@ -74,10 +76,13 @@ def _card(workspace, user, issue, request):
         and (not organization_manager or row.member_id not in current_receivers)
         and core.can_refer_to(workspace, user, row.member, request, administrator=administrator)
     ]
+    status_payload = core.status_payload(issue, user, request)
+    completion = ticket_completion.context(issue, user, request, status=status_payload, include_performers=False)
     return {
         "id": str(issue.id),
         "revision": issue.revision,
         "phone_period": {
+            "ticket_date": phone_values.get("ticket_call_date"),
             "date": phone_values.get("ticket_phone_date"),
             "from": phone_values.get("ticket_phone_from"),
             "to": phone_values.get("ticket_phone_to"),
@@ -104,7 +109,8 @@ def _card(workspace, user, issue, request):
             else None
         ),
         "details": {**core.details_payload(issue, user, request), "customers": core.customers_of(issue, user, request)},
-        "status": core.status_payload(issue, user, request),
+        "status": status_payload,
+        "completion": completion,
         "read_only": not core.is_owner(issue, user, request),
         "contact_channels": contact_channels(workspace),
         "referral_targets": referral_targets,
@@ -124,6 +130,29 @@ class TicketCoreEndpoint(TicketAPIView):
         workspace = self.workspace(slug)
         issue = core.visible_ticket(workspace, request.user, issue_id, request)
         return Response(_card(workspace, request.user, issue, request))
+
+
+class TicketCompletionEndpoint(TicketAPIView):
+    def get(self, request, slug, issue_id):
+        from plane.app.services import ticket_completion
+
+        issue = core.visible_ticket(self.workspace(slug), request.user, issue_id, request)
+        return Response(ticket_completion.context(issue, request.user, request))
+
+    def post(self, request, slug, issue_id):
+        from plane.app.services import ticket_completion
+
+        workspace = self.workspace(slug)
+        if not isinstance(request.data, dict):
+            raise ValidationError({"rows": "اطلاعات ثبت انجام کار معتبر نیست."})
+        action = request.data.get("action")
+        if action == "preview":
+            return Response(ticket_completion.preview(workspace, request.user, issue_id, request.data, request))
+        if action not in {"record", "correct"}:
+            raise ValidationError({"action": "عملیات ثبت انجام کار معتبر نیست."})
+        return Response(ticket_completion.submit(
+            workspace, request.user, issue_id, request.data, request, correct=action == "correct"
+        ))
 
 
 class TicketParentEndpoint(TicketAPIView):
@@ -364,7 +393,7 @@ class TicketHistoryEndpoint(TicketAPIView):
     def get(self, request, slug, issue_id):
         workspace = self.workspace(slug)
         issue = core.visible_ticket(workspace, request.user, issue_id, request)
-        return Response(core.history(issue, request.query_params.get("kind") or None))
+        return Response(core.history(issue, request.query_params.get("kind") or None, viewer=request.user))
 
 
 class TicketAutoRouteEndpoint(TicketAPIView):

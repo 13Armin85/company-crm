@@ -69,21 +69,17 @@ const render = (type: "kanban" | "list") =>
   );
 
 describe("work status columns in saved views", () => {
-  it("groups project-native IDs and workspace codes while leaving other statuses in list views", () => {
+  it("shows the catalog and matches cards by exact status", () => {
     const markup = render("kanban");
-    expect(markup.match(/<h3>/g)).toHaveLength(5);
-    expect(workKanbanColumns(labels).map((column) => column.title)).toEqual([
-      "باز",
-      "در صف انجام",
-      "در حال انجام",
-      "انجام شده",
-      "مرج شده",
-    ]);
+    expect(markup.match(/<h3>/g)).toHaveLength(Object.keys(WORK_STATUS_LABELS).length);
+    expect(workKanbanColumns(labels).map((column) => column.title)).toEqual(
+      expect.arrayContaining(Object.values(WORK_STATUS_LABELS))
+    );
     expect(markup).toContain("Card project-a-doing");
     expect(markup).toContain("Card project-b-doing");
     expect(markup).toContain("Card merged");
-    for (const code of ["review", "testing", "closed", "impossible", "test_passed"]) {
-      expect(markup).not.toContain("Card " + code);
+    for (const code of ["review", "closed", "impossible"]) {
+      expect(markup).toContain("Card " + code);
       expect(render("list")).toContain("Card " + code);
     }
     expect(Object.keys(labels)).toHaveLength(Object.keys(WORK_STATUS_LABELS).length + 2);

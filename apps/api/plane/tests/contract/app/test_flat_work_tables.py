@@ -19,15 +19,15 @@ def ids(result):
     return {str(row["item"]["id"]) for row in result.data["results"]}
 
 
-def test_flat_tabs_use_the_exact_five_terminal_statuses(org):
-    terminal = [ticket(org, status=status) for status in ("done", "closed", "test_passed", "duplicate", "impossible")]
-    active = [ticket(org, status=status) for status in ("todo", "in_progress", "testing", "not_bug", "review")]
+def test_flat_tabs_use_the_exact_seven_terminal_statuses(org):
+    terminal = [ticket(org, status=status) for status in ("done", "closed", "test_passed", "duplicate", "impossible", "not_bug", "merged")]
+    active = [ticket(org, status=status) for status in ("todo", "in_progress", "testing", "initial_review", "review")]
     assert ids(response(org, tab="closed")) == {str(row.id) for row in terminal}
     assert ids(response(org, tab="active")) == {str(row.id) for row in active}
     assert ids(response(org)) == {str(row.id) for row in terminal + active}
     counts = response(org, counts_only="true").data["tab_counts"]
     assert list(counts) == ["all", "in_progress", "referred", "unreferred", "active", "overdue", "closed", "portal", "unassigned"]
-    assert counts["all"] == 10 and counts["closed"] == 5
+    assert counts["all"] == 12 and counts["closed"] == 7
 
 
 def test_waiting_customer_includes_project_triage_and_options_cover_all_pages(org):

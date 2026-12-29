@@ -356,33 +356,35 @@ def _merge(segments):
     return merged
 
 
-def busy_blocks(workspace, user, start, end):
-    events = [
-        (max(row.starts_at, start), min(row.ends_at, end), "event")
-        for row in WorkEvent.objects.filter(
-            workspace=workspace,
-            status=WorkEvent.Status.PLANNED,
-            deleted_at__isnull=True,
-            participant_rows__user=user,
-            participant_rows__deleted_at__isnull=True,
-            starts_at__lt=end,
-            ends_at__gt=start,
-        ).distinct()
-    ]
+def bulk_busy_blocks(workspace, ids, start, end):
+    """The same effective absences and events for one calendar or a page of clocks."""
+    from collections import defaultdict
+
+    busy = defaultdict(list)
+    for uid, a, b in WorkEvent.objects.filter(
+        workspace=workspace,
+        status=WorkEvent.Status.PLANNED,
+        deleted_at__isnull=True,
+        starts_at__lt=end,
+        ends_at__gt=start,
+        participant_rows__user_id__in=ids,
+        participant_rows__deleted_at__isnull=True,
+    ).values_list("participant_rows__user_id", "starts_at", "ends_at"):
+        busy[uid].append((max(a, start), min(b, end), "event"))
     from .report_absences import effective_period
-    absences = [
-        (max(period[0], start), min(period[1], end), "absence")
-        for row in UserAbsence.objects.filter(
-            workspace=workspace,
-            user=user,
-            status__in=(UserAbsence.Status.SCHEDULED, UserAbsence.Status.ENDED),
-            deleted_at__isnull=True,
-            starts_at__lt=end,
-            ends_at__gt=start,
-        )
-        if (period := effective_period(row)) is not None
-    ]
-    return events + absences
+
+    for row in UserAbsence.objects.filter(
+        workspace=workspace, user_id__in=ids, status__in=[UserAbsence.Status.SCHEDULED, UserAbsence.Status.ENDED],
+        deleted_at__isnull=True, starts_at__lt=end, ends_at__gt=start
+    ):
+        period = effective_period(row)
+        if period:
+            busy[row.user_id].append((max(period[0], start), min(period[1], end), "absence"))
+    return busy
+
+
+def busy_blocks(workspace, user, start, end):
+    return bulk_busy_blocks(workspace, [user.id], start, end)[user.id]
 
 
 def availability(user, start, end, workspace):

@@ -224,7 +224,10 @@ export const WorkTable = memo(function WorkTable({
     () => ({
       version: cellContext,
       rows: issues,
-      columns: workNativeColumns,
+      columns:
+        readOnly && !issues.some((issue) => issue.ticketDate !== undefined)
+          ? workNativeColumnsWithoutTicketDate
+          : workNativeColumns,
       render: (id: string, field: string) => {
         const issue = issuesById.get(id);
         return issue ? (
@@ -312,8 +315,10 @@ const workNativeColumns = [
   { field: "native:تاریخ ایجاد تیکت", title: "تاریخ ایجاد تیکت" },
   { field: "native:مسئول", title: "مسئول" },
   { field: "native:ایجادکنندهٔ تیکت", title: "ایجادکنندهٔ تیکت" },
+  { field: "native:تاریخ تیکت", title: "تاریخ تیکت" },
   { field: "native:عملیات", title: "عملیات" },
 ];
+const workNativeColumnsWithoutTicketDate = workNativeColumns.filter((column) => column.field !== "native:تاریخ تیکت");
 
 const WorkCell = memo(function WorkCell({
   issue,
@@ -353,6 +358,7 @@ const WorkCell = memo(function WorkCell({
                   {issue.name}
                 </Link>
               )}
+              {issue.recordedAfterWork && <small className="ticket-work-label">ثبت پس‌از انجام</small>}
               <TicketDeadlineBadge badge={issue.deadline ?? undefined} />
               <small className="surface-work-sender">
                 <UserRound size={12} aria-hidden="true" />
@@ -379,6 +385,12 @@ const WorkCell = memo(function WorkCell({
           </span>
         </>
       );
+    case "native:تاریخ تیکت":
+      return issue.ticketDate
+        ? persianDate(issue.ticketDate, { year: "numeric" })
+        : issue.ticketDate === null
+          ? "تاریخ ثبت نشده"
+          : "";
     case "native:دسته‌بندی تیکت":
       return (
         <>
@@ -493,6 +505,12 @@ function workCellText(issue: Issue, field: string) {
       return issueReference(issue);
     case "native:پروژه":
       return issue.projectName || (issue.scope === "workspace" ? "خارج از پروژه" : issue.projectIdentifier);
+    case "native:تاریخ تیکت":
+      return issue.ticketDate
+        ? persianDate(issue.ticketDate, { year: "numeric" })
+        : issue.ticketDate === null
+          ? "تاریخ ثبت نشده"
+          : "";
     case "native:دسته‌بندی تیکت":
       return issue.ticketType?.title || "بدون دسته‌بندی";
     case "native:وضعیت":

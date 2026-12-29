@@ -1205,6 +1205,8 @@ def pending_extensions_for(actor, workspace, now=None, *, status="pending"):
 
 def is_overdue(issue, now=None):
     now = now or timezone.now()
+    if issue.recorded_work and not clock_running(issue):
+        return bool(issue.recorded_work["late_seconds"])
     if issue.target_date and not effective_minutes(issue)[0]:
         return planned_state(issue, now) == "overdue"
     return bool(
@@ -1352,6 +1354,9 @@ def deadline_payload(issue, viewer, request=None, now=None):
     spent = None
     if state == "closed" and total is not None and issue.target_anchor_minutes is not None:
         spent = total - issue.target_anchor_minutes
+    work = issue.recorded_work
+    if work and not clock_running(issue):
+        spent = work["seconds"] / 60
     return {
         "state": state,
         "clock_mode": calendar.get("mode"),
@@ -1377,7 +1382,9 @@ def deadline_payload(issue, viewer, request=None, now=None):
         "target_at": iso(issue.target_at if minutes else planned_end(issue), workspace),
         "target_text": fa_moment(issue.target_at if minutes else planned_end(issue), workspace),
         "remaining_minutes": remaining if remaining is None or remaining >= 0 else 0,
-        "overdue_minutes": -remaining if remaining is not None and remaining < 0 else 0,
+        "overdue_minutes": work["late_seconds"] / 60 if work and not clock_running(issue) else (
+            -remaining if remaining is not None and remaining < 0 else 0
+        ),
         "spent_minutes": spent,
         "calendar": {
             "source": source,
@@ -1993,7 +2000,8 @@ EVENT_KINDS = {
     "delay": ("ticket.delay_reported",),
     "contact": ("ticket.contact",),
     "lifecycle": ("ticket.closed", "ticket.reopened"),
-    "fields": ("ticket.field_changed",),
+    "fields": ("ticket.field_changed", "workflow.field_changed"),
+    "work": ("ticket.work_recorded", "ticket.work_corrected", "ticket.work_segment"),
     # Ticket 7: customer portal and quotes on the same ticket history.
     "portal": (
         "portal.request_submitted",
@@ -2015,7 +2023,7 @@ EVENT_KINDS = {
 }
 
 
-def history(issue, kind=None):
+def history(issue, kind=None, *, viewer=None):
     workspace = issue.workspace
     rows = EntityEvent.objects.filter(workspace=workspace, record_id=issue.id).order_by("created_at", "id")
     status_fields = ("ticket_state", "task_status", "status", "state_id")
@@ -2033,6 +2041,17 @@ def history(issue, kind=None):
                 field__in=(*status_fields, "ticket_assignees", "assignee")
             )
         rows = rows.filter(matched)
+    if viewer and rows.filter(event_type="workflow.field_changed").exists():
+        from .entity_schema import can_field, role_ids
+        from .workflow_engine import entity_fields
+        from plane.db.models import EntityRecord
+
+        entity = root_entity(workspace.pk)
+        sidecar = EntityRecord.objects.filter(entity=entity, source_id=issue.pk).select_related("subtype").first()
+        fields = entity_fields(entity, sidecar.subtype if sidecar else None) if entity else {}
+        roles = role_ids(viewer, workspace)
+        visible = [code for code, field in fields.items() if not field["config"].get("secret") and can_field(field, roles)]
+        rows = rows.exclude(Q(event_type="workflow.field_changed") & ~Q(field__in=visible))
     actors = {u.id: u for u in User.objects.filter(id__in={r.created_by_id for r in rows if r.created_by_id})}
     kinds = {event: name for name, events in EVENT_KINDS.items() for event in events}
 
