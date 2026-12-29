@@ -1,14 +1,39 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const state = vi.hoisted(() => ({ invalidate: vi.fn() }));
+import type { Issue } from "./types";
+const state = vi.hoisted(() => ({ invalidate: vi.fn(), post: vi.fn() }));
 vi.mock("@tanstack/react-query", () => ({
   useMutation: (options: unknown) => options,
   useQuery: vi.fn(),
   useQueryClient: () => ({ invalidateQueries: state.invalidate }),
 }));
+vi.mock("./api/client", async (original) => ({
+  ...(await original<typeof import("./api/client")>()),
+  api: { post: state.post },
+}));
 import { useUpdateIssueStatus } from "./api/issues";
 beforeEach(() => vi.resetAllMocks());
 
 describe("work status refresh", () => {
+  it("moves a project card using only a status command and keeps the returned revision and state", async () => {
+    state.post.mockResolvedValue({
+      data: {
+        records: [{ id: "ticket", revision: 6, state_id: "target-state", state_code: "merged", state_name: "مرج شده" }],
+      },
+    });
+    const action = useUpdateIssueStatus("workspace") as unknown as {
+      mutationFn: (input: { issue: Issue; status: Issue["status"]; nativeValue: string }) => Promise<Partial<Issue>>;
+    };
+    const issue = { id: "ticket", projectId: "project", scope: "project", revision: 5 } as Issue;
+    const moved = await action.mutationFn({ issue, status: "Done", nativeValue: "target-state" });
+    expect(state.post).toHaveBeenCalledExactlyOnceWith("/api/workspaces/workspace/tickets/bulk/", {
+      action: "status",
+      ids: ["ticket"],
+      revisions: { ticket: 5 },
+      status: "target-state",
+    });
+    expect(moved).toMatchObject({ stateId: "target-state", statusCode: "merged", statusLabel: "مرج شده", revision: 6 });
+  });
+
   it("settles after the work page is fresh without waiting for unrelated widgets", async () => {
     let finish!: () => void;
     const table = new Promise<void>((resolve) => {

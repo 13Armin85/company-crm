@@ -7,6 +7,7 @@ WORK_STATUSES = (
     ("analysis", "در انتظار تحلیل", "backlog"),
     ("in_progress", "در حال انجام", "started"),
     ("done", "انجام شده", "completed"),
+    ("merged", "مرج شده", "completed"),
     ("testing", "در حال تست", "started"),
     ("test_failed", "تست شده با خطا", "started"),
     ("test_passed", "تست شده نهایی", "completed"),

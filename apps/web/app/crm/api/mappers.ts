@@ -163,7 +163,7 @@ export const mapIssue = (
         typeof stateRaw === "object" ? stateRaw?.name : ""
       ),
     stateId,
-    statusCode: stateId,
+    statusCode: knownState?.semanticCode || stateId,
     statusLabel:
       knownState?.name ??
       (typeof stateRaw === "object" && typeof stateRaw?.name === "string" ? stateNameFa(stateRaw.name) : undefined),

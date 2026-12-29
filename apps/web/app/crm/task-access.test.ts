@@ -33,6 +33,11 @@ describe("task status authorization", () => {
   it("allows the assignee to move their task", () => {
     expect(canChangeIssueStatus(issue, "owner", can("Issue.Status.Edit"))).toBe(true);
   });
+  it("allows another current recipient to move the card", () => {
+    const shared = { ...issue, assignees: [{ id: "owner" }, { id: "receiver" }] } as Issue;
+    expect(canChangeIssueStatus(shared, "receiver", can("Issue.Status.Edit"))).toBe(true);
+    expect(canChangeIssueStatus(shared, "receiver", can())).toBe(false);
+  });
   it("prevents the sender from moving another person's task", () => {
     expect(canChangeIssueStatus(issue, "sender", can("Issue.Status.Edit", "Issue.Create"))).toBe(false);
   });

@@ -219,8 +219,29 @@ def test_date_changes_report_and_detail_protects_outside_units_projects_and_even
     second = client.get(path, {"date": tuesday.isoformat()})
     assert second.status_code == 200 and second.data["can"]["edit"] is False
     assert second.data["report"]["status"] == "draft"
+    assert second.data["report"]["restricted_item_count"] == 2
     assert [(item["text"], item["start_time"], item["end_time"]) for item in second.data["report"]["items"]] == [
         ("Tuesday call", "10:00", "11:00")
     ]
     assert client.get(endpoint + f"{org['outsider'].id}/").status_code == 404
     assert client.get(endpoint, {"date": "invalid"}).status_code == 400
+
+
+def test_widget_distinguishes_empty_submissions_from_restricted_reports(org):
+    workspace, employee = org["workspace"], org["employee"]
+    day = date(2026, 11, 16)
+    report = DailyReport.objects.create(workspace=workspace, user=employee, work_date=day, status="submitted")
+    client = client_for(org["manager"])
+    path = dashboard(org) + "daily-reports/"
+    params = {"date": day.isoformat()}
+
+    summary = client.get(path, params).data
+    assert summary["summary"]["submitted"] == 0
+    assert not next(row for row in summary["results"] if row["person"]["id"] == str(employee.id))["has_report"]
+    assert client.get(path + f"{employee.id}/", params).data["report"]["status"] == "draft"
+
+    project = Project.objects.create(workspace=workspace, name="Restricted project", identifier="PRIVATE")
+    DailyReportItem.objects.create(report=report, kind="done", text="Restricted work", project=project)
+    assert client.get(path, params).data["summary"]["submitted"] == 1
+    detail = client.get(path + f"{employee.id}/", params).data["report"]
+    assert detail["status"] == "submitted" and detail["restricted_item_count"] == 1 and not detail["items"]

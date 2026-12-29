@@ -73,6 +73,11 @@ def reconcile(issue, now=None, legacy=False, activate=False):
                     .first()
                 )
                 if queued is None:
+                    queued = State.objects.filter(
+                        workspace_id=previous.workspace_id, project_id=previous.project_id,
+                        group="backlog", name__iexact="Backlog", semantic_code__isnull=True,
+                    ).order_by("sequence", "id").first()
+                if queued is None:
                     raise ValidationError(
                         {"status": "برای پروژهٔ تیکت قبلی، وضعیت «در صف انجام» با معنای معتبر تعریف نشده است."}
                     )

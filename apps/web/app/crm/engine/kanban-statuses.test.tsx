@@ -68,23 +68,25 @@ const render = (type: "kanban" | "list") =>
     </MemoryRouter>
   );
 
-describe("four workflow columns in saved views", () => {
-  it("merges project-native IDs and workspace codes into four columns while leaving other rows in list views", () => {
+describe("work status columns in saved views", () => {
+  it("groups project-native IDs and workspace codes while leaving other statuses in list views", () => {
     const markup = render("kanban");
-    expect(markup.match(/<h3>/g)).toHaveLength(4);
+    expect(markup.match(/<h3>/g)).toHaveLength(5);
     expect(workKanbanColumns(labels).map((column) => column.title)).toEqual([
       "باز",
       "در صف انجام",
       "در حال انجام",
       "انجام شده",
+      "مرج شده",
     ]);
     expect(markup).toContain("Card project-a-doing");
     expect(markup).toContain("Card project-b-doing");
+    expect(markup).toContain("Card merged");
     for (const code of ["review", "testing", "closed", "impossible", "test_passed"]) {
       expect(markup).not.toContain("Card " + code);
       expect(render("list")).toContain("Card " + code);
     }
-    expect(Object.keys(labels)).toHaveLength(16);
+    expect(Object.keys(labels)).toHaveLength(Object.keys(WORK_STATUS_LABELS).length + 2);
   });
   it("does not reinterpret unrelated kanban fields as work statuses", () => {
     expect(isWorkStatusField({ ...field, config: {}, lookup: "other-workflow" })).toBe(false);
@@ -101,5 +103,12 @@ describe("four workflow columns in saved views", () => {
     await expect(resolveWorkKanbanValue(field, "record-in-project-b", "in_progress", load)).rejects.toThrow();
     load.mockResolvedValue({ results: [{ id: "native-doing", title: "در حال انجام", disabled: true }] });
     await expect(resolveWorkKanbanValue(field, "record-in-project-b", "in_progress", load)).rejects.toThrow();
+    load.mockResolvedValue({ results: [{ id: "configured-state", code: "in_progress", title: "پیاده‌سازی" }] });
+    expect(await resolveWorkKanbanValue(field, "record-in-project-b", "in_progress", load)).toBe("configured-state");
+    expect(
+      workKanbanColumns({ "configured-state": { code: "in_progress", title: "پیاده‌سازی" } })[2].values.has(
+        "configured-state"
+      )
+    ).toBe(true);
   });
 });

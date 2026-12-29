@@ -1,4 +1,5 @@
 /** «گزارش روزانه»: one page, four sections, quick entry; leave and calendar are shown read-only. */
+import { toFa } from "../utils";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 import {
@@ -186,7 +187,7 @@ export default function DailyReportPage() {
     setParams(copy);
   };
   const submit = (final: boolean) => {
-    const problems = itemErrors(items, final);
+    const problems = itemErrors(items, true);
     setErrors(problems);
     if (problems.length) return;
     save.mutate(savePayload(items, data, final));
@@ -257,6 +258,9 @@ export default function DailyReportPage() {
       <LeaveBanner leaves={data.leaves} />
       <AbsenceBanner absences={data.absences ?? []} />
       <LockNotice day={data} />
+      {!!data.report?.restricted_item_count && (
+        <p className="dr-notice">{toFa(data.report.restricted_item_count)} مورد از گزارش محدودیت دسترسی دارد.</p>
+      )}
       {data.requirement === "off" && !data.report && <p className="dr-notice">{data.requirement_text}</p>}
       {data.requirement === "future" && <p className="dr-notice">{data.requirement_text}</p>}
       <div className="dr-layout">

@@ -111,6 +111,7 @@ class IssueCreateSerializer(BaseSerializer):
         fields = "__all__"
         read_only_fields = [
             "id",
+            "revision",
             "sequence_id",
             "workspace",
             "project",
@@ -140,8 +141,14 @@ class IssueCreateSerializer(BaseSerializer):
                 due_date=attrs.get("target_date"),
                 issue_type=attrs.get("type"),
             )
-        if self.instance and "target_date" in attrs and attrs["target_date"] != self.instance.target_date:
-            raise serializers.ValidationError({"target_date": "مهلت انجام را فقط از باکس مهلت انجام تغییر دهید."})
+        if self.instance:
+            schedule_fields = (
+                "start_date", "target_date", "target_minutes", "target_at", "target_started_at",
+                "target_anchor_at", "target_anchor_minutes", "target_calendar", "overdue_flagged_at", "overdue_reminded_at",
+            )
+            for field in schedule_fields:
+                if field in attrs and attrs[field] != getattr(self.instance, field):
+                    raise serializers.ValidationError({field: "مهلت انجام را فقط از باکس مهلت انجام تغییر دهید."})
         allow_triage = self.context.get("allow_triage_state", False)
         state_manager = State.triage_objects if allow_triage else State.objects
 

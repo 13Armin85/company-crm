@@ -917,7 +917,18 @@ def scoped_objects(workspace, code, user, request):
             member_workspace__deleted_at__isnull=True,
         ).distinct()
     if code == "exceptions":
-        return UserPermissionException.objects.filter(workspace=workspace)
+        from plane.db.models import UserOrganizationRole
+        from .leave_requests import managed_user_ids
+        from .task_policy import is_workspace_administrator
+
+        rows = UserPermissionException.objects.filter(workspace=workspace)
+        if not is_workspace_administrator(user, workspace):
+            rows = rows.filter(user_id__in=managed_user_ids(user, workspace, request)).exclude(
+                user__organization_roles__in=UserOrganizationRole.objects.filter(
+                    workspace=workspace, is_active=True, role__is_active=True, role__system_key="admin",
+                )
+            )
+        return rows
     if code == "delegates":
         return OrganizationUnit.objects.filter(workspace=workspace)
     if code == "role-permissions":

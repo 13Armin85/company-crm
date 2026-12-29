@@ -76,7 +76,13 @@ export default function TeamPage() {
   const { data: access, isLoading: accessLoading } = useWorkspaceAccess();
   const search = useDebouncedValue(query);
   const paging = useTablePaging("users", search);
-  const table = useMembersTable({ q: search, ...paging });
+  const canView = access?.can("User.View") || access?.can("Access.EffectivePermission.View");
+  const table = useMembersTable({
+    q: search,
+    ...paging,
+    enabled: Boolean(canView),
+    accessScope: !access?.can("User.View"),
+  });
   const filtered = table.data?.rows ?? [];
   const { isLoading, error } = table;
   const { data: roles = [] } = useOrganizationRoles(undefined, access?.can("User.Role.Assign") ?? false);
@@ -90,7 +96,7 @@ export default function TeamPage() {
     setConfirmation("");
   };
   if (accessLoading) return <Skeleton rows={6} />;
-  if (!access?.can("User.View")) return <Navigate to="/my-work" replace />;
+  if (!access || !canView) return <Navigate to="/my-work" replace />;
   return (
     <div>
       <PageHeader

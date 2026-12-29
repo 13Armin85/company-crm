@@ -1,8 +1,40 @@
 """User-facing CRM events stored with the transaction that caused them."""
 
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
 
-from plane.db.models import IssueSubscriber, Notification, User, UserNotificationPreference, UserOrganizationRole, WorkspaceMember
+from plane.db.models import (
+    Issue,
+    IssueAssignee,
+    IssueSubscriber,
+    Notification,
+    TicketRoutingDecision,
+    User,
+    UserNotificationPreference,
+    UserOrganizationRole,
+    WorkspaceMember,
+)
+
+
+def ticket_notification_participant(user_id):
+    assignments = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee_id=user_id)
+    referrals = TicketRoutingDecision.objects.filter(
+        issue_id=OuterRef("pk"),
+        referred_by_id=user_id,
+        outcome=TicketRoutingDecision.Outcome.REFERRED,
+    )
+    return Q(created_by_id=user_id) | Q(assignee_id=user_id) | Q(Exists(assignments)) | Q(Exists(referrals))
+
+
+def ticket_notification_recipients(issue):
+    return {
+        issue.created_by_id,
+        issue.assignee_id,
+        *IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True),
+        *TicketRoutingDecision.objects.filter(
+            issue=issue, outcome=TicketRoutingDecision.Outcome.REFERRED
+        ).values_list("referred_by_id", flat=True),
+    } - {None}
 
 
 def preference_field(sender, data=None):
@@ -80,6 +112,24 @@ def required_preferences(sender, data=None):
 def filter_notification_batch(rows):
     """Re-read switches at the final write, including long-running Celery batches."""
     rows = list(rows)
+    ticket_ids = {row.entity_identifier for row in rows if row.entity_name == "issue" and row.entity_identifier}
+    participants = {
+        str(issue_id): {str(creator_id), str(assignee_id)}
+        for issue_id, creator_id, assignee_id in Issue.objects.filter(pk__in=ticket_ids).values_list(
+            "id", "created_by_id", "assignee_id"
+        )
+    }
+    for issue_id, user_id in IssueAssignee.objects.filter(issue_id__in=ticket_ids).values_list("issue_id", "assignee_id"):
+        participants.setdefault(str(issue_id), set()).add(str(user_id))
+    referrals = TicketRoutingDecision.objects.filter(
+        issue_id__in=ticket_ids, outcome=TicketRoutingDecision.Outcome.REFERRED, referred_by_id__isnull=False
+    ).values_list("issue_id", "referred_by_id")
+    for issue_id, user_id in referrals:
+        participants.setdefault(str(issue_id), set()).add(str(user_id))
+    rows = [
+        row for row in rows
+        if row.entity_name != "issue" or str(row.receiver_id) in participants.get(str(row.entity_identifier), ())
+    ]
     disabled = {}
     for pref in UserNotificationPreference.objects.filter(user_id__in={r.receiver_id for r in rows}, workspace__isnull=True, project__isnull=True):
         disabled.setdefault(str(pref.user_id), set()).update(field.name for field in pref._meta.fields if field.get_internal_type() == "BooleanField" and not getattr(pref, field.name))
@@ -104,12 +154,19 @@ def _may_view_notification(user, workspace_id, entity_name, entity_id, sender=""
             approver_ok(user, extension, workspace) or requester_can_view_extension_result(user, extension, workspace)
         ):
             return True
-    if entity_name == "issue":
+    ticket = (
+        Issue.objects.filter(workspace_id=workspace_id, id=entity_id)
+        if entity_name in {"issue", "workspace_task", "workflow"}
+        else Issue.objects.none()
+    )
+    if entity_name == "issue" or ticket.exists():
         from rest_framework.exceptions import NotFound, PermissionDenied
 
         from plane.db.models import Workspace
         from .ticket_core import visible_ticket
 
+        if not ticket.filter(ticket_notification_participant(user.id)).exists():
+            return False
         workspace = Workspace.objects.get(id=workspace_id)
         try:
             visible_ticket(workspace, user, entity_id)
@@ -161,7 +218,6 @@ def notify_members(
     receiver_ids = list(receivers)
     fields = required_preferences(sender, data)
     if fields:
-        from django.db.models import Q
         veto = Q(pk__in=[])
         for field in fields:
             veto |= Q(**{field: False})
@@ -170,14 +226,16 @@ def notify_members(
         )
         receiver_ids = [user_id for user_id in receiver_ids if user_id not in disabled]
     if sender == "crm:workspace_task":
+        from plane.utils.work_statuses import STATUS_CATEGORIES
+
         activity = (data or {}).get("issue_activity") or {}
-        completed = activity.get("new_value") in {"done", "closed", "impossible", "test_passed", "not_bug", "duplicate"}
+        completed = activity.get("field") == "state" and STATUS_CATEGORIES.get(activity.get("new_value")) == "done"
         preferences = UserNotificationPreference.objects.filter(
             user_id__in=receiver_ids, workspace__isnull=True, project__isnull=True,
         )
         disabled = {p.user_id for p in preferences if not issue_activity_enabled(p, activity.get("field"), completed)}
         receiver_ids = [identifier for identifier in receiver_ids if identifier not in disabled]
-    if sender.startswith("crm:") and entity_name in {"issue", "leave_request", "workflow"}:
+    if sender.startswith("crm:") and entity_name in {"issue", "workspace_task", "leave_request", "workflow"}:
         users = User.objects.in_bulk(receiver_ids)
         receiver_ids = [
             user_id for user_id in receiver_ids

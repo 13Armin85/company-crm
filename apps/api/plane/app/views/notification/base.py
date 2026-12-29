@@ -21,6 +21,7 @@ from plane.db.models import (
     IssueSubscriber,
     Notification,
     UserNotificationPreference,
+    Workspace,
     WorkspaceMember,
     WorkspaceTask,
 )
@@ -64,15 +65,27 @@ def visible_assistant_notifications(rows, request, slug):
         pk__in=project_scoped_rows(Issue.objects.filter(workspace__slug=slug), request.user, slug).values("pk")
     )
     rows = rows.exclude(entity_name__in=["issue", "workspace_task", "workflow"], entity_identifier__in=hidden.values("pk"))
+    from plane.app.services.crm_notifications import ticket_notification_participant
     from plane.app.services.task_visibility import visible_issues
+    from plane.app.services.extension_access import can_review
     visible_tickets = visible_issues(Issue.objects.filter(workspace__slug=slug), request.user, slug, request=request)
-    rows = rows.exclude(Q(sender="crm:ticket:comment") & ~Q(entity_identifier__in=visible_tickets.values("pk")))
+    participants = visible_tickets.filter(ticket_notification_participant(request.user.id)).values("pk")
+    review = Q(pk__in=[])
+    workspace = Workspace.objects.filter(slug=slug).first()
+    if workspace and can_review(request.user, workspace):
+        review = Q(
+            sender__in={"crm:ticket:extension", "crm:workflow"},
+            data__crm_event__extension_id__isnull=False,
+        )
+    ticket_event = Q(entity_name="issue") | Q(
+        entity_name__in={"workspace_task", "workflow"},
+        entity_identifier__in=Issue.objects.filter(workspace__slug=slug).values("pk"),
+    )
+    rows = rows.exclude(ticket_event & ~Q(entity_identifier__in=participants) & ~review)
     from django.conf import settings
     from plane.app.services.assistant_insights import allowed
-    from plane.db.models import Workspace
 
     if settings.CRM_ASSISTANT_ENABLED and settings.CRM_ASSISTANT_INSIGHTS_ENABLED:
-        workspace = Workspace.objects.filter(slug=slug).first()
         if workspace and allowed(workspace, request):
             return rows
     return rows.exclude(sender="crm:assistant")

@@ -7,13 +7,14 @@ from plane.app.services import ticket_core as core
 from plane.app.services.entity_records import default_value
 from plane.app.serializers.issue import IssueCreateSerializer
 from plane.db.models import EntityRecord, FieldDefinition, Project, ProjectMember
-from .test_ticket_five import org, ticket, client_for, refer_url, at
+from .test_ticket_five import org, ticket, client_for, refer_url, at, grant
 
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
 
 def test_date_range_and_day_count_share_native_creation_deadline(org):
     issue = ticket(org, org["employee"], target_minutes=120)
+    grant(org["employee"], "Ticket.TargetSet")
     row = EntityRecord.objects.get(source_id=issue.id)
     revision = row.revision
     client = client_for(org["employee"])
@@ -54,6 +55,7 @@ def test_date_range_and_day_count_share_native_creation_deadline(org):
 
 def test_days_can_determine_end_and_invalid_intervals_roll_back(org):
     issue = ticket(org, org["employee"])
+    grant(org["employee"], "Ticket.TargetSet")
     client = client_for(org["employee"])
     url = refer_url(org, issue, "target/")
     ok = client.post(url, {"start_date": "2026-12-30", "days": 3, "reason": "برنامه"}, format="json")

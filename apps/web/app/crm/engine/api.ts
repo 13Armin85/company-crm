@@ -133,10 +133,14 @@ export const useEngineCatalog = (designer = false) =>
   useEngineQuery<Catalog>("catalog", `catalog/${designer ? "?designer=true" : ""}`);
 export const useEngineForm = (code: string, enabled = true) =>
   useEngineQuery<FormDefinition>("form", `forms/${code}/`, Boolean(code && enabled));
-export const useEngineSchema = (code: string, subtype = "", record = "") =>
+export const useEngineSchema = (code: string, subtype = "", record = "", surface?: "table") =>
   useEngineQuery<EntityFormSchema>(
     "schema",
-    `entities/${code}/schema/?${new URLSearchParams({ ...(subtype ? { subtype } : {}), ...(record ? { record } : {}) })}`,
+    `entities/${code}/schema/?${new URLSearchParams({
+      ...(subtype ? { subtype } : {}),
+      ...(record ? { record } : {}),
+      ...(surface ? { surface } : {}),
+    })}`,
     Boolean(code)
   );
 export const useEngineRecord = (code: string, id: string) =>

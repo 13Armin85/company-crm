@@ -97,6 +97,7 @@ export interface DayPayload {
     first_submitted_at: string | null;
     is_late: boolean;
     items: ReportItem[];
+    restricted_item_count?: number;
   } | null;
   locked: boolean;
   lock_text: string;

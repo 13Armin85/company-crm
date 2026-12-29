@@ -36,6 +36,7 @@ export interface EffectiveAccess {
   is_admin?: boolean;
   permissions: string[];
   explanations: PermissionExplanation[];
+  editable_permissions?: string[];
   role_grants?: Omit<PermissionExplanation, "granted">[];
   can: (code: string) => boolean;
 }

@@ -30,6 +30,8 @@ export function permissionsForPath(pathname: string): string[] {
 export function canAccessPath(pathname: string, can: (code: string) => boolean, _isAdmin = false): boolean {
   pathname = logicalPath(pathname);
   if (pathname === "/") return can("Dashboard.Personal.Manage") || can("Dashboard.UnitReports.View");
+  if (pathname === "/team" || pathname.startsWith("/team/"))
+    return can("User.View") || can("Access.EffectivePermission.View");
   if (pathname === "/issues" || pathname.startsWith("/issues/")) return can("Issue.View") && canBrowseAllWork(can);
   if (pathname.startsWith("/sections/")) return false;
   if (pathname.startsWith("/settings/engine"))

@@ -67,13 +67,9 @@ def personal_issue_q(user, workspace):
 
 
 def visible_issues(queryset, user, workspace, *, request=None, personal_only=False):
-    from .task_policy import is_workspace_administrator
-
     queryset = project_scoped_rows(queryset, user, workspace)
     if personal_only:
         queryset = queryset.filter(personal_issue_q(user, workspace))
-    if is_workspace_administrator(user, workspace):
-        return queryset
     if not has_permission(user, workspace, "Issue.View", request=request):
         return queryset.none()
     all_projects = has_permission(user, workspace, "Issue.ViewAll", request=request)

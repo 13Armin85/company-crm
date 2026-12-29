@@ -512,7 +512,9 @@ def test_overdue_flag_is_idempotent_never_closes_and_delay_report_keeps_deadline
         second = core.mark_overdue(now=later + timedelta(minutes=5))
     assert first["flagged"] == 1 and second == {"flagged": 0, "reminded": 0}
     assert len(events(issue, "ticket.overdue_flagged")) == 1
-    assert Notification.objects.count() - before == 2  # assignee + direct manager, once
+    assert Notification.objects.count() - before == 1
+    assert Notification.objects.filter(entity_identifier=issue.id, receiver=org["employee"]).count() == 1
+    assert not Notification.objects.filter(entity_identifier=issue.id, receiver=org["manager"]).exists()
     issue.refresh_from_db()
     assert issue.status == "in_progress" and core.category_of(issue) == core.IN_PROGRESS
     report = core.delay_report(
@@ -710,7 +712,7 @@ def test_absent_person_is_replaced_by_delegate_and_all_absent_goes_unassigned(or
     assert decision.outcome == "queued" and decision.assigned_user is None
     assert "غایب" in decision.reason
     assert TicketRoleQueueEntry.objects.filter(issue=issue, rule__isnull=True, status="open").exists()
-    assert Notification.objects.filter(receiver=org["admin"]).count() == before + 1
+    assert Notification.objects.filter(receiver=org["admin"]).count() == before
     rows = Issue.objects.filter(workspace=org["workspace"])
     assert issue.id in set(core.preset_filter(rows, "unassigned", org["upper"]).values_list("id", flat=True))
 
@@ -968,7 +970,7 @@ def test_card_endpoint_reports_state_and_permissions(org):
     response = client_for(org["employee"]).get(f"/api/workspaces/{org['workspace'].slug}/tickets/{issue.id}/core/")
     assert response.status_code == 200, response.data
     assert response.data["deadline"]["state"] == "none"
-    assert response.data["deadline"]["can"]["set_target"] is True
+    assert response.data["deadline"]["can"]["set_target"] is False
     assert response.data["deadline"]["can"]["request_extension"] is False
     assert response.data["deadline"]["why"]["request_extension"]
 
@@ -1144,6 +1146,7 @@ def test_card_has_status_menu_number_and_visible_customers_only(org):
 
 def test_referral_preserves_deadline_and_rejects_duration_edits_atomically(org):
     issue = ticket(org, org["employee"])
+    grant(org["employee"], "Ticket.TargetSet")
     client = client_for(org["employee"])
     bad = client.post(
         refer_url(org, issue),
@@ -1202,8 +1205,9 @@ def test_referral_rejects_non_project_members_even_at_higher_rank(org):
     assert not issue.routing_decisions.exists()
 
 
-def test_owner_can_add_deadline_after_creation_without_starting_work(org):
+def test_authorized_owner_can_add_deadline_after_creation_without_starting_work(org):
     issue = ticket(org, org["employee"])
+    grant(org["employee"], "Ticket.TargetSet")
     response = client_for(org["employee"]).post(
         refer_url(org, issue, "target/"),
         {

@@ -609,6 +609,7 @@ class EngineBulkEndpoint(EngineAPIView):
                             request.user,
                             {
                                 "values": request.data.get("values", {}),
+                                "surface": "table",
                                 "revision": (
                                     request.data.get("revisions", {}).get(
                                         str(identifier), row.revision if row else 0

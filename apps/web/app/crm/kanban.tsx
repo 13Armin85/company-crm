@@ -30,6 +30,7 @@ export const ISSUE_STATUS_COLUMNS = [
   { id: "queued", color: "#f59e0b" },
   { id: "in_progress", color: "#3b82f6" },
   { id: "done", color: "#10b981" },
+  { id: "merged", color: "#14b8a6" },
 ];
 
 export const statusFromDropTarget = (id: UniqueIdentifier | undefined): Status | undefined =>
@@ -49,7 +50,7 @@ const columnTitle = (id: UniqueIdentifier | undefined, columns: { id: string; ti
 export const kanbanColumns = (states?: ProjectState[]) =>
   ISSUE_STATUS_COLUMNS.flatMap((column) => {
     const title = WORK_STATUS_LABELS[column.id];
-    const state = states?.find((item) => kanbanStatusCode(item.name) === column.id);
+    const state = states?.find((item) => kanbanStatusCode(item.semanticCode || item.name) === column.id);
     if (states?.length && !state) return [];
     const status = WORK_STATUS_UI[column.id];
     return [
@@ -70,6 +71,8 @@ export const kanbanColumns = (states?: ProjectState[]) =>
 /** Match exact workflow states; broad UI categories also contain list-only statuses. */
 export function matchesKanbanColumn(issue: Issue, column: ReturnType<typeof kanbanColumns>[number]) {
   if (column.stateId && issue.stateId === column.stateId) return true;
+  const semantic = kanbanStatusCode(issue.statusCode);
+  if (semantic) return semantic === column.code;
   if (issue.statusLabel) return kanbanStatusCode(issue.statusLabel) === column.code;
   if (column.stateId) return false;
   if (issue.scope === "workspace" && issue.statusCode) return issue.statusCode === column.code;

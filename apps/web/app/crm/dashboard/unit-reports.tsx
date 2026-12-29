@@ -35,6 +35,9 @@ export function UnitReportContent({ day }: { day: DayPayload }) {
       </div>
       <LeaveBanner leaves={day.leaves} />
       <AbsenceBanner absences={day.absences ?? []} />
+      {!!report?.restricted_item_count && (
+        <p className="unit-report-empty">{toFa(report.restricted_item_count)} مورد از گزارش محدودیت دسترسی دارد.</p>
+      )}
       {report?.items.length ? (
         groups.map(({ code, title }) => {
           const items = report.items.filter((item) => item.kind === code);
@@ -65,9 +68,11 @@ export function UnitReportContent({ day }: { day: DayPayload }) {
             </section>
           );
         })
-      ) : (
-        <p className="unit-report-empty">{report ? "مورد قابل مشاهده‌ای در این گزارش نیست." : day.requirement_text}</p>
-      )}
+      ) : !report?.restricted_item_count ? (
+        <p className="unit-report-empty">
+          {report ? "این پیش‌نویس هنوز موردی ندارد." : "برای این روز گزارشی ثبت نشده است."}
+        </p>
+      ) : null}
     </div>
   );
 }

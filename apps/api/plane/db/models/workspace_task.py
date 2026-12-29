@@ -25,6 +25,7 @@ class WorkspaceTask(Issue):
         ANALYSIS = "analysis", "در انتظار تحلیل"
         IN_PROGRESS = "in_progress", "در حال انجام"
         DONE = "done", "انجام شده"
+        MERGED = "merged", "مرج شده"
         TESTING = "testing", "در حال تست"
         TEST_FAILED = "test_failed", "تست شده با خطا"
         TEST_PASSED = "test_passed", "تست شده نهایی"

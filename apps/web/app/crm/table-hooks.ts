@@ -34,11 +34,11 @@ export const useRoutingRulesTable = ({ q, ...paging }: Paging & { q: string }) =
     map: (rows: Raw[]) => rows.map(mapTicketRoutingRule),
   });
 
-export const useMembersTable = ({ q, ...paging }: Paging & { q: string }) =>
+export const useMembersTable = ({ q, accessScope, ...paging }: Paging & { q: string; accessScope?: boolean }) =>
   usePagedTable({
     key: "members",
     path: (slug) => `/api/workspaces/${slug}/members/`,
-    params: { q },
+    params: { q, ...(accessScope ? { scope: "access" } : {}) },
     ...paging,
     map: (rows: Raw[]) => rows.map(mapMember),
   });

@@ -38,7 +38,7 @@ DEFAULT_STATES = [
     {
         "name": "\u0645\u0646\u062a\u0638\u0631 \u0645\u0634\u062a\u0631\u06cc",
         "color": "#4E5355",
-        "sequence": 150000,
+        "sequence": (len(WORK_STATUSES) + 1) * 10000,
         "group": "triage",
         "semantic_code": "awaiting_customer",
     }

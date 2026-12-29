@@ -14,7 +14,9 @@ from plane.app.services.access_control import (
     get_effective_permissions,
     delegation_context,
     can_manage_absence,
+    can_manage_permission,
     has_permission,
+    permission_management_scope,
 )
 from plane.app.services.access_mutations import access_transaction, audit_access, remove_workspace_user
 from plane.app.services.access_audit import capture_access_change
@@ -46,6 +48,16 @@ def bad_request(exc):
     )
 
 
+def require_permission_scope(request, workspace, user):
+    if not permission_management_scope(request.user, user, workspace, request):
+        raise PermissionDenied("مدیریت دسترسی فقط برای کاربران زیرمجموعهٔ شما مجاز است.")
+
+
+def require_assignable_permission(request, workspace, permission):
+    if not can_manage_permission(request.user, workspace, permission.code, request):
+        raise PermissionDenied("اجازهٔ مدیریت این مجوز را ندارید.")
+
+
 class AccessMeEndpoint(BaseAPIView):
     def get(self, request, slug):
         workspace = get_object_or_404(Workspace, slug=slug)
@@ -62,7 +74,14 @@ class EffectivePermissionsEndpoint(BaseAPIView):
     @require_permission("Access.EffectivePermission.View")
     def get(self, request, slug, user_id):
         workspace, user = workspace_user(slug, user_id)
-        return Response(get_effective_permissions(user, workspace))
+        require_permission_scope(request, workspace, user)
+        access = get_effective_permissions(user, workspace)
+        if has_permission(request.user, workspace, "Access.UserException.Manage", request=request):
+            access["editable_permissions"] = [
+                row["code"] for row in access["explanations"]
+                if can_manage_permission(request.user, workspace, row["code"], request)
+            ]
+        return Response(access)
 
 
 class PasswordSerializer(serializers.Serializer):
@@ -133,6 +152,7 @@ class UserExceptionListEndpoint(BaseAPIView):
     @require_permission("Access.UserException.View")
     def get(self, request, slug, user_id):
         workspace, user = workspace_user(slug, user_id)
+        require_permission_scope(request, workspace, user)
         rows = UserPermissionException.objects.filter(workspace=workspace, user=user).select_related("permission")
         if wants_page(request):
             if request.query_params.get("active") == "1":
@@ -151,6 +171,8 @@ class UserExceptionListEndpoint(BaseAPIView):
         row = UserPermissionException(workspace=workspace, user=user, **serializer.validated_data)
         try:
             with access_transaction(workspace):
+                require_permission_scope(request, workspace, user)
+                require_assignable_permission(request, workspace, row.permission)
                 row.full_clean(exclude=["created_by", "updated_by"])
                 row.save()
                 audit_access(
@@ -176,13 +198,16 @@ class UserExceptionDetailEndpoint(BaseAPIView):
     @capture_access_change('exception', 'exception_id')
     def patch(self, request, slug, user_id, exception_id):
         workspace, user = workspace_user(slug, user_id)
-        row = get_object_or_404(UserPermissionException, workspace=workspace, user=user, id=exception_id)
-        serializer = ExceptionSerializer(row, data=request.data, partial=True)
-        serializer.is_valid(raise_exception=True)
         try:
             with access_transaction(workspace):
+                require_permission_scope(request, workspace, user)
+                row = get_object_or_404(UserPermissionException, workspace=workspace, user=user, id=exception_id)
+                serializer = ExceptionSerializer(row, data=request.data, partial=True)
+                serializer.is_valid(raise_exception=True)
+                require_assignable_permission(request, workspace, row.permission)
                 for field, value in serializer.validated_data.items():
                     setattr(row, field, value)
+                require_assignable_permission(request, workspace, row.permission)
                 row.full_clean(exclude=["created_by", "updated_by"])
                 row.save()
                 audit_access(
@@ -207,9 +232,11 @@ class UserExceptionDetailEndpoint(BaseAPIView):
     @capture_access_change('exception', 'exception_id')
     def delete(self, request, slug, user_id, exception_id):
         workspace, user = workspace_user(slug, user_id)
-        row = get_object_or_404(UserPermissionException, workspace=workspace, user=user, id=exception_id)
         try:
             with access_transaction(workspace):
+                require_permission_scope(request, workspace, user)
+                row = get_object_or_404(UserPermissionException, workspace=workspace, user=user, id=exception_id)
+                require_assignable_permission(request, workspace, row.permission)
                 row.delete(soft=False)
                 audit_access(request, workspace, "user.exception_remove", exception_id)
         except (ValidationError, IntegrityError) as exc:

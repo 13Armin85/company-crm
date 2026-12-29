@@ -106,7 +106,7 @@ class DashboardUnitReportsEndpoint(EngineAPIView):
         if user_id is not None:
             target = get_object_or_404(people.select_related("member"), member_id=user_id).member
             return Response(
-                daily_reports.day_payload(workspace, request.user, target, day, request, unit_widget=True),
+                daily_reports.day_payload(workspace, request.user, target, day, request),
                 headers={"Cache-Control": "private, no-store"},
             )
         rows = daily_reports.day_statuses(
@@ -114,7 +114,7 @@ class DashboardUnitReportsEndpoint(EngineAPIView):
         )
         summary = {status: 0 for status in daily_reports.DAY_STATUS_TITLES}
         for row in rows:
-            if row["report"] and row["report"].status == "draft":
+            if row["report"] and (row["report"].status == "draft" or not row["report"].has_items):
                 row["status"] = "draft"
             summary[row["status"]] += 1
 
@@ -124,7 +124,7 @@ class DashboardUnitReportsEndpoint(EngineAPIView):
                     "person": daily_reports.person(row["user"]),
                     "status": row["status"],
                     "status_label": daily_reports.DAY_STATUS_TITLES[row["status"]],
-                    "has_report": row["report"] is not None,
+                    "has_report": bool(row["report"] and row["report"].has_items),
                 }
                 for row in page
             ]

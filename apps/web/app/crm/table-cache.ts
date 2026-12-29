@@ -62,7 +62,7 @@ export function rollbackCachedWork(current: unknown, before: unknown, optimistic
 }
 
 /** Late responses cannot replace a newer acknowledged server revision. */
-export function reconcileCachedWork(current: unknown, incoming: Issue): unknown {
+export function reconcileCachedWork(current: unknown, incoming: Pick<Issue, "id"> & Partial<Issue>): unknown {
   return updateCachedWork(current, incoming.id, (row) =>
     row.revision !== undefined && incoming.revision !== undefined && row.revision > incoming.revision
       ? row

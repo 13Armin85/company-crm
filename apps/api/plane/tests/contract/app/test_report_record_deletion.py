@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 
 from plane.app.services.ticket_work_sessions import reconcile, day_seconds
-from plane.db.models import DailyReportItem, Issue, IssueAssignee, Project, State, TicketWorkSession, WorkspaceTask
+from plane.db.models import DailyReportItem, Issue, IssueAssignee, Project, ProjectMember, State, TicketWorkSession, WorkspaceTask
 from .test_ticket_eight import D, at, client_for, frozen, get_day, org, put_day, ticket, url, ws
 
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
@@ -18,6 +18,7 @@ def test_preview_then_delete_native_ticket_closes_timer_without_missing_record(o
     extra = {"status": status}
     if projected:
         project = Project.objects.create(workspace=workspace, name="پروژهٔ حذف", identifier="DEL")
+        ProjectMember.objects.create(project=project, workspace=workspace, member=org["admin"], role=20)
         state = State.objects.create(
             workspace=workspace,
             project=project,

@@ -41,7 +41,8 @@ export default function UserProfilePage() {
     return () => setFormDirty("organization-user-profile", false);
   }, [isDirty, setFormDirty]);
   if (accessLoading) return <Skeleton rows={6} />;
-  if (!access?.can("User.View")) return <Navigate to="/my-work" replace />;
+  if (!access || (!access.can("User.View") && !access.can("Access.EffectivePermission.View")))
+    return <Navigate to="/my-work" replace />;
   if (error) return <ErrorState message={errorMessage(error, "دریافت پروفایل این کاربر انجام نشد")} />;
   if (isLoading || !form) return <Skeleton rows={7} />;
   const canEdit = access.can("User.Edit");

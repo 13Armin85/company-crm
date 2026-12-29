@@ -143,11 +143,6 @@ def edit_grants(entity, user, request=None):
 
 def record_edit_actions(entity, user, native=None, request=None, record_id=None):
     grants = edit_grants(entity, user, request)
-    if entity.adapter in {"ticket", "task"}:
-        from .task_policy import is_workspace_administrator
-
-        if is_workspace_administrator(user, entity.workspace):
-            grants = {"edit": True, "assign": native is None, "status": True}
     if native is not None and entity.adapter in {"ticket", "task"}:
         grants["assign"] = False
     if entity.view_settings.get("internal_correspondence") is True and native is None:
@@ -179,21 +174,10 @@ def record_edit_actions(entity, user, native=None, request=None, record_id=None)
         )
     if grants["edit"] or native is None or entity.adapter not in {"task", "ticket"}:
         return grants
-    assigned = (
-        native.assignee_id == user.id
-        if entity.adapter == "task"
-        else native.issue_assignee.filter(assignee=user, deleted_at__isnull=True).exists()
-    )
-    manager = False
-    if entity.adapter == "ticket" and grants["assign"]:
-        from .project_assignment import is_project_assignment_manager
+    from .ticket_core import ticket_assigned_to
 
-        manager = is_project_assignment_manager(user, entity.workspace.slug, native.project_id)
-    return {
-        "edit": False,
-        "assign": grants["assign"] and (assigned or manager),
-        "status": grants["status"] and assigned,
-    }
+    grants["status"] = grants["status"] and ticket_assigned_to(native, user)
+    return grants
 
 
 def native_queryset(entity, user, request=None):
@@ -795,10 +779,12 @@ def validate_values(
     form_version=None,
     *,
     native=None,
+    table=False,
 ):
     if not isinstance(submitted, dict) or len(submitted) > 300:
         raise ValidationError("مقادیر فرم باید یک شیء با حداکثر سیصد فیلد باشند.")
     _, fields = schema_fields(entity, subtype, version=form_version)
+    from .entity_schema import table_field
     unknown = set(submitted) - set(fields)
     if unknown:
         raise ValidationError({code: "این فیلد به فرم منتشرشده متصل نیست." for code in unknown})
@@ -809,6 +795,7 @@ def validate_values(
             if (
                 field["is_active"]
                 and not field["hidden_from_form"]
+                and not field["config"].get("hidden")
                 and code not in submitted
                 and field["kind"] != "computed"
             ):
@@ -823,11 +810,16 @@ def validate_values(
         field, config = fields[code], fields[code]["config"]
         if not creating and value == old.get(code):
             continue
-        if not creating and entity.adapter in {"ticket", "task"} and field["binding"].get("source") == "target_date":
+        if (
+            not creating and entity.adapter in {"ticket", "task"}
+            and field["binding"].get("source") in {"start_date", "target_date"}
+        ):
             raise PermissionDenied({code: "مهلت انجام را فقط از باکس مهلت انجام تغییر دهید."})
         if not creating and config.get("secret"):
             raise PermissionDenied({code: "برای تغییر رمز عبور از عملیات اختصاصی تغییر رمز استفاده کنید."})
-        if field["hidden_from_form"]:
+        if table and not table_field(field):
+            raise PermissionDenied({code: "این فیلد در جدول قابل ویرایش نیست."})
+        if field["hidden_from_form"] and not table:
             raise PermissionDenied({code: "این فیلد از فرم مخفی شده و مقدار جدید نمی‌پذیرد."})
         if not can_field(field, roles, edit=True) or config.get("readonly") or field["kind"] == "computed":
             raise PermissionDenied({code: "اجازه ویرایش این فیلد را ندارید."})
@@ -870,7 +862,7 @@ def validate_values(
                 # Designer defaults use workspace status codes; project tickets store State IDs.
                 # Resolve the code inside this project before validating the reference.
                 if creating and field["binding"].get("source") == "work_status":
-                    selected = values.get(code) or field["config"].get("default")
+                    selected = values.get(code)
                     if isinstance(selected, str):
                         configured = LookupValue.objects.filter(
                             category__workspace=entity.workspace,
@@ -931,10 +923,9 @@ def validate_values(
         config, value = field["config"], values.get(code)
         current_stage = stage or str(values.get("task_status") or values.get("ticket_state") or "")
         hidden = (
-            config.get("hidden", False)
+            (not table or not table_field(field)) and (config.get("hidden", False) or field["hidden_from_form"])
             or config.get("secret")
             and (not creating or bool(request and getattr(request, "_engine_invite_existing", False)))
-            or field["hidden_from_form"]
             or not condition(config.get("visible_if"), values, fields)
             or field["binding"].get("stage")
             and field["binding"]["stage"] != current_stage
@@ -943,9 +934,9 @@ def validate_values(
             raise PermissionDenied({code: "این فیلد در وضعیت فعلی فرم قابل ویرایش نیست."})
         if not field["is_active"]:
             continue
-        required = config.get("required", False) or bool(
+        required = not config.get("readonly") and (config.get("required", False) or bool(
             config.get("required_if") and condition(config["required_if"], values, fields)
-        )
+        ))
         if required and not hidden and empty(value) and (creating or not empty(old.get(code))):
             if can_field(field, roles):
                 raise ValidationError({code: "تکمیل این فیلد الزامی است."})
@@ -957,7 +948,7 @@ def validate_values(
             not creating
             and code not in submitted
             and value == old.get(code)
-            and field["kind"] in {"relation", "user", "unit", "role", "file"}
+            and (hidden or field["kind"] in {"relation", "select", "multi_select", "user", "unit", "role", "file"})
             and (not config.get("depends_on") or values.get(config["depends_on"]) == old.get(config["depends_on"]))
         )
         if not empty(value) and not unchanged_reference:
@@ -1426,6 +1417,7 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
         request,
         form_version=row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None,
         native=native,
+        table=not creating and payload.get("surface") == "table",
     )
     initial_revision = native.revision if ticket and native is not None else None
     if (

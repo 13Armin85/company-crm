@@ -380,8 +380,9 @@ def visible_ticket(workspace, user, issue_id, request=None):
 def ticket_assigned_to(issue, user):
     assignments = getattr(issue, "current_assignments", None)
     if assignments is not None:
-        return any(row.assignee_id == user.id for row in assignments)
-    return IssueAssignee.objects.filter(issue=issue, assignee=user, deleted_at__isnull=True).exists()
+        return any(row.assignee_id == user.id for row in assignments) if assignments else issue.assignee_id == user.id
+    rows = IssueAssignee.objects.filter(issue=issue)
+    return rows.filter(assignee=user).exists() or (issue.assignee_id == user.id and not rows.exists())
 
 
 def is_owner(issue, user, request=None):
@@ -465,7 +466,8 @@ def _store(issue, **values):
 
 def _deadline(issue, user, anchor, minutes):
     if (issue.target_calendar or {}).get("mode") == "elapsed":
-        return anchor + timedelta(minutes=max(minutes, 0))
+        # A card paused after its deadline keeps the overdue balance when resumed.
+        return anchor + timedelta(minutes=minutes)
     return add_available_time(user, anchor, max(minutes, 0), issue.workspace)
 
 
@@ -745,11 +747,14 @@ def _set_schedule(issue, actor, data, reason=""):
     return True
 
 
+def can_set_target(workspace, actor, request=None):
+    return has_permission(actor, workspace, "Ticket.TargetSet", request=request)
+
+
 def set_target(workspace, actor, issue_id, data, request=None, now=None):
     """Set or change one ticket's target duration (manager with Ticket.TargetSet, reason required)."""
     now = now or timezone.now()
-    issue = visible_ticket(workspace, actor, issue_id, request)
-    if not (has_permission(actor, workspace, "Ticket.TargetSet", request=request) or is_owner(issue, actor, request)):
+    if not can_set_target(workspace, actor, request):
         raise PermissionDenied("مجوز تعیین مدت هدف تیکت را ندارید.")
     reason = _reason(data)
     if "duration" in data:
@@ -1340,7 +1345,6 @@ def deadline_payload(issue, viewer, request=None, now=None):
     if issue.target_date and not minutes and state not in {"paused", "closed"}:
         state = planned_state(issue, now)
     role, _ = requester_role(issue, viewer, now)
-    owner = is_owner(issue, viewer, request)
     source = calendar.get("source")
     from .ticket_clock import clock_snapshots
 
@@ -1389,7 +1393,7 @@ def deadline_payload(issue, viewer, request=None, now=None):
         "delay_report_needed": state == "overdue"
         and not WorkflowDelayReport.objects.filter(issue=issue, target_at=issue.target_at).exists(),
         "can": {
-            "set_target": owner,
+            "set_target": can_set_target(workspace, viewer, request),
             "request_extension": role is not None and state in {"running", "near_due", "overdue"} and pending is None,
             "report_delay": role is not None and state == "overdue",
             "decide_extension": bool(pending and approver_ok(viewer, pending, workspace, request, now)),
@@ -2388,6 +2392,7 @@ def status_payload(issue, viewer, request=None):
         "can_change": bool(field and can),
         "why": "" if field and can else "اجازهٔ تغییر وضعیت این تیکت را ندارید.",
         "workflow_managed": workflow_managed,
+        "hidden_in_form": bool(field and (fields[field]["config"].get("hidden") or fields[field]["hidden_from_form"])),
         "referral_routes": referral_routes,
     }
 

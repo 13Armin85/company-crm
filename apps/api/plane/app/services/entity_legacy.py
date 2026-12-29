@@ -119,7 +119,13 @@ def prepare_native_request(request):
         from .ticket_core import lock_ticket
 
         lock_ticket(entity.workspace_id, identifier)
-    native = base_native_rows(entity).select_for_update().filter(id=identifier).first() if identifier else None
+    native = None
+    if identifier:
+        rows = base_native_rows(entity).filter(id=identifier)
+        if rows.query.distinct:
+            # PostgreSQL locks physical rows; apply the visibility subquery before locking.
+            rows = rows.model._default_manager.filter(id__in=rows.order_by().values("id"))
+        native = rows.select_for_update(of=("self",)).first()
     if ticket and native is not None:
         from .ticket_core import check_ticket_revision
 
@@ -257,7 +263,11 @@ def prepare_native_request(request):
         if locked:
             raise PermissionDenied(locked)
     values, fields = validate_values(
-        entity, request.user, submitted, old, subtype, native is None, request, native=native
+        entity, request.user, submitted, old, subtype, native is None, request, native=native,
+        table=bool(
+            ticket and native and submitted and not custom
+            and all(fields[code]["binding"].get("source") in {"work_status", "status", "state_id"} for code in submitted)
+        ),
     )
     if native is None:
         for code, field in fields.items():
@@ -450,7 +460,7 @@ def finish_native_change(request, response):
         response.data["revision"] = native.revision
 
 
-def mask_native_response(request, response, objects=None):
+def mask_native_response(request, response, objects=None, *, table=False):
     route = native_route(request.path)
     if response.status_code >= 400 or not hasattr(response, "data"):
         return
@@ -465,7 +475,7 @@ def mask_native_response(request, response, objects=None):
                 for suffix, items in targets.items():
                     if items:
                         request.path = f"/api/workspaces/{match[1]}/{suffix}"
-                        mask_native_response(request, response, items)
+                        mask_native_response(request, response, items, table=True)
             finally:
                 request.path = original
             return
@@ -509,7 +519,7 @@ def mask_native_response(request, response, objects=None):
     if not entity:
         return
     from .entity_records import all_values, base_native_rows
-    from .entity_schema import schema_fields, role_ids, can_field
+    from .entity_schema import schema_fields, role_ids, can_field, table_field
     from .entity_rules import condition
 
     _, fields = schema_fields(entity)
@@ -520,7 +530,8 @@ def mask_native_response(request, response, objects=None):
         if f["binding"].get("source")
         and (
             not can_field(f, roles, edit=True)
-            or f["config"].get("hidden")
+            or f["config"].get("hidden") or f["hidden_from_form"]
+            or table and not table_field(f)
             or f["config"].get("readonly")
             or f["config"].get("visible_if")
         )
@@ -586,7 +597,8 @@ def mask_native_response(request, response, objects=None):
                 )
             if (
                 not can_field(field, roles)
-                or field["config"].get("hidden")
+                or (not table or not table_field(field)) and (field["config"].get("hidden") or field["hidden_from_form"])
+                or table and not table_field(field)
                 or not condition(field["config"].get("visible_if"), values, fields)
             ):
                 source = field["binding"]["source"]

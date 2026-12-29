@@ -110,4 +110,12 @@ describe("unit daily reports in the dashboard", () => {
     expect(html).not.toContain("<textarea");
     expect(html).not.toContain("ذخیره");
   });
+
+  it("keeps the submitted badge and explains why restricted items are hidden", () => {
+    const report = { ...day.report!, items: [], restricted_item_count: 2 };
+    const html = renderToStaticMarkup(<UnitReportContent day={{ ...day, report }} />);
+    expect(html).toContain("ثبت‌شده");
+    expect(html).toContain("۲ مورد از گزارش محدودیت دسترسی دارد.");
+    expect(html).not.toContain("برای این روز گزارشی ثبت نشده است.");
+  });
 });

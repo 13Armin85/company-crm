@@ -36,12 +36,19 @@ describe("kanban ticket numbers", () => {
 });
 
 describe("CRM kanban statuses", () => {
-  it("provides only the four requested statuses, in order", () => {
-    expect(ISSUE_STATUS_COLUMNS.map((column) => column.id)).toEqual(["todo", "queued", "in_progress", "done"]);
+  it("shows the configured board statuses with merged following done", () => {
+    expect(ISSUE_STATUS_COLUMNS.map((column) => column.id)).toEqual([
+      "todo",
+      "queued",
+      "in_progress",
+      "done",
+      "merged",
+    ]);
   });
 
   it("only accepts workflow columns as status drop targets", () => {
     expect(statusFromDropTarget("queued")).toBe("Todo");
+    expect(statusFromDropTarget("merged")).toBe("Done");
     expect(statusFromDropTarget("review")).toBeUndefined();
     expect(statusFromDropTarget("issue-id")).toBeUndefined();
     expect(statusFromDropTarget(undefined)).toBeUndefined();
@@ -87,12 +94,18 @@ describe("CRM kanban statuses", () => {
 
   it("keeps list-only statuses out of broad todo, started and completed columns", () => {
     const columns = kanbanColumns();
-    expect(columns.map((column) => column.title)).toEqual(["باز", "در صف انجام", "در حال انجام", "انجام شده"]);
+    expect(columns.map((column) => column.title)).toEqual([
+      "باز",
+      "در صف انجام",
+      "در حال انجام",
+      "انجام شده",
+      "مرج شده",
+    ]);
     for (const [code, label] of Object.entries(WORK_STATUS_LABELS)) {
       const issue = { scope: "workspace", statusCode: code, statusLabel: label, status: WORK_STATUS_UI[code] } as Issue;
       const matches = columns.filter((column) => matchesKanbanColumn(issue, column));
       expect(matches.map((column) => column.code)).toEqual(
-        ["todo", "queued", "in_progress", "done"].includes(code) ? [code] : []
+        ["todo", "queued", "in_progress", "done", "merged"].includes(code) ? [code] : []
       );
       expect(
         columns.filter((column) =>

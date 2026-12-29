@@ -732,28 +732,30 @@ class IssueViewSet(BaseViewSet):
             return Response({"error": "کار یافت نشد."}, status=status.HTTP_404_NOT_FOUND)
 
         is_workspace_admin = has_permission(request.user, slug, "Issue.Edit", request=request)
-        assignment_only = set(request.data) == {"assignee_ids"}
+        requested_fields = set(request.data) - {"revision"}
+        assignment_only = requested_fields == {"assignee_ids"}
         manages_assignments = assignment_only and is_project_assignment_manager(request.user, slug, project_id)
         if "state_id" in request.data and not has_permission(request.user, slug, "Issue.Status.Edit", request=request):
-            return Response({"error": "Status permission is required."}, status=403)
+            return Response({"error": "مجوز تغییر وضعیت را ندارید."}, status=403)
         if "assignee_ids" in request.data and not has_permission(request.user, slug, "Issue.Assign", request=request):
             return Response({"error": "Assignment permission is required."}, status=403)
         if not is_workspace_admin:
-            requested_fields = set(request.data.keys())
             if requested_fields - {"state_id", "assignee_ids"}:
                 return Response(
                     {"error": "کاربر عادی فقط می‌تواند وضعیت یا مسئول کار خودش را تغییر دهد."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
-            if not manages_assignments and not IssueAssignee.objects.filter(
-                issue=issue,
-                assignee=request.user,
-                deleted_at__isnull=True,
-            ).exists():
+            from plane.app.services.ticket_core import ticket_assigned_to
+
+            if not manages_assignments and not ticket_assigned_to(issue, request.user):
                 return Response(
                     {"error": "این کار به شما واگذار نشده است."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+        if "revision" in request.data and request.data["revision"] != issue.revision:
+            from plane.app.services.workflow_engine import Conflict
+
+            raise Conflict()
         if "assignee_ids" in request.data:
             validate_project_transfer(slug, project_id, request.data["assignee_ids"])
 
@@ -1190,100 +1192,38 @@ class IssueDetailEndpoint(BaseAPIView):
 
 
 class IssueBulkUpdateDateEndpoint(BaseAPIView):
-    def validate_dates(self, current_start, current_target, new_start, new_target):
-        """
-        Validate that start date is before target date.
-        """
-        from datetime import datetime
+    permission_classes = [ProjectScopePermission]
 
-        start = new_start or current_start
-        target = new_target or current_target
-
-        # Convert string dates to datetime objects if they're strings
-        if isinstance(start, str):
-            start = datetime.strptime(start, "%Y-%m-%d").date()
-        if isinstance(target, str):
-            target = datetime.strptime(target, "%Y-%m-%d").date()
-
-        if start and target and start > target:
-            return False
-        return True
-
-    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    @require_permission("Ticket.TargetSet")
     @transaction.atomic
     def post(self, request, slug, project_id):
-        updates = request.data.get("updates", [])
+        from rest_framework.exceptions import PermissionDenied, ValidationError
+        from django.shortcuts import get_object_or_404
+        from plane.db.models import Workspace
+        from plane.app.services.ticket_core import set_target
+        from plane.app.services.access_mutations import normalize_ids
+        from django.core.exceptions import ValidationError as DjangoValidationError
 
-        from plane.app.services.entity_legacy import native_entity
-        entity = native_entity((slug, "ticket", None, project_id))
-        if entity:
-            from rest_framework.exceptions import PermissionDenied
-            from plane.app.services.entity_records import native_queryset, get_record, save_record
-            from plane.app.services.entity_schema import schema_fields
-            _, fields = schema_fields(entity)
-            target = next((code for code, field in fields.items() if field["binding"].get("source") == "target_date"), None)
-            for update in updates:
-                if not native_queryset(entity, request.user, request).filter(id=update.get("id"), project_id=project_id).exists():
-                    raise PermissionDenied("یکی از کارهای انتخاب‌شده در دامنه مجاز شما نیست.")
-                row, _ = get_record(entity, request.user, update["id"], request)
-                save_record(entity, request.user, {"revision": row.revision if row else 0,
-                    "values": {target: update["target_date"]} if target and "target_date" in update else {}},
-                    request, update["id"])
-
-        issue_ids = [update["id"] for update in updates]
-        epoch = int(timezone.now().timestamp())
-
-        # Fetch all relevant issues in a single query
-        issues = list(Issue.objects.filter(id__in=issue_ids, workspace__slug=slug, project_id=project_id))
-        issues_dict = {str(issue.id): issue for issue in issues}
-        issues_to_update = []
-
-        for update in updates:
-            issue_id = update["id"]
-            issue = issues_dict.get(issue_id)
-
-            if not issue:
-                continue
-
-            start_date = update.get("start_date")
-            target_date = update.get("target_date")
-            validate_dates = self.validate_dates(issue.start_date, issue.target_date, start_date, target_date)
-            if not validate_dates:
-                return Response(
-                    {"message": "تاریخ شروع نمی‌تواند بعد از تاریخ هدف باشد"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            if start_date:
-                issue_activity.delay(
-                    type="issue.activity.updated",
-                    requested_data=json.dumps({"start_date": update.get("start_date")}),
-                    current_instance=json.dumps({"start_date": str(issue.start_date)}),
-                    issue_id=str(issue_id),
-                    actor_id=str(request.user.id),
-                    project_id=str(project_id),
-                    epoch=epoch,
-                )
-                issue.start_date = start_date
-                issues_to_update.append(issue)
-
-            if target_date:
-                issue_activity.delay(
-                    type="issue.activity.updated",
-                    requested_data=json.dumps({"target_date": update.get("target_date")}),
-                    current_instance=json.dumps({"target_date": str(issue.target_date)}),
-                    issue_id=str(issue_id),
-                    actor_id=str(request.user.id),
-                    project_id=str(project_id),
-                    epoch=epoch,
-                )
-                issue.target_date = target_date
-                issues_to_update.append(issue)
-
-        # Bulk update issues
-        Issue.objects.bulk_update(issues_to_update, ["start_date", "target_date"])
-
-        return Response({"message": "کارها با موفقیت به‌روزرسانی شدند"}, status=status.HTTP_200_OK)
+        updates = request.data.get("updates")
+        if not isinstance(updates, list) or not 1 <= len(updates) <= 200 or not all(isinstance(row, dict) for row in updates):
+            raise ValidationError({"updates": "بین یک تا دویست تغییر تاریخ ارسال کنید."})
+        try:
+            identifiers = normalize_ids([row.get("id") for row in updates], "updates")
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.message_dict) from exc
+        workspace = get_object_or_404(Workspace, slug=slug)
+        if Issue.objects.filter(workspace=workspace, project_id=project_id, pk__in=identifiers).count() != len(identifiers):
+            raise PermissionDenied("یکی از کارهای انتخاب‌شده در این پروژه در دسترس نیست.")
+        for identifier, update in sorted(zip(identifiers, updates), key=lambda item: item[0]):
+            if not {"start_date", "target_date"}.intersection(update):
+                raise ValidationError({"updates": "تاریخ شروع یا پایان را مشخص کنید."})
+            dates = {"reason": update.get("reason") or "ویرایش گروهی تاریخ کارها"}
+            if "start_date" in update:
+                dates["start_date"] = update["start_date"]
+            if "target_date" in update:
+                dates["due_date"] = update["target_date"]
+            set_target(workspace, request.user, identifier, dates, request)
+        return Response({"message": "کارها با موفقیت به‌روزرسانی شدند"})
 
 
 class IssueMetaEndpoint(BaseAPIView):

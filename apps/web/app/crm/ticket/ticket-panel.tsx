@@ -325,18 +325,20 @@ export function TargetCard({
           )}
         </div>
       )}
-      {!readOnly &&
-        (deadline.can.set_target || deadline.can.request_extension || (onReport && deadline.can.report_delay)) && (
-          <div className="ticket-actions ticket-card-footer">
-            {deadline.can.set_target && <ActionButton label="تنظیم مهلت" enabled onClick={onSetTarget} />}
-            {deadline.can.request_extension && <ActionButton label="درخواست تمدید" enabled onClick={onExtension} />}
-            {onReport && deadline.can.report_delay && (
-              <Button variant="danger" onClick={onReport}>
-                ثبت گزارش تأخیر
-              </Button>
-            )}
-          </div>
-        )}
+      {(deadline.can.set_target ||
+        (!readOnly && (deadline.can.request_extension || (onReport && deadline.can.report_delay)))) && (
+        <div className="ticket-actions ticket-card-footer">
+          {deadline.can.set_target && <ActionButton label="تنظیم مهلت" enabled onClick={onSetTarget} />}
+          {!readOnly && deadline.can.request_extension && (
+            <ActionButton label="درخواست تمدید" enabled onClick={onExtension} />
+          )}
+          {!readOnly && onReport && deadline.can.report_delay && (
+            <Button variant="danger" onClick={onReport}>
+              ثبت گزارش تأخیر
+            </Button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

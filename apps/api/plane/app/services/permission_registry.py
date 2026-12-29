@@ -202,7 +202,7 @@ MEMBER_PERMISSIONS.update(WORKFLOW_MEMBER_PERMISSIONS)
 
 # Ticket 5: only the target-duration code is new; routing/queue reuse Routing.*.
 TICKET_PERMISSIONS = {
-    "Ticket.TargetSet": "تعیین و تغییر مدت هدف تیکت",
+    "Ticket.TargetSet": "تعیین، افزایش و کاهش مهلت تیکت",
     "Ticket.Extension.Review": "دریافت، مشاهده و بررسی درخواست‌های افزایش مهلت تیکت",
 }
 EXPLICIT_ROUTING_PERMISSIONS = frozenset({"Ticket.Extension.Review"})

@@ -113,7 +113,7 @@ def value_labels(query, records):
             result[path] = {}
             continue
         labels = {}
-        if field.get("lookup"):
+        if field.get("lookup") and field["config"].get("provider") not in {"project_states", "work_states"}:
             choices = LookupValue.objects.select_related("category").filter(
                 category__workspace=query.entity.workspace,
                 category__code=field["lookup"],
@@ -132,7 +132,7 @@ def value_labels(query, records):
             }
         elif field["config"].get("provider") in {"project_states", "work_states"}:
             labels = {
-                str(v.id): {"title": status_label(v.name), "color": v.color}
+                str(v.id): {"title": status_label(v.name), "color": v.color, "code": v.semantic_code}
                 for v in State.objects.filter(
                     workspace=query.entity.workspace,
                     id__in=[v for v in values if len(v) == 36],
@@ -261,7 +261,7 @@ def kanban_choices(query):
             workspace=query.entity.workspace, project_id__in=projects
         ).order_by("name", "id")
         values = list(active[:200]) + list(active.filter(id__in=[value for value in selected if len(value) == 36]))
-        result = {str(v.id): {"title": status_label(v.name), "color": v.color} for v in values}
+        result = {str(v.id): {"title": status_label(v.name), "color": v.color, "code": v.semantic_code} for v in values}
         if config.get("provider") == "work_states":
             standalone = LookupValue.objects.filter(
                 category__workspace=query.entity.workspace,

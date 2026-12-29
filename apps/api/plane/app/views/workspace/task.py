@@ -143,17 +143,19 @@ class WorkspaceTaskDetailEndpoint(BaseAPIView):
         task = self._task(slug, task_id, lock=True)
         previous = task_snapshot(task)
         is_admin = has_permission(request.user, slug, "Issue.Edit", request=request)
-        requested_fields = set(request.data.keys())
+        requested_fields = set(request.data) - {"revision"}
         if "status" in requested_fields and not has_permission(
             request.user, slug, "Issue.Status.Edit", request=request
         ):
-            return Response({"error": "Status permission is required."}, status=403)
+            return Response({"error": "مجوز تغییر وضعیت را ندارید."}, status=403)
         if "assignee_id" in requested_fields and not has_permission(
             request.user, slug, "Issue.Assign", request=request
         ):
             return Response({"error": "Assignment permission is required."}, status=403)
         if not is_admin:
-            if task.assignee_id != request.user.id:
+            from plane.app.services.ticket_core import ticket_assigned_to
+
+            if not ticket_assigned_to(task, request.user):
                 return Response({"error": "این کار به شما واگذار نشده است."}, status=status.HTTP_403_FORBIDDEN)
             if requested_fields - {"status", "assignee_id"}:
                 return Response(
@@ -166,6 +168,10 @@ class WorkspaceTaskDetailEndpoint(BaseAPIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+        if "revision" in request.data and request.data["revision"] != task.revision:
+            from plane.app.services.workflow_engine import Conflict
+
+            raise Conflict()
         serializer = WorkspaceTaskSerializer(
             task,
             data=request.data,

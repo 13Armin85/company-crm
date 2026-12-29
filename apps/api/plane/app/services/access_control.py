@@ -102,6 +102,20 @@ def delegation_context(workspace, now=None):
     return result
 
 
+def permission_exceptions(user, workspace, now):
+    return active_period(
+        UserPermissionException.objects.filter(
+            workspace=workspace, user=user, is_active=True,
+            permission__workspace=workspace, permission__is_active=True, permission__deleted_at__isnull=True,
+        ),
+        now,
+    )
+
+
+def denied_permissions(user, workspace, now):
+    return set(permission_exceptions(user, workspace, now).filter(effect="DENY").values_list("permission__code", flat=True))
+
+
 def get_effective_permissions(user, workspace, *, now=None, include_delegation=True, admin_override=True):
     from .entity_schema import schema_request_cache
 
@@ -146,10 +160,12 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
         granted = (set(registry) - EXPLICIT_ROUTING_PERMISSIONS) | routed
         if not user.is_bot:
             granted.add(UNIT_REPORTS_PERMISSION)
+        denied = denied_permissions(user, workspace_row, now)
+        granted.difference_update(denied)
         explanations = [
             {
                 **permission,
-                "source": "role" if permission["code"] in granted else "no_access",
+                "source": "user_deny" if permission["code"] in denied else "role" if permission["code"] in granted else "no_access",
                 "granted": permission["code"] in granted,
             }
             for permission in catalog
@@ -210,17 +226,7 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
                 if item["manager_id"] == row["role__user_roles__user_id"]
             )
     exceptions = list(
-        active_period(
-            UserPermissionException.objects.filter(
-                workspace_id=workspace_id,
-                user=user,
-                is_active=True,
-                permission__workspace_id=workspace_id,
-                permission__is_active=True,
-                permission__deleted_at__isnull=True,
-            ),
-            now,
-        )
+        permission_exceptions(user, workspace_row, now)
         .order_by("created_at", "id")
         .values("id", "effect", "permission__code")
     )
@@ -240,6 +246,8 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
             sources[code] = {"source": "admin_only"}
         designer_access = sources.get("FormDesigner.Access", {}).get("source") not in {None, "user_deny", "admin_only"}
         for code in DESIGNER_PERMISSIONS:
+            if sources.get(code, {}).get("source") == "user_deny":
+                continue
             if designer_access:
                 sources[code] = {"source": "designer_access"}
             else:
@@ -270,9 +278,11 @@ def get_effective_permissions(user, workspace, *, now=None, include_delegation=T
             "Issue.Edit",
             "Issue.Status.Edit",
             "Routing.Route",
-            "Ticket.TargetSet",
             "Project.View",
             "Issue.ViewManagedProjects",
+            "Access.EffectivePermission.View",
+            "Access.UserException.View",
+            "Access.UserException.Manage",
         ):
             if sources.get(code, {}).get("source") != "user_deny":
                 sources[code] = {
@@ -357,7 +367,11 @@ def has_permission(user, workspace, permission_code, *, request=None):
             and permission_code != UNIT_REPORTS_PERMISSION
             and is_workspace_administrator(user, workspace)
         ):
-            return True
+            denied = read_cache.setdefault("administrator_denials", {})
+            if key not in denied:
+                now = read_cache.setdefault("authorization_now", timezone.now())
+                denied[key] = denied_permissions(user, workspace, now)
+            return permission_code not in denied[key]
     if request is None and read_cache is None:
         return permission_code in get_effective_permissions(user, workspace)["permissions"]
     cache = (
@@ -449,6 +463,29 @@ def management_relation(actor, target, workspace, *, request=None):
                 relation = "ancestor"
                 break
     return relation
+
+
+def permission_management_scope(actor, target, workspace, request=None):
+    from .task_policy import is_workspace_administrator
+
+    return is_workspace_administrator(actor, workspace) or (
+        not is_workspace_administrator(target, workspace)
+        and management_relation(actor, target, workspace, request=request) is not None
+    )
+
+
+def can_manage_permission(actor, workspace, code, request=None):
+    from .permission_registry import ADMIN_ONLY_PERMISSIONS
+    from .task_policy import is_workspace_administrator
+
+    if is_workspace_administrator(actor, workspace):
+        return True
+    return (
+        code not in ADMIN_ONLY_PERMISSIONS
+        and code != "Access.UserException.Manage"
+        and not code.startswith(("Role.", "User.Role."))
+        and has_permission(actor, workspace, code, request=request)
+    )
 
 
 def can_manage_absence(actor, target, workspace, code, *, request=None):

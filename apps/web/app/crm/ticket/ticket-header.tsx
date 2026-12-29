@@ -94,7 +94,7 @@ export function TicketHeader({
           <Heading className="ticket-header-title">{card.title}</Heading>
         </div>
         <div className="ticket-header-actions">
-          {status && (
+          {status && !status.hidden_in_form && (
             <label className={`ticket-status-select is-${status.category}`}>
               <span className="sr-only">وضعیت</span>
               <select

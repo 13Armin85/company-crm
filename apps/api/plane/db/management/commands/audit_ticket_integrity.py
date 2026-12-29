@@ -9,6 +9,7 @@ from django.db.models import Count, F, Q
 
 from plane.db.models import EntityRecord, Issue, IssueAssignee, TicketWorkSession, WorkflowInstance, Workspace
 from plane.app.services.ticket_core import clock_open_q
+from plane.utils.work_statuses import STATUS_CATEGORIES
 
 
 def audit(workspace=None):
@@ -47,7 +48,7 @@ def audit(workspace=None):
     ):
         owners[(workspace_id, user_id)].add(issue_id)
     terminal = Q(project__isnull=False, state__group__in=["completed", "cancelled"]) | Q(
-        project__isnull=True, status__in=["done", "test_passed", "not_bug", "duplicate", "impossible", "closed"]
+        project__isnull=True, status__in=[code for code, category in STATUS_CATEGORIES.items() if category == "done"]
     )
     sessions = TicketWorkSession.objects.filter(issue_id__in=valid_ids)
     counts = {

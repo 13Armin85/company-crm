@@ -50,6 +50,8 @@ export function UserAccessPanel({ userId }: { userId: string }) {
       }
     );
   const exceptions = (exceptionQuery.data ?? []).filter((row) => row.is_active);
+  const editablePermissions = effectiveQuery.data?.editable_permissions;
+  const canEditPermission = (code: string) => !editablePermissions || editablePermissions.includes(code);
   const grants = (effectiveQuery.data?.role_grants ?? []).map((row) =>
     Object.assign({}, row, present(row.id, row.code, row.name, row.category, row.description))
   );
@@ -268,12 +270,15 @@ export function UserAccessPanel({ userId }: { userId: string }) {
                 setConflictConfirmed(false);
                 setFormError("");
               }}
-              options={permissions.map(permissionPresentation).map((row) => ({
-                id: row.id,
-                title: row.name,
-                description: `${row.category} ${row.description} ${row.code}`,
-                disabled: !row.isActive,
-              }))}
+              options={permissions
+                .filter((row) => canEditPermission(row.code))
+                .map(permissionPresentation)
+                .map((row) => ({
+                  id: row.id,
+                  title: row.name,
+                  description: `${row.category} ${row.description} ${row.code}`,
+                  disabled: !row.isActive,
+                }))}
             />
           </label>
           <label>
@@ -437,7 +442,7 @@ export function UserAccessPanel({ userId }: { userId: string }) {
                           {final?.has_conflict && <small>تعارض اجازه و منع؛ منع اولویت دارد.</small>}
                         </td>
                         <td className="row-actions">
-                          {access.can("Access.UserException.Manage") && (
+                          {access.can("Access.UserException.Manage") && canEditPermission(row.permission_code) && (
                             <>
                               <Button variant="secondary" disabled={mutation.isPending} onClick={() => edit(row)}>
                                 ویرایش دسترسی

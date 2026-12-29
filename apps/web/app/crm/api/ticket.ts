@@ -127,6 +127,7 @@ export interface TicketCard {
     can_change: boolean;
     why: string;
     workflow_managed?: boolean;
+    hidden_in_form?: boolean;
     referral_routes?: {
       code: string;
       title: string;

@@ -32,7 +32,7 @@ def availability_changed(sender, instance, raw=False, **kwargs):
 
 
 @receiver(post_save, sender=IssueComment)
-def notify_ticket_creator(sender, instance, created, raw=False, **kwargs):
+def notify_ticket_participants(sender, instance, created, raw=False, **kwargs):
     if raw or not created or not instance.issue_id:
         return
     issue = instance.issue
@@ -42,12 +42,10 @@ def notify_ticket_creator(sender, instance, created, raw=False, **kwargs):
 
     # No note/correspondence body is copied, including internal notes.
     def notify():
-        from plane.app.services.crm_notifications import notify_members
-        from plane.db.models import WorkspaceMember
+        from plane.app.services.crm_notifications import notify_members, ticket_notification_recipients
 
         internal = instance.access == "INTERNAL"
-        # notify_members rechecks each receiver's current ticket/project access.
-        receivers = WorkspaceMember.objects.filter(workspace_id=issue.workspace_id, is_active=True).values_list("member_id", flat=True) if internal else [issue.created_by_id]
+        receivers = ticket_notification_recipients(issue) if internal else [issue.created_by_id]
 
         notify_members(
             issue.workspace_id,
@@ -59,7 +57,6 @@ def notify_ticket_creator(sender, instance, created, raw=False, **kwargs):
             project_id=issue.project_id,
             title=f"یادداشت جدید برای تیکت «{issue.name[:180]}»" if internal else "یادداشت یا مکاتبهٔ جدید در تیکت شما",
             data={"crm_event": {"kind": "comment", "path": f"/edit/ticket/{issue.id}?tab=notes"}, "comment_id": str(instance.id)},
-            include_actor=internal,
         )
 
     transaction.on_commit(notify)

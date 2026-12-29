@@ -460,6 +460,20 @@ def test_late_flag_is_set_once_at_first_submission(org):
 def test_future_day_and_empty_submission_are_refused(org):
     assert put_day(org, org["employee"], day=D + timedelta(days=1), submit=True, items=[item()]).status_code == 400
     assert put_day(org, org["employee"], submit=True, items=[]).status_code == 400
+    assert put_day(org, org["employee"], submit=False, items=[]).status_code == 400
+    assert get_day(org, org["employee"]).data["report"] is None
+
+
+def test_saving_an_empty_edit_keeps_the_submitted_report_intact(org):
+    user = org["employee"]
+    saved = put_day(org, user, submit=True, items=[item("done", "Existing work")])
+    assert saved.status_code == 200 and saved.data["report"]["status"] == "submitted"
+    revision = saved.data["report"]["revision"]
+
+    assert put_day(org, user, revision=revision, items=[]).status_code == 400
+    result = get_day(org, user).data["report"]
+    assert result["status"] == "submitted" and result["revision"] == revision
+    assert [row["text"] for row in result["items"]] == ["Existing work"]
 
 
 # ---------------------------------------------------------------- 2. leave: live, read-only, no category
@@ -1141,7 +1155,9 @@ def test_activity_report_counts_by_kind_and_is_labelled_not_attendance(org):
         IssueComment(
             workspace=ws(org), issue=issue, actor=org["employee"], comment_html="<p>a</p>", access="EXTERNAL"
         ).save(created_by_id=org["employee"].id)
-    event(org, org["employee"], at(D, 8), at(D, 9))
+    meeting = event(org, org["employee"], at(D, 8), at(D, 9))
+    # The manager must have event visibility to count a private meeting.
+    WorkEvent.objects.filter(pk=meeting.pk).update(created_by=org["manager"])
     result = run(
         org,
         org["manager"],

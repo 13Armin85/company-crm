@@ -6,7 +6,15 @@ export function projectStateForStatus(states: ProjectState[], status: Status, na
   if (!nativeValue) return states.find((state) => state.status === status);
   const exact = states.find((state) => state.id === nativeValue);
   if (exact) return exact;
-  return states.find((state) => state.semanticCode === nativeValue);
+  return (
+    states.find((state) => state.semanticCode === nativeValue) ??
+    states.find(
+      (state) =>
+        !state.semanticCode &&
+        WORK_STATUS_LABELS[nativeValue] &&
+        stateTitleKey(state.name) === stateTitleKey(WORK_STATUS_LABELS[nativeValue])
+    )
+  );
 }
 
 export const stateTitleKey = (value: unknown) =>

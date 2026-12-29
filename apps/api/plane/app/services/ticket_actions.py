@@ -1,7 +1,7 @@
 """Bounded ticket actions; reuse record and referral policies for every row."""
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, F, OuterRef, Q
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
@@ -80,7 +80,12 @@ def bulk_update(workspace, actor, data, request):
     if action not in {"refer", "status"}:
         raise ValidationError({"action": "عملیات معتبر نیست."})
     titles = {code: title for code, title, _ in WORK_STATUSES}
-    if action == "status" and data.get("status") not in titles:
+    requested_status = data.get("status")
+    if action == "status" and (
+        not isinstance(requested_status, str)
+        or not 1 <= len(requested_status) <= 80
+        or (len(ids) > 1 and requested_status not in titles)
+    ):
         raise ValidationError({"status": "وضعیت معتبر نیست."})
     # Lock in the same order as entity saves and referrals, and commit all or none.
     from .ticket_batch_context import ticket_batch, next_ticket, ticket_write
@@ -96,7 +101,7 @@ def bulk_update(workspace, actor, data, request):
         # stopping dozens of clocks for the same owner inside that transaction.
         # Running workflows keep their explicit transition triggers unchanged.
         policy_queued = set()
-        if action == "status" and data["status"] == "in_progress":
+        if action == "status" and requested_status == "in_progress" and len(ids) > 1:
             from collections import defaultdict
             from plane.db.models import WorkflowInstance
 
@@ -145,7 +150,8 @@ def bulk_update(workspace, actor, data, request):
                 if not status["can_change"]:
                     raise PermissionDenied("اجازهٔ تغییر وضعیت یک یا چند تیکت را ندارید؛ هیچ تغییری ثبت نشد.")
                 option = next(
-                    (o for o in status["options"] if o["id"] == data["status"] or o.get("code") == data["status"]), None
+                    (o for o in status["options"] if o["id"] == requested_status or o.get("code") == requested_status),
+                    None,
                 )
                 if option is None:
                     raise ValidationError(
@@ -167,10 +173,16 @@ def bulk_update(workspace, actor, data, request):
                 save_record(
                     entity,
                     actor,
-                    {"revision": issue.revision, "values": {status["field"]: option["id"]}},
+                    {"revision": issue.revision, "values": {status["field"]: option["id"]}, "surface": "table"},
                     request=request,
                     identifier=issue.id,
                     include_record=False,
                 )
-    final = list(Issue.objects.filter(workspace=workspace, id__in=ids).values("id", "state_id", "status", "revision"))
+        final = list(
+            Issue.objects.filter(workspace=workspace, id__in=ids).values(
+                "id", "state_id", "status", "revision", "completed_at", "updated_at",
+                state_code=F("state__semantic_code"), state_name=F("state__name"),
+                state_group=F("state__group"), state_color=F("state__color"),
+            )
+        )
     return {"ids": [str(identifier) for identifier in ids], "count": len(ids), "records": final}

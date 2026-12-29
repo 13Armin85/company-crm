@@ -26,6 +26,7 @@ import re
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -434,6 +435,49 @@ def item_payload(item, labels):
     }
 
 
+def visible_report_items(workspace, viewer, items, request=None, *, author=False):
+    from .project_visibility import visible_projects
+    from .work_calendar_actions import visible_events
+
+    labels = _ticket_labels(viewer, workspace, {item.issue_id for item in items}, request)
+    hidden_links = {item.issue_id for item in items if item.issue_id and item.issue_id not in labels}
+    # Keep the author's own historical work time and text after ticket deletion.
+    # The deleted ticket itself remains inaccessible and cannot be re-linked.
+    if author and hidden_links:
+        deleted = Issue.all_objects.filter(
+            workspace=workspace, pk__in=hidden_links, deleted_at__isnull=False
+        ).values_list("pk", flat=True)
+        for identifier in deleted:
+            labels[identifier] = {"id": None, "title": "تیکت حذف شده", "hidden": True}
+    projects = {item.project_id for item in items if item.project_id}
+    allowed_projects = set(
+        visible_projects(Project.objects.filter(pk__in=projects), viewer, workspace).values_list("pk", flat=True)
+    ) if projects else set()
+    event_ids = set()
+    for item in items:
+        if item.source_kind == "event":
+            try:
+                event_ids.add(UUID(item.source_id))
+            except (TypeError, ValueError):
+                continue
+    allowed_events = {
+        str(identifier) for identifier in visible_events(
+            WorkEvent.objects.filter(pk__in=event_ids), viewer, workspace
+        ).values_list("pk", flat=True)
+    } if event_ids else set()
+    visible = [
+        item for item in items
+        if (not item.issue_id or item.issue_id in labels)
+        and (not item.project_id or item.project_id in allowed_projects)
+        and (item.source_kind != "event" or item.source_id in allowed_events)
+    ]
+    return visible, labels
+
+
+def report_entries_exist():
+    return Exists(DailyReportItem.objects.filter(report_id=OuterRef("pk")))
+
+
 def snapshot(report):
     """Comparable form of the items (for history diffs)."""
     return (
@@ -526,7 +570,7 @@ REQUIREMENT_TEXT = {
 }
 
 
-def day_payload(workspace, viewer, target, day, request=None, now=None, *, unit_widget=False):
+def day_payload(workspace, viewer, target, day, request=None, now=None):
     from .work_calendar_actions import visible_events
 
     now = now or timezone.now()
@@ -565,21 +609,9 @@ def day_payload(workspace, viewer, target, day, request=None, now=None, *, unit_
     ).first()
     report = get_report(workspace, target, day)
     items = list(report.items.select_related("project").order_by("kind", "position", "created_at")) if report else []
-    labels = _ticket_labels(viewer, workspace, [i.issue_id for i in items], request)
-    if unit_widget:
-        from .project_visibility import visible_projects
-
-        project_ids = {item.project_id for item in items if item.project_id}
-        allowed_projects = set(
-            visible_projects(Project.objects.filter(pk__in=project_ids), viewer, workspace).values_list("pk", flat=True)
-        )
-        event_ids = {str(event.id) for event in events}
-        items = [
-            item
-            for item in items
-            if (not item.project_id or item.project_id in allowed_projects)
-            and (item.source_kind != "event" or item.source_id in event_ids)
-        ]
+    visible_items, labels = visible_report_items(workspace, viewer, items, request, author=viewer.id == target.id)
+    submitted = bool(report and report.status == DailyReport.Status.SUBMITTED and items)
+    report_status = DailyReport.Status.SUBMITTED if submitted else DailyReport.Status.DRAFT
     mine = target.id == viewer.id
     need = requirement(schedule, leaves, day, today, zone, [period for _, period in absences])
     locked = False
@@ -628,15 +660,16 @@ def day_payload(workspace, viewer, target, day, request=None, now=None, *, unit_
         "report": (
             {
                 "id": str(report.id),
-                "status": report.status,
-                "status_label": STATUS_TITLES[report.status],
+                "status": report_status,
+                "status_label": STATUS_TITLES[report_status],
                 "revision": report.revision,
-                "submitted_at": report.submitted_at.astimezone(zone).isoformat() if report.submitted_at else None,
+                "submitted_at": report.submitted_at.astimezone(zone).isoformat() if submitted and report.submitted_at else None,
                 "first_submitted_at": (
-                    report.first_submitted_at.astimezone(zone).isoformat() if report.first_submitted_at else None
+                    report.first_submitted_at.astimezone(zone).isoformat() if submitted and report.first_submitted_at else None
                 ),
-                "is_late": report.is_late,
-                "items": [item_payload(item, labels) for item in items if not item.issue_id or item.issue_id in labels],
+                "is_late": submitted and report.is_late,
+                "items": [item_payload(item, labels) for item in visible_items],
+                "restricted_item_count": len(items) - len(visible_items),
             }
             if report
             else None
@@ -881,7 +914,7 @@ def save_day(workspace, actor, day, data, request=None, now=None):
     settings = policy(workspace)
     submit = data.get("submit") is True
     items = _clean_items(workspace, actor, day, data.get("items", []), request, now)
-    if submit and not items:
+    if not items:
         raise ValidationError({"items": "برای ثبت گزارش دست‌کم یک مورد بنویسید."})
     try:
         with transaction.atomic():
@@ -900,15 +933,12 @@ def save_day(workspace, actor, day, data, request=None, now=None):
                 if revision != report.revision:
                     raise Conflict("این گزارش هم‌زمان در جای دیگری تغییر کرده است؛ صفحه را تازه کنید.")
             before = snapshot(None if created else report)
-            was_submitted = report.status == DailyReport.Status.SUBMITTED
-            from .report_scope import visible_ticket_ids
-            from django.db.models import Q
+            was_submitted = report.status == DailyReport.Status.SUBMITTED and bool(before)
 
             # Rows hidden by a revoked project membership are omitted from the
             # editor. Saving the visible rows must retain that historical data.
-            report.items.filter(
-                Q(issue_id__isnull=True) | Q(issue_id__in=visible_ticket_ids(actor, workspace, request))
-            ).delete()
+            editable_items, _ = visible_report_items(workspace, actor, list(report.items.all()), request)
+            report.items.filter(pk__in=[item.pk for item in editable_items]).delete()
             DailyReportItem.objects.bulk_create(
                 [DailyReportItem(report=report, created_by_id=actor.id, **item) for item in items]
             )
@@ -921,6 +951,8 @@ def save_day(workspace, actor, day, data, request=None, now=None):
                     report.is_late = now > deadline_of(workspace, day, settings)
                 report.status = DailyReport.Status.SUBMITTED
                 report.submitted_at = now
+            else:
+                report.status = DailyReport.Status.DRAFT
             report.save()
             if created and not submit:
                 event_type = "daily_report.created"
@@ -1065,20 +1097,20 @@ def previous_report(workspace, actor, before_day, request=None):
         DailyReport.objects.filter(
             workspace=workspace, user=actor, status=DailyReport.Status.SUBMITTED, work_date__lt=before_day
         )
+        .filter(report_entries_exist())
         .order_by("-work_date")
         .first()
     )
     if report is None:
         return None
     items = list(report.items.select_related("project").order_by("kind", "position"))
-    labels = _ticket_labels(actor, workspace, [i.issue_id for i in items], request)
+    items, labels = visible_report_items(workspace, actor, items, request)
     return {
         "date": report.work_date.isoformat(),
         "date_text": fa_date(report.work_date),
         "items": [
             {**item_payload(item, labels), "source_kind": "previous", "source_id": str(report.id)}
             for item in items
-            if not (item.issue_id and item.issue_id not in labels)
         ],
     }
 
@@ -1132,7 +1164,7 @@ def day_statuses(workspace, user_ids, date_from, date_to, now=None, *, include_i
     absences = report_absences.standalone_periods(workspace, [u.id for u in users], date_from, date_to)
     report_query = DailyReport.objects.filter(
         workspace=workspace, user_id__in=[u.id for u in users], work_date__gte=date_from, work_date__lte=date_to
-    )
+    ).annotate(has_items=report_entries_exist())
     if include_items:
         report_query = report_query.prefetch_related("items")
     reports = {(row.user_id, row.work_date): row for row in report_query}
@@ -1145,7 +1177,7 @@ def day_statuses(workspace, user_ids, date_from, date_to, now=None, *, include_i
             day_absences = report_absences.day_periods(absences.get(user.id, []), day, zone)
             report = reports.get((user.id, day))
             need = requirement(schedule, day_leave, day, today, zone, [period for _, period in day_absences])
-            if report and report.status == DailyReport.Status.SUBMITTED:
+            if report and report.status == DailyReport.Status.SUBMITTED and report.has_items:
                 status = "late" if report.is_late else "submitted"
             elif need in ("off", "not_required", "future"):
                 status = need

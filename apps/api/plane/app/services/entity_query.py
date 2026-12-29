@@ -149,7 +149,7 @@ class EntityQuery:
             }
             for field in self.context[key].values():
                 field["config"]["readonly"] = bool(
-                    (entity.adapter == "ticket" and field["binding"].get("source") == "target_date")
+                    (entity.adapter in {"ticket", "task"} and field["binding"].get("source") in {"start_date", "target_date"})
                     or
                     field["config"].get("readonly")
                     or not can_field(field, roles, edit=True)
@@ -208,14 +208,11 @@ class EntityQuery:
             )
             self.scope_aliases.append("_edit_leave")
         if not self.grants["edit"] and entity.adapter in {"task", "ticket"}:
-            assigned = (
-                ADAPTERS["task"].objects.filter(id=OuterRef("source_id"), assignee=user)
-                if entity.adapter == "task"
-                else IssueAssignee.objects.filter(
-                    issue_id=OuterRef("source_id"), assignee=user
-                )
+            recipients = IssueAssignee.objects.filter(issue_id=OuterRef("source_id"))
+            direct = ADAPTERS[entity.adapter].objects.filter(id=OuterRef("source_id"), assignee=user)
+            self.rows = self.rows.annotate(
+                _edit_assigned=Exists(recipients.filter(assignee=user)) | (~Exists(recipients) & Exists(direct))
             )
-            self.rows = self.rows.annotate(_edit_assigned=Exists(assigned))
             self.scope_aliases.append("_edit_assigned")
             if entity.adapter == "ticket" and self.grants["assign"]:
                 from plane.db.models import Project, ProjectMember

@@ -6,7 +6,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from plane.app.services.task_notes import unread_issue_ids
 from plane.app.services.task_visibility import visible_issues
-from plane.db.models import Issue, IssueComment, IssueCommentRead, Notification, Project, ProjectMember, UserNotificationPreference, WorkspaceMember
+from plane.db.models import Issue, IssueComment, IssueCommentRead, Notification, Project, ProjectMember, TicketRoutingDecision, UserNotificationPreference, WorkspaceMember
 from .test_ticket_five import org, ticket, grant, client_for
 
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
@@ -32,15 +32,17 @@ def note(org, issue, actor="colleague", access="INTERNAL"):
     return IssueComment.objects.create(workspace=org["workspace"], project=issue.project, issue=issue, actor=org[actor], access=access, comment_html="<p>private note body</p>")
 
 
-def test_internal_note_notifies_every_current_viewer_without_copying_body(org, django_capture_on_commit_callbacks):
+def test_internal_note_notifies_participants_without_copying_body(org, django_capture_on_commit_callbacks):
     issue = ticket(org, assignee=org["employee"])
     grant(org["outsider"], "Issue.ViewUnprojected")
-    expected = {user.id for user in [org[name] for name in ("admin", "employee", "colleague", "manager", "upper", "outsider", "delegate")]
-                if visible_issues(Issue.objects.filter(pk=issue.pk), user, org["workspace"].slug).exists()}
+    TicketRoutingDecision.objects.create(
+        issue=issue, outcome="referred", referred_by=org["manager"], assigned_user=org["employee"],
+    )
+    assert visible_issues(Issue.objects.filter(pk=issue.pk), org["outsider"], org["workspace"].slug).exists()
     with django_capture_on_commit_callbacks(execute=True):
         created = note(org, issue)
     rows = Notification.objects.filter(sender="crm:ticket:comment", entity_identifier=issue.id)
-    assert set(rows.values_list("receiver_id", flat=True)) == expected
+    assert set(rows.values_list("receiver_id", flat=True)) == {org["employee"].id, org["manager"].id}
     assert all(not row.message_stripped and "private note body" not in str(row.data) for row in rows)
     assert all(row.data["comment_id"] == str(created.id) and row.data["crm_event"]["path"].endswith("?tab=notes") for row in rows)
 
@@ -53,8 +55,24 @@ def test_project_nonmembers_even_admin_and_inactive_members_never_receive_note(o
     issue = ticket(org, project=project, assignee=org["employee"])
     with django_capture_on_commit_callbacks(execute=True):
         note(org, issue)
-    assert set(Notification.objects.filter(sender="crm:ticket:comment").values_list("receiver_id", flat=True)) == {org["colleague"].id}
+    assert not Notification.objects.filter(sender="crm:ticket:comment").exists()
     assert client_for(org["admin"]).post(path(org, issue, "read/"), {"ids": [str(uuid4())]}, format="json").status_code == 404
+
+
+@pytest.mark.parametrize("entity_name", ["issue", "workspace_task", "workflow"])
+def test_historical_ticket_alert_for_unrelated_viewer_is_hidden(org, entity_name):
+    viewer, workspace = org["outsider"], org["workspace"]
+    grant(viewer, "Issue.ViewUnprojected")
+    issue = ticket(org, org["employee"])
+    Notification.objects.create(
+        workspace=workspace, receiver=viewer, entity_name=entity_name, entity_identifier=issue.id,
+        sender="crm:ticket:comment", title="Historical alert",
+    )
+    response = client_for(viewer).get(
+        f"/api/workspaces/{workspace.slug}/users/notifications/",
+        {"all_notifications": "true", "summary": "unread"},
+    )
+    assert response.status_code == 200 and response.data["unread"] == 0
 
 
 def test_opt_out_does_not_remove_unread_indicator_and_bell_read_is_independent(org, django_capture_on_commit_callbacks):

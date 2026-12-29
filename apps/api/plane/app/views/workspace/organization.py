@@ -12,7 +12,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 from plane.app.permissions.crm import require_permission, require_any_permission
-from plane.app.services.access_control import has_permission, sync_plane_membership
+from plane.app.services.access_control import has_permission, permission_management_scope, sync_plane_membership
 from plane.app.services.table_page import paginate, search_q, search_terms, wants_page
 from plane.app.services.access_mutations import (
     normalize_ids,
@@ -433,12 +433,18 @@ class OrganizationUnitDetailEndpoint(BaseAPIView):
 
 
 class OrganizationUserProfileEndpoint(BaseAPIView):
-    @require_permission("User.View")
+    @require_any_permission("User.View", "Access.EffectivePermission.View")
     def get(self, request, slug, user_id):
         workspace = get_object_or_404(Workspace, slug=slug)
         user = get_object_or_404(
             User, id=user_id, member_workspace__workspace=workspace, member_workspace__deleted_at__isnull=True
         )
+        if not has_permission(request.user, workspace, "User.View", request=request) and not permission_management_scope(
+            request.user, user, workspace, request
+        ):
+            from rest_framework.exceptions import PermissionDenied
+
+            raise PermissionDenied("پروفایل خارج از محدودهٔ سازمانی شماست.")
         return Response(_user_profile_data(workspace, user))
 
     @require_any_permission("User.Edit", "User.Role.Assign", "OrganizationUnit.Member.Manage")

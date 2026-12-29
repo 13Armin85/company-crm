@@ -99,6 +99,7 @@ def test_idle_cards_include_pending_work_but_exclude_in_progress_and_administrat
 
 def test_setting_day_hour_budget_after_start_keeps_the_original_start(org):
     member, workspace = org["employee"], org["workspace"]
+    grant(member, "Ticket.TargetSet")
     issue = ticket(org, member)
     start = timezone.now() - timedelta(minutes=30)
     issue.status = "in_progress"

@@ -172,10 +172,25 @@ class WorkSpaceMemberViewSet(BaseViewSet):
         "OrganizationUnit.Manager.Assign",
         "OrganizationUnit.Delegate.Manage",
         "Absence.Create",
+        "Access.EffectivePermission.View",
     )
     def list(self, request, slug):
         workspace_members = self.get_queryset().filter(member__is_bot=False)
-        if not any(
+        admin_view = has_permission(request.user, slug, "User.View", request=request)
+        if request.query_params.get("scope") == "access" and not admin_view:
+            from django.shortcuts import get_object_or_404
+            from plane.app.services.leave_requests import managed_user_ids
+            from rest_framework.exceptions import PermissionDenied
+
+            workspace = get_object_or_404(Workspace, slug=slug)
+            if not has_permission(request.user, workspace, "Access.EffectivePermission.View", request=request):
+                raise PermissionDenied("مجوز مشاهدهٔ دسترسی اعضای واحد را ندارید.")
+            workspace_members = workspace_members.filter(
+                member_id__in=managed_user_ids(request.user, workspace, request), is_active=True, member__is_active=True,
+            ).exclude(member_id__in=UserOrganizationRole.objects.filter(
+                workspace=workspace, is_active=True, role__is_active=True, role__system_key="admin",
+            ).values("user_id"))
+        elif not any(
             has_permission(request.user, slug, code, request=request)
             for code in (
                 "User.View",
@@ -194,8 +209,6 @@ class WorkSpaceMemberViewSet(BaseViewSet):
             workspace_members = workspace_members.filter(is_active=True, member__is_active=True)
             if not has_permission(request.user, slug, "Issue.Assign", request=request):
                 workspace_members = workspace_members.filter(Q(member_id__in=colleague_ids) | Q(member=request.user))
-        admin_view = has_permission(request.user, slug, "User.View", request=request)
-
         def serialize(rows):
             rows = list(rows)
             serializer_class = WorkspaceMemberAdminSerializer if admin_view else WorkSpaceMemberSerializer

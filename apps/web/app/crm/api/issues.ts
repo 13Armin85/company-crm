@@ -1,12 +1,11 @@
-import { projectStateForStatus } from "../issue-status";
+import { issueStatusFromState, stateNameFa } from "../issue-status";
 /** Hooks for work items: project issues and workspace tasks share one Issue model. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { updateCachedWork, rollbackCachedWork, reconcileCachedWork } from "../table-cache";
 import type { Issue, Member, Status } from "../types";
 import { api, toastError, toastSuccess, unwrap, useSlug } from "./client";
 import { mapIssue, mapState, mapWorkspaceTask } from "./mappers";
-import { statusFa } from "../utils";
-import { WORK_STATUS_LABELS } from "../work-statuses";
+import { WORK_STATUS_LABELS, WORK_STATUS_UI } from "../work-statuses";
 import { useProjects } from "./projects";
 import { workspaceMembers } from "./workspace";
 
@@ -124,42 +123,46 @@ export const useUpdateIssueStatus = (slug: string) => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async ({ issue, status, nativeValue }: { issue: Issue; status: Status; nativeValue?: string }) => {
-      if (issue.scope === "workspace") {
-        const rawStatus = {
-          Todo: "todo",
-          "In Progress": "in_progress",
-          Review: "review",
-          Done: "done",
-          Blocked: "blocked",
-        }[status];
-        const { data } = await api.patch(`/api/workspaces/${slug}/tasks/${issue.id}/`, {
-          status: nativeValue || rawStatus,
-          revision: issue.revision,
-        });
-        return mapWorkspaceTask(data, []);
-      }
-      const known =
-        nativeValue && issue.statusOptions?.some((option) => option.id === nativeValue && option.status === status);
-      const target = known
-        ? { id: nativeValue }
-        : projectStateForStatus(
-            unwrap<Record<string, unknown>[]>(
-              (await api.get(`/api/workspaces/${slug}/projects/${issue.projectId}/states/`)).data
-            ).map(mapState),
-            status,
-            nativeValue
-          );
-      if (!target)
-        throw new Error(
-          `پروژهٔ «${issue.projectName || issue.projectIdentifier}» وضعیتی از نوع «${statusFa[status]}» ندارد؛ در تنظیمات پروژه، بخش وضعیت‌ها، آن را اضافه کنید یا کار را به ستون دیگری ببرید.`
-        );
-      const path = `/api/workspaces/${slug}/projects/${issue.projectId}/issues/${issue.id}/`;
-      await api.patch(path, {
-        state_id: target.id,
-        revision: issue.revision,
+      const rawStatus = {
+        Todo: "todo",
+        "In Progress": "in_progress",
+        Review: "review",
+        Done: "done",
+        Blocked: "blocked",
+      }[status];
+      const { data } = await api.post<{
+        records: {
+          id: string;
+          revision: number;
+          status: string;
+          state_id: string | null;
+          state_code: string | null;
+          state_name: string | null;
+          state_group: string | null;
+          state_color: string | null;
+          completed_at: string | null;
+          updated_at: string;
+        }[];
+      }>(`/api/workspaces/${slug}/tickets/bulk/`, {
+        action: "status",
+        ids: [issue.id],
+        status: nativeValue || rawStatus,
+        revisions: { [issue.id]: issue.revision },
       });
-      const { data } = await api.get(path);
-      return mapIssue(data, issue.projectId || "");
+      const row = data.records[0];
+      return {
+        id: row.id,
+        revision: row.revision,
+        status: row.state_id
+          ? (WORK_STATUS_UI[row.state_code ?? ""] ?? issueStatusFromState(row.state_group, row.state_name))
+          : (WORK_STATUS_UI[row.status] ?? status),
+        stateId: row.state_id ?? undefined,
+        statusCode: row.state_code || row.state_id || row.status,
+        statusLabel: row.state_name ? stateNameFa(row.state_name) : (WORK_STATUS_LABELS[row.status] ?? row.status),
+        statusColor: row.state_color ?? undefined,
+        completedAt: row.completed_at ?? undefined,
+        updatedAt: row.updated_at,
+      };
     },
     onMutate: async ({ issue, status, nativeValue }) => {
       await client.cancelQueries({ queryKey: ["issues", slug] });
@@ -169,7 +172,8 @@ export const useUpdateIssueStatus = (slug: string) => {
         issue.scope === "project" && nativeValue
           ? {
               status,
-              ...(WORK_STATUS_LABELS[nativeValue] ? {} : { stateId: nativeValue, statusCode: nativeValue }),
+              stateId: WORK_STATUS_LABELS[nativeValue] ? undefined : nativeValue,
+              statusCode: nativeValue,
               statusLabel:
                 WORK_STATUS_LABELS[nativeValue] ||
                 issue.statusOptions?.find((option) => option.id === nativeValue)?.title,

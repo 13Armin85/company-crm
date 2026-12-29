@@ -75,8 +75,7 @@ def test_task_assignment_transfer_and_unchanged_updates(session_client, workspac
     task.save()
     notify_workspace_task(task, create_user.id, previous)
     assert Notification.objects.filter(receiver=second, entity_identifier=task.id).count() == 1
-    removed = Notification.objects.filter(receiver=first).latest("created_at")
-    assert removed.data["issue_activity"]["old_identifier"] == str(first.id)
+    assert Notification.objects.filter(receiver=first).get().id == assigned.id
     session_client.force_authenticate(user=second)
     response = session_client.get(f"/api/workspaces/{workspace.slug}/users/notifications/?all_notifications=true")
     assert len(response.data) == 1
@@ -219,7 +218,7 @@ def test_automatic_routing_notifies_once_and_subscribes_assignee(workspace, crea
     assert IssueSubscriber.objects.filter(issue=issue, subscriber=assignee).exists()
 
 
-def test_role_queue_notifies_eligible_role_members_once(session_client, workspace, create_user):
+def test_role_queue_remains_claimable_without_alerting_unrelated_members(session_client, workspace, create_user):
     eligible, denied, unrelated = [member(workspace, f"event-queue-{suffix}") for suffix in ("yes", "deny", "other")]
     issue = create_issue(workspace)
     ProjectMember.objects.create(project=issue.project, member=create_user, workspace=workspace, role=20)
@@ -234,9 +233,7 @@ def test_role_queue_notifies_eligible_role_members_once(session_client, workspac
     exception(workspace, denied, "Routing.Queue.View", "DENY")
     TicketRoutingService.route(issue, rule, actor_id=create_user.id)
     TicketRoutingService.route(issue, rule, actor_id=create_user.id)
-    assert list(Notification.objects.filter(sender="crm:routing:queued").values_list("receiver_id", flat=True)) == [
-        eligible.id
-    ]
+    assert not Notification.objects.filter(sender="crm:routing:queued").exists()
     entry = TicketRoleQueueEntry.objects.get(issue=issue)
     session_client.force_authenticate(user=eligible)
     response = session_client.post(

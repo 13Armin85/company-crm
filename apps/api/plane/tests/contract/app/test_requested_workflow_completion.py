@@ -19,7 +19,8 @@ pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 def test_exact_status_catalog_and_terminal_categories(org):
     options = core.status_payload(ticket(org, org["employee"]), org["employee"])["options"]
     assert [option["title"] for option in options] == [title for _, title, _ in WORK_STATUSES]
-    assert len(options) == 14
+    assert len(options) == 15
+    assert [option["id"] for option in options][5:8] == ["done", "merged", "testing"]
     for code, category in STATUS_CATEGORIES.items():
         item = ticket(org, org["employee"], status=code)
         assert core.category_of(item) == category
@@ -95,11 +96,15 @@ def test_status_migration_preserves_existing_ticket_and_state_identity(org):
     migration = import_module("plane.db.migrations.0182_standard_work_statuses")
     migration.standardize(apps, SimpleNamespace(connection=connection))
     migration.standardize(apps, SimpleNamespace(connection=connection))
+    semantics = import_module("plane.db.migrations.0202_ticket_revision_and_state_semantics")
+    semantics.backfill(apps, SimpleNamespace(connection=connection))
+    merged = import_module("plane.db.migrations.0203_merged_status_and_empty_reports")
+    merged.add_merged_status(apps, SimpleNamespace(connection=connection))
     item.refresh_from_db()
     old.refresh_from_db()
     assert item.state_id == old.id and old.name == "در حال انجام"
     assert list(State.objects.filter(project=project).order_by("sequence").values_list("name", flat=True)) == [title for _, title, _ in WORK_STATUSES]
-    assert LookupValue.objects.filter(category__workspace=workspace, category__code="task-status", is_active=True).count() == 14
+    assert LookupValue.objects.filter(category__workspace=workspace, category__code="task-status", is_active=True).count() == len(WORK_STATUSES)
 
 
 def test_history_has_creation_actor_repeated_referrals_and_readable_status_names(org):
@@ -116,19 +121,22 @@ def test_history_has_creation_actor_repeated_referrals_and_readable_status_names
     assert changed["before_label"] == "باز" and changed["after_label"] == "در حال انجام"
 
 
-def test_all_fourteen_filters_match_project_and_standalone_work(org):
+def test_all_status_filters_match_project_and_standalone_work(org):
     from plane.db.models import ProjectMember
     workspace, user = org["workspace"], org["employee"]
+    grant(user, "Issue.ViewAll", "Issue.ViewUnprojected")
     project = Project.objects.create(workspace=workspace, name="Status filters", identifier="FLT")
     ProjectMember.objects.create(workspace=workspace, project=project, member=user, role=15)
+    ProjectMember.objects.create(workspace=workspace, project=project, member=org["colleague"], role=15)
     expected = {}
     for code, title, group in WORK_STATUSES:
         state = State.objects.create(workspace=workspace, project=project, name=title, group=group)
         standalone = ticket(org, user, status=code, name=f"filter-{code}")
-        project_item = ticket(org, user, project=project, state=state, name=f"filter-{code}")
+        # Two in-progress cards for the same recipient would automatically queue the first.
+        project_item = ticket(org, org["colleague"], creator=user, project=project, state=state, name=f"filter-{code}")
         expected[code] = {str(standalone.id), str(project_item.id)}
     client = client_for(user)
     for code in expected:
-        response = client.get(f"/api/workspaces/{workspace.slug}/tasks/table/", {"view": "mine", "tab": "history", "statuses": code})
+        response = client.get(f"/api/workspaces/{workspace.slug}/tasks/table/", {"view": "all", "tabs": "unified", "statuses": code})
         assert response.status_code == 200, response.data
         assert {str(row["item"]["id"]) for row in response.data["results"]} == expected[code], code

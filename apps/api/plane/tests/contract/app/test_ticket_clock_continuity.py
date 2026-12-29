@@ -5,11 +5,20 @@ import pytest
 from django.utils import timezone
 
 from plane.app.services import ticket_core as core
-from plane.db.models import Issue, Project, State
+from plane.db.models import Issue, Project, State, SurfaceConfiguration
 from plane.utils.work_statuses import WORK_STATUSES
-from .test_ticket_five import org, ticket
+from .test_ticket_five import org, ticket, grant
 
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
+
+
+@pytest.fixture(autouse=True)
+def elapsed_calendar(org):
+    # These cases exercise elapsed budgets before the shared work calendar activates.
+    SurfaceConfiguration.objects.update_or_create(
+        workspace=org["workspace"], code="work-calendar",
+        defaults={"definition": {"shared_from": (timezone.localdate() + timedelta(days=30)).isoformat()}},
+    )
 
 
 def transition(issue, code, moment):
@@ -127,6 +136,7 @@ def test_retarget_paused_budget_changes_remaining_time_without_starting_clock(or
 
 
 def test_approving_an_extension_while_paused_preserves_the_extended_budget(org):
+    grant(org["manager"], "Ticket.Extension.Review")
     start = timezone.now()
     issue = ticket(org, org["employee"], target_minutes=60)
     Issue.objects.filter(pk=issue.pk).update(target_calendar={"mode": "elapsed"})

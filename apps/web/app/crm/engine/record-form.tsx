@@ -105,7 +105,7 @@ export function RelationPreview({ code, id }: { code: string; id: string }) {
   );
 }
 
-export function useSchemaTransport(code: string, subtype = "", library = false, record = "") {
+export function useSchemaTransport(code: string, subtype = "", library = false, record = "", surface?: "table") {
   const slug = useEngineSlug();
   const loadOptions = useCallback<OptionsLoader>(
     async (field, search, page, parent, selected, resolve) => {
@@ -119,12 +119,13 @@ export function useSchemaTransport(code: string, subtype = "", library = false, 
         ...(resolve ? { resolve: "true" } : {}),
         ...(library ? { library: "true" } : {}),
         ...(record ? { record } : {}),
+        ...(surface ? { surface } : {}),
         // A self relation never offers the record being edited.
         ...(record && field.config.self_relation ? { exclude: record } : {}),
       });
       return (await api.get(`${enginePath(slug)}/entities/${code}/options/${field.code}/?${params}`)).data;
     },
-    [code, slug, subtype, library, record]
+    [code, slug, subtype, library, record, surface]
   );
   const uploadFile = useCallback(
     async (field: SchemaField, file: File): Promise<SchemaOption> => {

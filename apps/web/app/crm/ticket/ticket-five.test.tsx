@@ -180,6 +180,12 @@ describe("target card states (section 6.2)", () => {
     expect(manager).toContain("تنظیم مهلت");
   });
 
+  it("allows a deadline grant on a read-only ticket without enabling other actions", () => {
+    const markup = target({ state: "closed", can: { ...base.can, set_target: true } }, true);
+    expect(markup).toContain("تنظیم مهلت");
+    expect(markup).not.toContain("درخواست تمدید");
+  });
+
   it("explains that the clock starts with the first start", () => {
     expect(target({ state: "not_started", started_text: "", remaining_minutes: null })).toContain(
       "محاسبه با نخستین شروع کار آغاز می‌شود"
@@ -618,6 +624,7 @@ describe("status categories (ن۶)", () => {
       review: "in_progress",
       blocked: "in_progress",
       done: "done",
+      merged: "done",
       testing: "in_progress",
       test_failed: "in_progress",
       test_passed: "done",

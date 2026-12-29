@@ -36,9 +36,9 @@ export function InlineViewEditor({
   field: ViewField;
   onClose: () => void;
 }) {
-  const schema = useEngineSchema(code, "", row.id),
+  const schema = useEngineSchema(code, "", row.id, "table"),
     record = useEngineRecord(code, row.id),
-    transport = useSchemaTransport(code, "", false, row.id),
+    transport = useSchemaTransport(code, "", false, row.id, "table"),
     mutation = useEngineMutation();
   const [values, setValues] = useState<FormValues>({ [field.field_code]: row.values[field.code] ?? null });
   const definition = schema.data?.fields.find((f) => f.code === field.field_code);
@@ -65,7 +65,7 @@ export function InlineViewEditor({
           .mutateAsync({
             method: "patch",
             path: `entities/${code}/records/${row.id}/`,
-            data: { values, revision: row.revision },
+            data: { values, revision: row.revision, surface: "table" },
           })
           .then(onClose)
           .catch(() => {});

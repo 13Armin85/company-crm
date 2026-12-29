@@ -420,8 +420,9 @@ def schema_fields(entity, subtype=None, draft=False, version=None):
             field["config"].pop("required_if", None)
         if binding.get("title"):
             field["title"] = binding["title"]
-        if field["hidden_from_form"]:
-            field["config"]["readonly"] = True
+        if entity.adapter in {"ticket", "task"} and binding.get("source") == "work_status":
+            field["config"]["provider"] = "work_states"
+            field["config"]["parent_required"] = False
         result[code] = field
     from .relation_dependencies import configure_relation_dependencies
 
@@ -481,15 +482,24 @@ def can_field(field, roles, edit=False):
     return not edit or allowed is None or bool(set(allowed).intersection(roles))
 
 
-def present_schema(entity, user, subtype=None, values=None, draft=False, stage="", version=None):
+def table_field(field):
+    config = field["config"]
+    return (
+        field["is_active"]
+        and field["table_visible"]
+        and not config.get("secret")
+        and (not config.get("hidden") or field["binding"].get("source") == "work_status")
+    )
+
+
+def present_schema(entity, user, subtype=None, values=None, draft=False, stage="", version=None, *, table=False):
     layout, fields = schema_fields(entity, subtype, draft, version)
     roles, values = role_ids(user, entity.workspace), values or {}
     visible = {
         code
         for code, field in fields.items()
         if can_field(field, roles)
-        and not field["config"].get("hidden")
-        and not field["hidden_from_form"]
+        and (table and table_field(field) or not (field["config"].get("hidden") or field["hidden_from_form"]))
         and (not field["binding"].get("stage") or field["binding"]["stage"] == stage)
     }
     permitted = {}
@@ -503,6 +513,9 @@ def present_schema(entity, user, subtype=None, values=None, draft=False, stage="
         if entity.adapter in {"ticket", "task"} and field["binding"].get("source") == "target_date":
             field["title"] = "مهلت انجام"
         config = field["config"]
+        if table and table_field(field):
+            config.pop("hidden", None)
+            field["hidden_from_form"] = False
         restricted_formula = config.get("formula") and not formula_fields(config["formula"]).issubset(visible)
         if restricted_formula:
             continue

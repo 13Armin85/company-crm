@@ -644,7 +644,7 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
             (
               await api.get(
                 `${enginePath(slug)}/entities/${optionField.options_entity || code}/options/${optionField.field_code}/`,
-                { params }
+                { params: { ...params, surface: "table" } }
               )
             ).data
         );
@@ -657,7 +657,7 @@ export function EntityViewsPage({ entityCode }: { entityCode?: string } = {}) {
       await mutation.mutateAsync({
         path: `entities/${code}/records/${row.id}/`,
         method: "patch",
-        data: { values: { [field]: targetValue }, revision: row.revision },
+        data: { values: { [field]: targetValue }, revision: row.revision, surface: "table" },
       });
     } catch {
       /* Mutation presents the server error; query data remains unchanged. */

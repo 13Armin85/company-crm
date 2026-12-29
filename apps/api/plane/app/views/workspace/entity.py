@@ -567,6 +567,7 @@ class EngineSchemaEndpoint(EngineAPIView):
         schema = present_schema(
             entity, request.user, subtype, values,
             version=row.form_version if row and entity.view_settings.get("internal_correspondence") is True else None,
+            table=bool((row is not None or native is not None) and request.query_params.get("surface") == "table"),
         )
         if row is not None or native is not None:
             from plane.app.services.entity_records import record_edit_actions, field_edit_action
@@ -733,7 +734,17 @@ class EngineOptionsEndpoint(EngineAPIView):
                 from plane.app.services.relation_dependencies import configure_relation_dependencies
 
                 configure_relation_dependencies(entity, {**fields, field_code: field})
-        if not field or not can_field(field, role_ids(request.user, workspace)) or field["config"].get("hidden"):
+        from plane.app.services.entity_schema import table_field
+
+        table = (
+            request.query_params.get("surface") == "table"
+            and (record is not None or native_record is not None)
+            and field and table_field(field)
+        )
+        if (
+            not field or not can_field(field, role_ids(request.user, workspace))
+            or not table and (field["config"].get("hidden") or field["hidden_from_form"])
+        ):
             raise PermissionDenied("مجوز مشاهده این فیلد را ندارید.")
         query, (offset, size) = request.query_params.get("search", "")[:200], page(request)
         selected = [item for item in request.query_params.get("selected", "").split(",") if item][:100]
@@ -752,7 +763,7 @@ class EngineOptionsEndpoint(EngineAPIView):
                     return Response({"results": [], "count": 0, "page": offset + 1})
                 selected = valid_ids
         is_status = field_code in {"status", "task_status", "ticket_state", "state_id"} or field["title"] == "وضعیت"
-        if field.get("lookup"):
+        if field.get("lookup") and config.get("provider") not in {"project_states", "work_states"}:
             rows = LookupValue.objects.filter(category__workspace=workspace, category__code=field["lookup"])
             rows = rows.filter(
                 Q(is_active=True, category__is_active=True)
@@ -796,7 +807,6 @@ class EngineOptionsEndpoint(EngineAPIView):
                 native_record is not None
                 and entity is not None
                 and "parent" not in request.query_params
-                and config.get("depends_on", "project") not in fields
                 and entity.adapter in {"ticket", "task"}
             ):
                 project = getattr(native_record, "project_id", None)
@@ -815,7 +825,7 @@ class EngineOptionsEndpoint(EngineAPIView):
                 else:
                     rows = rows.filter(is_active=True)
                 result = [
-                    {"id": row.code, "title": status_label(row.title), "color": row.color}
+                    {"id": row.code, "code": row.code, "title": status_label(row.title), "color": row.color}
                     for row in rows.order_by("position", "id")[offset * size : (offset + 1) * size]
                 ]
                 count = rows.count()
@@ -853,7 +863,7 @@ class EngineOptionsEndpoint(EngineAPIView):
             count, result = (
                 rows.count(),
                 [
-                    {"id": str(r.id), "title": status_label(r.name), "color": r.color}
+                    {"id": str(r.id), "code": r.semantic_code, "title": status_label(r.name), "color": r.color}
                     for r in rows[offset * size : (offset + 1) * size]
                 ],
             )

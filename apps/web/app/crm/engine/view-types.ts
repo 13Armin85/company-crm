@@ -71,7 +71,7 @@ export interface ViewResult {
   page_size: number;
   definition: ViewDefinition;
   warnings: string[];
-  labels: Record<string, Record<string, { title: string; color?: string; inactive?: boolean }>>;
+  labels: Record<string, Record<string, { title: string; color?: string; inactive?: boolean; code?: string | null }>>;
   totals: Record<string, { sum: string | number | null; avg: string | number | null }>;
   groups: { value: FieldValue; key?: string; count: number; totals: ViewResult["totals"] }[];
   /** Ticket 5: server-side counters of the ready filters and per-row deadline state. */

@@ -38,7 +38,7 @@ PAGE_PERMISSIONS = {
     "/projects": ("Project.View",),
     "/reports": ("Report.View", "Report.ViewAll"),
     "/entities": (),  # Read-only directory; catalog and records enforce their own scope.
-    "/team": ("User.View",),
+    "/team": ("User.View", "Access.EffectivePermission.View"),
     "/organization": ("OrganizationUnit.View",),
     "/roles": ("Role.View",),
     "/routing": ("Routing.Queue.View",),

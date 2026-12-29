@@ -11,7 +11,10 @@ export function canTransferIssue(
 }
 
 export function canChangeIssueStatus(issue: Issue, userId: string | undefined, can: (code: string) => boolean) {
-  return can("Issue.Status.Edit") && (can("Issue.Edit") || Boolean(userId && issue.assignee?.id === userId));
+  const assigned = Boolean(
+    userId && (issue.assignee?.id === userId || issue.assignees?.some((user) => user.id === userId))
+  );
+  return can("Issue.Status.Edit") && (can("Issue.Edit") || assigned);
 }
 
 export function isReceivedIssue(issue: Issue, userId: string | undefined) {

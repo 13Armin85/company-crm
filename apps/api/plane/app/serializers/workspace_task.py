@@ -47,6 +47,7 @@ class WorkspaceTaskSerializer(BaseSerializer):
         ]
         read_only_fields = [
             "id",
+            "revision",
             "work_number",
             "sequence_id",
             "completed_at",
