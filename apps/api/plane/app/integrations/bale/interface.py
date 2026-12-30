@@ -44,6 +44,8 @@ def month_grid(chat, start, end, today, month_command, day_command, *, events=()
 
 
 def home_keyboard(ctx):
+    from .operations import can_view_team_reports, can_view_team_tasks
+
     return [row for row in (
         [shortcut("🔔 اعلان‌ها", "notices"), shortcut("📅 تقویم", "calendar")],
         [shortcut("📌 رویدادها", "events"), shortcut("🌿 مرخصی‌ها", "leave")],
@@ -53,6 +55,10 @@ def home_keyboard(ctx):
         [item for item in (
             shortcut("📋 کارهای من", "today") if ctx.can("Issue.View") else None,
             shortcut("📝 گزارش کار", "report") if ctx.can("DailyReport.Submit") else None,
+        ) if item],
+        [item for item in (
+            shortcut("👥 کارهای همهٔ افراد", "teamtasks") if can_view_team_tasks(ctx) else None,
+            shortcut("گزارش‌های دیگران", "teamreports") if can_view_team_reports(ctx) else None,
         ) if item],
         [shortcut("⚙️ اتصال حساب", "account"), shortcut("راهنما", "help")],
     ) if row]

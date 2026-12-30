@@ -55,6 +55,8 @@ def open_report(ctx, chat, value):
 
 
 def _report_screen(ctx, chat, day, payload, items, page=1, *, feedback=""):
+    from .commands.reports import navigation
+
     actual = payload["report"] or {}
     title = f"📝 گزارش {display_date(day)} · {actual.get('status_label', payload['requirement_text'])}"
     rows = page_buttons(chat, lambda n: f"/reportpage {n}", page, page * 15 < len(items))
@@ -62,10 +64,19 @@ def _report_screen(ctx, chat, day, payload, items, page=1, *, feedback=""):
         rows.append([chat.action("＋ افزودن فعالیت", "/reportform"), chat.action("پیشنهادها", "/reportsuggest")])
         rows.append([chat.action("گزارش قبلی", "/reportprevious"), chat.action("الگوها", "/reporttemplates")])
         if items:
-            rows.append([chat.action("ذخیرهٔ پیش‌نویس", "/reportsave draft"), chat.action("ثبت نهایی", "/reportsave final")])
+            rows.append(
+                [chat.action("ذخیرهٔ پیش‌نویس", "/reportsave draft"), chat.action("ثبت نهایی", "/reportsave final")]
+            )
     rows.append([chat.action("سابقه", "/reporthistory"), chat.action("تغییرات آماده", "/reportchanges")])
-    return screen((feedback + "\n\n" if feedback else "") + f"{title}\n{_page(items, page, ctx.details)}\n{payload['deadline_text']}",
-                  rows, details=ctx.details)
+    rows += navigation(chat, day, "mine")
+    if ops.can_view_team_reports(ctx):
+        rows.append([chat.action("گزارش‌های دیگران", f"/teamreports {day}")])
+    return screen(
+        (feedback + "\n\n" if feedback else "")
+        + f"{title}\n{_page(items, page, ctx.details)}\n{payload['deadline_text']}",
+        rows,
+        details=ctx.details,
+    )
 
 
 def _from_input(chat, value, *, description=None):
@@ -126,7 +137,9 @@ def report_action(ctx, chat, cmd, value, *, description=None):
         return _report_screen(ctx, chat, day, payload, items, index(value or "1"))
     if cmd == "/reporthistory":
         events = daily_reports.history(ctx.workspace, ctx.user, ctx.user, day, ctx)
-        return screen("\n".join(plain(row.get("title") or row.get("type"), 90) for row in events[:12]) or "سابقه‌ای وجود ندارد.",
+        return screen(
+                      "\n".join(plain(row.get("title") or row.get("type"), 90) for row in events[:12])
+                      or "سابقه‌ای وجود ندارد.",
                       [[chat.action("بازگشت به گزارش", "/reportpage")]])
     if cmd == "/reportoptions":
         options = daily_reports.work_options(ctx.workspace, ctx.user, value[:100], ctx, day=day)
@@ -135,7 +148,9 @@ def report_action(ctx, chat, cmd, value, *, description=None):
             for row in options[kind][:10]:
                 token = chat.reference("report_target", [kind.removesuffix("s"), row["id"]])
                 name = row.get("number") or "پروژه"
-                result.append(f"{token} · {name}" + (f" · {plain(row.get('title') or row.get('name'), 65)}" if ctx.details else ""))
+                result.append(f"{token} · {name}" + (
+                    f" · {plain(row.get('title') or row.get('name'), 65)}" if ctx.details else ""
+                ))
         return screen("\n".join(result) or "گزینه‌ای پیدا نشد.",
                       [[chat.action("بازگشت به گزارش", "/reportpage")]], details=ctx.details)
     if cmd in {"/reportsuggest", "/reportprevious", "/reporttemplates"}:
@@ -157,7 +172,8 @@ def report_action(ctx, chat, cmd, value, *, description=None):
         if value not in {"draft", "final"} or not items:
             raise ValidationError("پس از افزودن آیتم، /reportsave draft یا /reportsave final را بفرستید.")
         label = "ثبت نهایی" if value == "final" else "ذخیرهٔ پیش‌نویس"
-        return chat.prepare("report.save", {"day": day.isoformat(), "revision": stage["revision"], "submit": value == "final"},
+        return chat.prepare(
+            "report.save", {"day": day.isoformat(), "revision": stage["revision"], "submit": value == "final"},
             f"{label} برای {display_date(day)} · {number(len(items))} آیتم\n{_page(items, 1, ctx.details)}",
             details=ctx.details,
         )

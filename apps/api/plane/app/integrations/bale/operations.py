@@ -17,6 +17,8 @@ from .binding import workspace_config
 from .presentation import display_date, display_moment, number, plain
 
 PAGE_SIZE = 10
+TASK_TEAM_PERMISSIONS = ("Issue.ViewAll", "Issue.ViewUnprojected", "Issue.ViewManagedProjects")
+REPORT_TEAM_PERMISSIONS = ("DailyReport.Team.View", "Report.ViewAll")
 WORK_LABELS = {code: title for code, title, _category in WORK_STATUSES}
 
 
@@ -49,9 +51,22 @@ class Context:
         return local_today(self.workspace)
 
 
-def tasks(ctx, day, scope, page, *, record_id=None, specific_day=False):
+def can_view_team_tasks(ctx):
+    return ctx.can("Issue.View") and any(ctx.can(code) for code in TASK_TEAM_PERMISSIONS)
+
+
+def can_view_team_reports(ctx):
+    return any(ctx.can(code) for code in REPORT_TEAM_PERMISSIONS)
+
+
+def tasks(ctx, day, scope, page, *, record_id=None, specific_day=False, audience="mine"):
     ctx.require("Issue.View")
-    tabs = {"today": "all", "active": "in_progress", "overdue": "overdue", "sent": "all", "completed": "closed", "all": "all"}
+    if audience not in {"mine", "all"}:
+        raise ValidationError("دامنهٔ کارها معتبر نیست.")
+    if audience == "all" and not can_view_team_tasks(ctx):
+        raise PermissionDenied("مجوز مشاهدهٔ کارهای دیگران را ندارید.")
+    tabs = {"today": "all", "active": "in_progress", "overdue": "overdue", "sent": "all",
+            "completed": "closed", "all": "all"}
     if scope not in tabs:
         raise ValidationError("گروه کار معتبر نیست.")
     if scope == "overdue" and day != ctx.today:
@@ -61,7 +76,7 @@ def tasks(ctx, day, scope, page, *, record_id=None, specific_day=False):
     end = start + timedelta(days=1)
     query = QueryDict("", mutable=True)
     query.update({
-        "tabs": "unified", "view": "mine", "tab": tabs[scope], "today": day.isoformat(),
+        "tabs": "unified", "view": audience, "tab": tabs[scope], "today": day.isoformat(),
         "page": str(page), "page_size": str(PAGE_SIZE), "include_counts": "false",
     })
     context = SimpleNamespace(
@@ -80,12 +95,13 @@ def public_task(result, details):
     state = item.get("state_detail") or {}
     status = state.get("name") or WORK_LABELS.get(item.get("status"), item.get("status")) or "—"
     ref = plain(item.get("work_number") or item.get("sequence_id"), 32)
+    name = plain(item.get("name"), 75)
     if not details:
-        return f"{ref} · {status}"
+        return " · ".join(part for part in (ref, name, status) if part)
     project = item.get("project_detail") or item.get("project_context") or {}
     deadline = item.get("target_date")
     return " · ".join(part for part in (
-        ref, plain(item.get("name"), 75), plain(status, 35), plain(item.get("priority"), 15),
+        ref, name, plain(status, 35), plain(item.get("priority"), 15),
         display_date(deadline) if deadline else "", plain(project.get("name"), 45),
     ) if part)
 
@@ -118,6 +134,21 @@ def event_line(event, details):
 
 def report(ctx, day):
     return daily_reports.day_payload(ctx.workspace, ctx.user, ctx.user, day, ctx)
+
+
+def team_reports(ctx, day, page):
+    context = Context(ctx.binding)
+    query = QueryDict("", mutable=True)
+    query.update({"page": str(page), "page_size": str(PAGE_SIZE)})
+    context.query_params = context.GET = query
+    return daily_reports.team_day(ctx.workspace, ctx.user, day, context)
+
+
+def person_report(ctx, identifier, day):
+    person = daily_reports.resolve_person(ctx.user, ctx.workspace, identifier, ctx)
+    if person.pk == ctx.user.pk:
+        raise NotFound("گزارش شخصی را از بخش گزارش من باز کنید.")
+    return daily_reports.day_payload(ctx.workspace, ctx.user, person, day, ctx)
 
 
 def report_items(payload):

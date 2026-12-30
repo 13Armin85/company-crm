@@ -28,6 +28,8 @@ from .commands.events import (
 )
 from .commands.leave import _leave_period as _leave_period, leave_action as leave_action, _leave_commit as _leave_commit
 from .commands.notices import _notification_page as _notification_page
+from .commands import reports
+from .commands.calendar import date_picker
 
 
 TEXT_STEPS = forms.TEXT_STEPS
@@ -127,7 +129,8 @@ def dispatch(account, binding, text, update_id, *, user_input=None, prompt=None)
         result = work(ctx, chat, value)
     elif cmd == "/task":
         record = chat.resolve("task", value)
-        data = ops.tasks(ctx, ctx.today, "all", 1, record_id=record)
+        data = ops.tasks(ctx, ctx.today, "all", 1, record_id=record,
+                         audience="all" if ops.can_view_team_tasks(ctx) else "mine")
         if not data["results"]:
             raise NotFound("کار دیگر در دسترس نیست.")
         result = screen(
@@ -137,12 +140,20 @@ def dispatch(account, binding, text, update_id, *, user_input=None, prompt=None)
         )
     elif cmd == "/calendar":
         result = calendar(ctx, chat, value)
+    elif cmd == "/taskcalendar":
+        result = date_picker(ctx, chat, value, "tasks")
+    elif cmd == "/reportcalendar":
+        result = date_picker(ctx, chat, value, "reports")
     elif cmd == "/calref":
         result = calendar(ctx, chat, chat.resolve("calendar", value))
     elif cmd in {"/event", "/eventshow", "/eventedit", "/eventcancel", "/people"}:
         result = event_action(ctx, chat, cmd, value)
     elif cmd == "/report":
         result = report_flow.open_report(ctx, chat, value)
+    elif cmd == "/teamreports":
+        result = reports.team(ctx, chat, value)
+    elif cmd == "/personreport":
+        result = reports.person(ctx, chat, value)
     elif cmd == "/reportchanges":
         result = report_flow.staged_changes(ctx, chat)
     elif cmd == "/reportform":

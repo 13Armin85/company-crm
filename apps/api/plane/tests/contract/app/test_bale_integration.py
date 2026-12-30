@@ -17,7 +17,8 @@ from plane.app.services import daily_reports, leave_requests
 from plane.app.services.work_calendar import calendar_zone, local_today
 from plane.db.models import (
     BaleAccount, BaleAudit, BaleBinding, BaleChallenge, BaleConversation, BaleCursor, BaleInbox, BaleOutbox, BaleWorkspace,
-    DailyReport, LeaveRequest, Notification, RolePermission, WorkEvent, WorkEventBookmark, WorkspaceMember,
+    DailyReport, LeaveRequest, Notification, OrganizationRole, RolePermission, UserOrganizationRole,
+    WorkEvent, WorkEventBookmark, WorkspaceMember,
 )
 from plane.tests.bale_fake import FakeBale
 from .test_ticket_five import client_for, grant, org, ticket
@@ -293,6 +294,139 @@ class Keyboard:
         delivery.process(inbox.pk)
         self.message_id += 1
         return BaleOutbox.objects.get(inbox=inbox)
+
+
+def administrator(workspace, user):
+    role, _ = OrganizationRole.objects.get_or_create(workspace=workspace, system_key="admin", defaults={"name": "مدیر"})
+    return UserOrganizationRole.objects.create(workspace=workspace, user=user, role=role)
+
+
+def button_labels(reply):
+    return [button["text"] for row in reply.body["buttons"] for button in row]
+
+
+def pick_date(keyboard, reply, day):
+    from plane.app.integrations.bale.presentation import number
+    from plane.app.services.entity_view_export import jalali
+
+    label = number(int(jalali(day).split("/")[2]))
+    if day == local_today(keyboard.scenario[1]):
+        label += "◉"
+    return keyboard.press(reply, label)
+
+
+def test_admin_calendar_tasks_keep_date_titles_and_personal_scope(scenario):
+    org, workspace, user, *_ = scenario
+    role = administrator(workspace, user)
+    pair(scenario)
+    keyboard = Keyboard(scenario)
+    day = local_today(workspace) - timedelta(days=15)
+    own = ticket(org, user, creator=user, name="Own scheduled task", target_date=day)
+    other = ticket(org, org["colleague"], name="Other scheduled task", start_date=day)
+    ticket(org, org["outsider"], name="Different date task", target_date=day + timedelta(days=1))
+    home = keyboard.send("/menu")
+    assert "👥 کارهای همهٔ افراد" in button_labels(home)
+    calendar = keyboard.send(f"/taskcalendar all | {day}")
+    assert all(len(row) == 7 for row in calendar.body["buttons"][:-2])
+    listing = pick_date(keyboard, calendar, day)
+    assert own.name in listing.body["text"] and other.name in listing.body["text"]
+    assert "Different date task" not in listing.body["text"]
+    personal = keyboard.press(listing, "کارهای من")
+    assert own.name in personal.body["text"] and other.name not in personal.body["text"]
+    all_work = keyboard.press(personal, "کارهای همهٔ افراد")
+    target = next(label for label in button_labels(all_work) if other.name in label)
+    assert other.name in keyboard.press(all_work, target).body["text"]
+    agenda = keyboard.send(f"/calendar day | {day}")
+    assert own.name in keyboard.press(agenda, "📋 کارهای من").body["text"]
+    assert other.name in keyboard.press(agenda, "کارهای همهٔ افراد").body["text"]
+    role.delete()
+    assert other.name not in keyboard.press(all_work, target).body["text"]
+    assert "اجازه" in keyboard.send(f"/taskcalendar all | {day}").body["text"]
+
+
+def test_regular_tasks_titles_and_delegated_scope_match_web(scenario):
+    org, workspace, user, _, base, *_ = scenario
+    client, _ = pair(scenario)
+    keyboard = Keyboard(scenario)
+    day = local_today(workspace)
+    own = ticket(org, user, name="Authorized ticket title", target_date=day)
+    other = ticket(org, org["outsider"], creator=org["outsider"], name="Scoped ticket title", target_date=day)
+    BaleWorkspace.objects.filter(workspace=workspace).update(share_details=False)
+    assert "👥 کارهای همهٔ افراد" not in button_labels(keyboard.send("/menu"))
+    assert "گزارش‌های دیگران" not in button_labels(keyboard.send("/menu"))
+    assert "اجازه" in keyboard.send(f"/today all | {day} | 1 | all").body["text"]
+    listing = keyboard.send(f"/today all | {day}")
+    assert own.name in listing.body["text"] and other.name not in listing.body["text"]
+    grant(user, "Issue.ViewUnprojected")
+    listing = keyboard.send(f"/today all | {day} | 1 | all")
+    web = client.get(base + "tasks/table/", {"tabs": "unified", "view": "all", "tab": "all", "page_size": 100})
+    assert web.status_code == 200
+    assert other.name in listing.body["text"]
+    assert {str(own.pk), str(other.pk)} <= {str(row["item"]["id"]) for row in web.data["results"]}
+    RolePermission.objects.filter(role__user_roles__user=user, permission__code="Issue.ViewUnprojected").delete()
+    assert "اجازه" in keyboard.press(listing, "کارهای همهٔ افراد").body["text"]
+
+
+def test_admin_report_calendar_reads_others_without_touching_own_draft(scenario):
+    org, workspace, user, _, base, *_ = scenario
+    role = administrator(workspace, user)
+    client, _ = pair(scenario)
+    keyboard = Keyboard(scenario)
+    day = local_today(workspace) - timedelta(days=20)
+    other = org["colleague"]
+    grant(other, "DailyReport.Submit")
+    narrative = "Colleague daily narrative " + "آ" * 1900 + " پایان کامل"
+    daily_reports.save_day(workspace, other, day, {"items": [
+        {"kind": "done", "text": narrative}, {"kind": "done", "text": "Second report activity"},
+    ]})
+    keyboard.send(f"/report {day}")
+    keyboard.send("/reportadd done | My unsaved narrative")
+    before = BaleConversation.objects.get(account__sender_id=101).state["report"]
+    calendar = keyboard.send(f"/reportcalendar team | {day}")
+    listing = pick_date(keyboard, calendar, day)
+    labels = button_labels(listing)
+    assert not any(label.startswith(user.display_name + " ·") for label in labels)
+    target = next(label for label in labels if label.startswith(other.display_name + " ·"))
+    opened = keyboard.press(listing, target)
+    assert narrative in opened.body["text"]
+    assert len(opened.body["text"]) < 4000
+    assert "Second report activity" in keyboard.press(opened, "بعدی ›").body["text"]
+    assert not any("ویرایش" in label or "حذف" in label for label in button_labels(opened))
+    assert BaleConversation.objects.get(account__sender_id=101).state["report"] == before
+    assert not DailyReport.objects.filter(user=user).exists()
+    web = client.get(base + "daily-reports/team/", {"date": day.isoformat()})
+    assert web.status_code == 200, web.data
+    assert all(row["person"]["id"] != str(user.pk) for row in web.data["people"])
+    BaleWorkspace.objects.filter(workspace=workspace).update(share_details=False)
+    assert narrative not in keyboard.press(listing, target).body["text"]
+    role.delete()
+    rejected = keyboard.press(listing, target)
+    assert "Colleague daily narrative" not in rejected.body["text"]
+    assert "در دسترس نیست" in rejected.body["text"] or "اجازه" in rejected.body["text"]
+
+
+def test_report_team_permission_preserves_hierarchy_and_revocation(scenario):
+    org, workspace, user, *_ = scenario
+    pair(scenario)
+    keyboard = Keyboard(scenario)
+    day = local_today(workspace) - timedelta(days=7)
+    assert "اجازه" in keyboard.send(f"/teamreports {day}").body["text"]
+    grant(user, "DailyReport.Team.View")
+    assert "زیرمجموعه‌ای" in keyboard.send(f"/teamreports {day}").body["text"]
+    org["team"].manager = user
+    org["team"].save(update_fields=["manager"])
+    listing = keyboard.send(f"/teamreports {day}")
+    labels = button_labels(listing)
+    assert any(label.startswith(org["colleague"].display_name + " ·") for label in labels)
+    assert not any(label.startswith(org["outsider"].display_name + " ·") for label in labels)
+    target = next(label for label in labels if label.startswith(org["colleague"].display_name + " ·"))
+    assert org["colleague"].display_name in keyboard.press(listing, target).body["text"]
+    grant(user, "Report.ViewAll")
+    expanded = keyboard.send(f"/teamreports {day}")
+    assert any(label.startswith(org["outsider"].display_name + " ·") for label in button_labels(expanded))
+    RolePermission.objects.filter(role__user_roles__user=user,
+                                  permission__code__in=["DailyReport.Team.View", "Report.ViewAll"]).delete()
+    assert "اجازه" in keyboard.send(f"/reportcalendar team | {day}").body["text"]
 
 
 def test_native_calendar_and_guided_personal_event(scenario):

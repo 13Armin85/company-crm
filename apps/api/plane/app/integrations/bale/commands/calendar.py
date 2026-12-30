@@ -1,7 +1,7 @@
 """Bale calendar commands using the existing CRM services."""
 
 from datetime import datetime, timedelta
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from plane.app.services.entity_view_export import jalali
 from plane.db.models import WorkEvent
 from .. import operations as ops
@@ -23,6 +23,35 @@ def _calendar_bounds(ctx, kind, raw_day):
         first_next = parse_date(f"{year}/{month + 1}/1" if month < 12 else f"{year + 1}/1/1")
         return start, first_next - timedelta(days=1)
     raise ValidationError("بازهٔ تقویم باید day، week یا month باشد.")
+
+
+def date_picker(ctx, chat, value, feature):
+    scope, raw_day = parts(value, 2)
+    scope = scope or "mine"
+    allowed = {"tasks": {"mine", "all"}, "reports": {"mine", "team"}}
+    if scope not in allowed[feature]:
+        raise ValidationError("دامنهٔ انتخاب تاریخ معتبر نیست.")
+    if feature == "tasks":
+        ctx.require("Issue.View")
+        if scope == "all" and not ops.can_view_team_tasks(ctx):
+            raise PermissionDenied("مجوز مشاهدهٔ کارهای دیگران را ندارید.")
+        command = "/taskcalendar"
+        def select_day(day):
+            return f"/today all | {day} | 1 | {scope}"
+        label = "کارهای همهٔ افراد" if scope == "all" else "کارهای من"
+    else:
+        if scope == "team" and not ops.can_view_team_reports(ctx):
+            raise PermissionDenied("مجوز مشاهدهٔ گزارش‌های دیگران را ندارید.")
+        if scope == "mine":
+            ctx.require("DailyReport.Submit")
+        command = "/reportcalendar"
+        def select_day(day):
+            return f"/teamreports {day}" if scope == "team" else f"/report {day}"
+        label = "گزارش‌های دیگران" if scope == "team" else "گزارش من"
+    start, end = _calendar_bounds(ctx, "month", raw_day)
+    title, rows = month_grid(chat, start, end, ctx.today,
+                             lambda day: f"{command} {scope} | {day}", select_day)
+    return screen(f"📅 {label}\n{title}\n{WEEKDAYS}\nروز موردنظر را انتخاب کنید.", rows)
 
 
 def calendar(ctx, chat, value):
@@ -128,6 +157,17 @@ def calendar(ctx, chat, value):
     )
     if can_schedule:
         buttons.append([chat.action("＋ ثبت رویداد", f"/event | {current}")])
+    if start == end:
+        if ctx.can("Issue.View"):
+            buttons.append([chat.action("📋 کارهای من", f"/today all | {start} | 1 | mine")])
+            if ops.can_view_team_tasks(ctx):
+                buttons[-1].append(chat.action("کارهای همهٔ افراد", f"/today all | {start} | 1 | all"))
+        report_buttons = []
+        if ctx.can("DailyReport.Submit"):
+            report_buttons.append(chat.action("📝 گزارش من", f"/report {start}"))
+        if ops.can_view_team_reports(ctx):
+            report_buttons.append(chat.action("گزارش‌های دیگران", f"/teamreports {start}"))
+        buttons.append(report_buttons)
     return screen(
         heading + "\n\n" + ("\n".join(label for label, _ in visible) or "برنامه‌ای ثبت نشده است."),
         buttons,

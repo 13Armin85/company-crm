@@ -12,8 +12,10 @@ from .binding import DIGITS
 
 
 HOME = {
+    "teamtasks": "/today all | | 1 | all", "teamreports": "/teamreports",
     "home": "/menu", "notices": "/notifications", "today": "/today", "calendar": "/calendar month",
-    "events": "/calendar week", "event": "/event", "leave": "/leave", "report": "/report", "account": "/account", "help": "/help",
+    "events": "/calendar week", "event": "/event", "leave": "/leave", "report": "/report",
+    "account": "/account", "help": "/help",
 }
 
 
