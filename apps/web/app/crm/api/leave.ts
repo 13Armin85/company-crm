@@ -134,6 +134,7 @@ export interface LeaveTemplate {
   issues: TemplateIssue[];
   warnings: string[];
   can_activate: boolean;
+  missing_slots?: string[];
   note: string;
   created_at: string;
   created_by: Person | null;
@@ -370,7 +371,7 @@ export const useTemplateAction = () =>
   useLeaveMutation<{ id: string; action: "activate" | "update"; body?: Record<string, unknown> }, LeaveTemplate>(
     (slug, { id, action, body }) =>
       action === "activate"
-        ? api.post(`${leavePath(slug)}templates/${id}/activate/`)
+        ? api.post(`${leavePath(slug)}templates/${id}/activate/`, body ?? {})
         : api.patch(`${leavePath(slug)}templates/${id}/`, body ?? {}),
     "نسخهٔ قالب به‌روز شد.",
     "تغییر نسخهٔ قالب انجام نشد",

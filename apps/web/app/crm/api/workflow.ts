@@ -32,6 +32,7 @@ export interface WorkflowStep {
   entry_condition?: Condition | null;
   field_actions?: WorkflowFieldAction[];
   ordered_exits?: boolean;
+  attachment_required?: boolean;
 }
 
 export interface WorkflowFieldAction {
@@ -261,6 +262,10 @@ export interface InboxItem {
   entity_title: string;
   record_id: string;
   record_title: string;
+  requester?: string;
+  tracking?: string;
+  amount?: string;
+  approval?: boolean;
   step_title: string;
   target_at: string | null;
   target_text: string;
@@ -427,7 +432,7 @@ export const useSaveWorkflowDraft = () =>
 
 export const usePublishWorkflow = () =>
   useWorkflowMutation(
-    (slug, payload: { id: string; change_note?: string }) =>
+    (slug, payload: { id: string; change_note?: string; confirm_missing?: boolean }) =>
       api.post<WorkflowVersion>(`${base(slug)}versions/${payload.id}/publish/`, payload),
     "نسخه منتشر شد",
     "انتشار انجام نشد"

@@ -1,0 +1,95 @@
+.crm-letter-admin {
+  display: grid;
+  gap: 1rem;
+  color: var(--color-text-primary, inherit);
+}
+.crm-letter-admin :is(form, ol, dl),
+.correspondence-panel dl {
+  display: grid;
+  gap: 0.85rem;
+}
+.crm-letter-admin form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  padding-block: 1rem;
+  border-block: 1px solid #94a3b855;
+  align-items: end;
+}
+.crm-letter-admin :is(h3, fieldset, .workflow-actions, form > button, form > p) {
+  grid-column: 1/-1;
+}
+.crm-letter-admin :is(fieldset, li),
+.crm-letter-admin dl > div,
+.correspondence-panel dl > div {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  padding: 0.65rem;
+  border-bottom: 1px solid #94a3b835;
+}
+.crm-letter-admin li > span,
+.correspondence-panel dt {
+  color: var(--color-text-secondary, inherit);
+  flex: 1;
+}
+.crm-letter-admin button,
+.crm-letter-admin a,
+.correspondence-panel a {
+  color: var(--color-accent-primary, #2563eb);
+  cursor: pointer;
+  padding: 0.35rem 0.7rem;
+}
+.crm-letter-admin button[aria-pressed="true"],
+.crm-letter-admin button:hover {
+  background: #0d94881c;
+  border-radius: 0.45rem;
+}
+.crm-letter-admin button.button {
+  background: #086f66;
+  color: white;
+  padding: 0.65rem 1rem;
+  justify-self: start;
+  border-radius: 0.5rem;
+}
+.crm-letter-admin :disabled {
+  opacity: 0.55;
+}
+.crm-letter-admin input:not([type="checkbox"]),
+.crm-letter-admin textarea,
+.crm-letter-admin select,
+.correspondence-page .workflow-actions input {
+  display: block;
+  width: 100%;
+  border: 1px solid #94a3b880;
+  border-radius: 0.5rem;
+  padding: 0.55rem;
+  background: transparent;
+}
+.crm-letter-admin input[type="checkbox"] {
+  margin-inline-end: 0.4rem;
+}
+.crm-letter-admin summary,
+.correspondence-list summary {
+  cursor: pointer;
+  padding: 0.7rem 0;
+}
+.crm-letter-admin code {
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.correspondence-page .workflow-actions input {
+  width: auto;
+  min-width: 0;
+}
+.correspondence-panel .letter-drop {
+  display: grid;
+  padding: 1rem;
+  gap: 0.75rem;
+  margin: 0.6rem 0;
+  border: 1px dashed #64748b;
+  border-radius: 0.8rem;
+}
+.correspondence-panel dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

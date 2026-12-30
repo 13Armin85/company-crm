@@ -617,10 +617,15 @@ def day_payload(workspace, viewer, target, day, request=None, now=None):
         report_reader=submitted and viewer.id != target.id,
     )
     manual = day_totals(workspace, target, day)
-    _refresh_recorded_items(items, target.id, day, dict(
-        Issue.objects.filter(pk__in={item.issue_id for item in items if item.issue_id}, workspace=workspace)
-        .exclude(recorded_work={}).values_list("pk", "recorded_work")
-    ))
+    from .entity_issue_types import phone_intervals
+
+    issue_ids = {item.issue_id for item in items if item.issue_id}
+    _refresh_recorded_items(
+        items, target.id, day,
+        dict(Issue.objects.filter(pk__in=issue_ids, workspace=workspace).exclude(recorded_work={})
+             .values_list("pk", "recorded_work")),
+        phone_intervals(workspace, issue_ids, day), now,
+    )
     work_labels = _ticket_labels(viewer, workspace, manual.keys(), request)
     recorded_work = [
         {**work_labels.get(identifier, {"id": None, "number": "", "title": "تیکت خارج از دسترسی شما"}), "seconds": seconds}
@@ -813,15 +818,9 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
         )
         if issue_ids - allowed:
             raise ValidationError({"items": "تیکت انتخاب‌شده پیدا نشد یا اجازهٔ دیدن آن را ندارید."})
-        from .entity_issue_types import report_phone_interval
-        from plane.db.models import EntityRecord
+        from .entity_issue_types import phone_intervals
 
-        intervals = {
-            row.source_id: report_phone_interval(row.data, workspace, day)
-            for row in EntityRecord.objects.filter(
-                workspace=workspace, entity__code="ticket", source_id__in=issue_ids,
-            ).only("source_id", "data")
-        }
+        intervals = phone_intervals(workspace, issue_ids, day)
         from .ticket_work_sessions import day_seconds
         from .ticket_completion import day_totals
         worked = day_seconds(workspace, actor, day, issue_ids=issue_ids, now=now)
@@ -835,10 +834,10 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
                     raise ValidationError({"items": "ساخت این تیکت توسط شما در روز انتخاب‌شده ثبت نشده است."})
                 item.update(kind=DailyReportItem.Kind.CREATED, start_time=None, end_time=None, worked_seconds=None, time_source="")
                 continue
-            if item["issue_id"] in manual:
+            interval = intervals.get(item["issue_id"])
+            if not interval and item["issue_id"] in manual and item["kind"] != DailyReportItem.Kind.PHONE:
                 item.update(start_time=None, end_time=None, worked_seconds=manual[item["issue_id"]], time_source="recorded")
                 continue
-            interval = intervals.get(item["issue_id"])
             if item["kind"] == DailyReportItem.Kind.PHONE and not interval:
                 raise ValidationError({"items": "تیکت انتخاب‌شده تماس تلفنی با ساعت معتبر در این روز ندارد."})
             if interval:
@@ -851,7 +850,7 @@ def _clean_items(workspace, actor, day, raw_items, request=None, now=None):
                     raise ValidationError({'items':'تماس تلفنی هنوز پایان نیافته است؛ زمان آینده در گزارش روزانه ثبت نمی‌شود.'})
                 if shared or item["kind"] == DailyReportItem.Kind.PHONE or not item["start_time"]:
                     item.update(start_time=starts.time(), end_time=ends.time(),
-                                worked_seconds=int((ends-starts).total_seconds()), time_source="phone")
+                                worked_seconds=interval["worked_seconds"], time_source="phone")
             else:
                 item.update(worked_seconds=worked.get(item["issue_id"], 0), time_source="timer")
     if project_ids:
@@ -1060,11 +1059,9 @@ def work_options(workspace, actor, query="", request=None, now=None, day=None):
     from .ticket_completion import day_totals
     worked = day_seconds(workspace, actor, day, now=now)
     manual = day_totals(workspace, actor, day)
-    calls_on_day = EntityRecord.objects.filter(
-        workspace=workspace, entity__code="ticket",
-        subtype__code__in=("ticket-phone", "phone-call"),
-        data__ticket_phone_date=day.isoformat(),
-    ).values("source_id")
+    from .entity_issue_types import phone_intervals, phone_records
+
+    calls_on_day = phone_records(workspace, day).values("source_id")
     rows = (
         Issue.objects.filter(workspace=workspace, is_draft=False, id__in=visible_ticket_ids(actor, workspace, request))
         .filter(owner_q([actor.id]) | participant_q(actor, workspace) | Q(id__in=manual))
@@ -1080,19 +1077,17 @@ def work_options(workspace, actor, query="", request=None, now=None, day=None):
         row.source_id: row
         for row in EntityRecord.objects.filter(
             workspace=workspace, source_id__in=[r.id for r in rows], entity__code="ticket"
-        ).only("source_id", "number", "data")
+        ).only("source_id", "number")
     }
-    from .entity_issue_types import report_phone_interval
-    phone_intervals = {key: report_phone_interval(record.data, workspace, day) for key,record in records.items()}
+    intervals = phone_intervals(workspace, [row.id for row in rows], day)
+
     def ticket_time(issue_id):
+        interval = intervals.get(issue_id)
+        if interval and datetime.fromisoformat(interval["ends_at"]) <= now:
+            return {**interval, "time_source": "phone"}
         if issue_id in manual:
             return {"worked_seconds": manual[issue_id], "time_source": "recorded"}
-        interval = phone_intervals.get(issue_id) or {}
-        if interval:
-            starts = datetime.fromisoformat(interval['starts_at'])
-            ends = datetime.fromisoformat(interval['ends_at'])
-            return {**interval, 'worked_seconds':int((ends-starts).total_seconds()),'time_source':'phone'}
-        return {'worked_seconds':worked.get(issue_id,0),'time_source':'timer'}
+        return {"worked_seconds": worked.get(issue_id, 0), "time_source": "timer"}
 
     numbers = {key: record.number for key, record in records.items()}
     from .ticket_core import CATEGORY_TITLES, category_of
@@ -1174,10 +1169,21 @@ def save_templates(workspace, actor, raw, request=None):
 # ---------------------------------------------------------------- team / range statuses (single source)
 
 
-def _refresh_recorded_items(items, user, day, recorded):
+def _refresh_recorded_items(items, user, day, recorded, calls, now):
     day_key, user_id = day.isoformat(), str(user)
     for item in items:
-        if item.kind == DailyReportItem.Kind.CREATED or item.issue_id not in recorded:
+        if item.kind == DailyReportItem.Kind.CREATED:
+            continue
+        call = calls.get(item.issue_id)
+        if item.start_time is not None and item.end_time is not None and (item.time_source == "phone" or call):
+            continue
+        if call and call["starts_at"][:10] == day_key and datetime.fromisoformat(call["ends_at"]) <= now:
+            item.start_time = datetime.fromisoformat(call["starts_at"]).time()
+            item.end_time = datetime.fromisoformat(call["ends_at"]).time()
+            item.worked_seconds = call["worked_seconds"]
+            item.time_source = "phone"
+            continue
+        if item.issue_id not in recorded:
             continue
         item.worked_seconds = sum(
             row["seconds"] for row in recorded[item.issue_id]["rows"]
@@ -1207,11 +1213,15 @@ def day_statuses(workspace, user_ids, date_from, date_to, now=None, *, include_i
     if include_items:
         report_query = report_query.prefetch_related("items")
     reports = {(row.user_id, row.work_date): row for row in report_query}
+    from .entity_issue_types import phone_intervals
+
+    issue_ids = {
+        item.issue_id for report in reports.values() for item in report.items.all() if item.issue_id
+    } if include_items else set()
     recorded = dict(Issue.objects.filter(
-        workspace=workspace, pk__in=DailyReportItem.objects.filter(
-            report_id__in=[report.pk for report in reports.values()], issue_id__isnull=False
-        ).values("issue_id"),
-    ).exclude(recorded_work={}).values_list("pk", "recorded_work")) if include_items and reports else {}
+        workspace=workspace, pk__in=issue_ids,
+    ).exclude(recorded_work={}).values_list("pk", "recorded_work")) if issue_ids else {}
+    calls = phone_intervals(workspace, issue_ids)
     rows = []
     for user in users:
         day = date_from
@@ -1228,7 +1238,7 @@ def day_statuses(workspace, user_ids, date_from, date_to, now=None, *, include_i
             else:
                 status = "draft" if report else "missing"
             items = [i for i in report.items.all() if i.deleted_at is None] if report and include_items else []
-            _refresh_recorded_items(items, user.id, day, recorded)
+            _refresh_recorded_items(items, user.id, day, recorded, calls, now)
             rows.append(
                 {
                     "user": user,

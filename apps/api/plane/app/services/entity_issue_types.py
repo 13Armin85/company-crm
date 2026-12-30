@@ -19,6 +19,8 @@ from plane.db.models import (
 )
 
 SOURCE = "crm-entity-engine"
+SUPPORT_TICKET_CODE = "ticket-support-solved"
+PHONE_TICKET_CODES = ("ticket-phone", "phone-call")
 DEFAULT_TICKET_TYPES = (
     ("support-solved", "پشتیبانی نرم افزار"),
     ("bug", "خطای نرم افزار"),
@@ -207,17 +209,64 @@ def phone_interval(values, workspace):
     }
 
 
-def report_phone_interval(values, workspace, day=None):
-    """Reuse a saved call interval; never guess times for incomplete legacy data."""
-    from rest_framework.exceptions import ValidationError
+def phone_records(workspace, day=None):
+    from datetime import timedelta
+    from django.db.models import Q
+    from plane.db.models import EntityRecord
 
-    if not values.get(PHONE_DATE_FIELD) or day is not None and values[PHONE_DATE_FIELD] != day.isoformat():
-        return {}
+    rows = EntityRecord.objects.filter(
+        workspace=workspace, entity__code="ticket", subtype__code__in=PHONE_TICKET_CODES
+    )
+    if day is None:
+        return rows
+    # Offset timestamps may have a different calendar date before conversion.
+    dates = (day - timedelta(days=1), day, day + timedelta(days=1))
+    timestamps = Q()
+    for date in dates:
+        timestamps |= Q(data__ticket_phone_started_at__startswith=date.isoformat())
+    return rows.filter(
+        Q(data__ticket_phone_date=day.isoformat()) | Q(data__ticket_call_date=day.isoformat()) | timestamps
+    )
+
+
+def report_phone_interval(values, workspace, day=None):
+    """Project the saved call interval in company time, including both legacy formats."""
+    from django.utils.dateparse import parse_datetime
+    from rest_framework.exceptions import ValidationError
+    from .work_calendar import calendar_zone
+
+    if values.get(PHONE_DATE_FIELD) or not (values.get(PHONE_START_FIELD) and values.get(PHONE_END_FIELD)):
+        values = {**values, PHONE_DATE_FIELD: values.get(PHONE_DATE_FIELD) or values.get(TICKET_DATE_FIELD)}
+        try:
+            values = phone_interval(values, workspace)
+        except ValidationError:
+            return {}
     try:
-        moments = phone_interval(values, workspace)
-    except ValidationError:
+        starts, ends = (parse_datetime(str(values[key])) for key in (PHONE_START_FIELD, PHONE_END_FIELD))
+    except ValueError:
         return {}
-    return {"starts_at": moments[PHONE_START_FIELD], "ends_at": moments[PHONE_END_FIELD]}
+    if not starts or not ends:
+        return {}
+    zone = calendar_zone(workspace)
+    starts, ends = (
+        value.astimezone(zone) if value.tzinfo else value.replace(tzinfo=zone)
+        for value in (starts, ends)
+    )
+    if ends <= starts or starts.date() != ends.date() or day is not None and starts.date() != day:
+        return {}
+    seconds = int(ends.timestamp() - starts.timestamp())
+    return {"starts_at": starts.isoformat(), "ends_at": ends.isoformat(), "worked_seconds": seconds}
+
+
+def phone_intervals(workspace, issue_ids, day=None):
+    if not issue_ids:
+        return {}
+    intervals = {}
+    for key, data in phone_records(workspace, day).filter(source_id__in=issue_ids).values_list("source_id", "data"):
+        interval = report_phone_interval(data, workspace, day)
+        if interval:
+            intervals[key] = interval
+    return intervals
 
 
 def ensure_default_ticket_types(workspace):

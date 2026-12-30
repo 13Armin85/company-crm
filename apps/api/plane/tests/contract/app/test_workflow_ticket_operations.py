@@ -38,6 +38,7 @@ def configured(
     initial_receiver="manager",
     implementation_rule=None,
     expected_status=201,
+    legacy_support_form=False,
 ):
     workspace = org["workspace"]
     entity = EntityType.objects.get(workspace=workspace, code="ticket", parent__isnull=True)
@@ -120,7 +121,22 @@ def configured(
     version = WorkflowVersion.objects.create(
         definition=definition, number=1, status="published", settings_snapshot={}, graph=graph
     )
-    values = {"title": "Workflow API acceptance", "ticket_assignees": [str(org["employee"].pk)]}
+    if legacy_support_form:
+        from plane.db.models import FormLayout, FormVersion
+
+        graph["steps"][0]["assignee"] = {"type": "record_field", "field": "__record_creator"}
+        version.graph = graph
+        version.save(update_fields=["graph"])
+        form = FormLayout.objects.get(entity=subtype)
+        layout = deepcopy(FormLayout.objects.get(entity=entity).published.schema)
+        layout["independent"] = True
+        for binding in (item for section in layout["sections"] for item in section["bindings"]):
+            if binding["field"] in {"ticket_state", "ticket_assignees"}:
+                binding.pop("source", None)
+        form.published = FormVersion.objects.create(layout=form, number=form.published.number + 1, schema=layout)
+        form.save(update_fields=["published"])
+    receiver = org["manager"] if legacy_support_form else org["employee"]
+    values = {"title": "Workflow API acceptance", "ticket_assignees": [str(receiver.pk)]}
     if project:
         values["project"] = str(project.pk)
     result = client_for(org["employee"]).post(
@@ -364,3 +380,58 @@ def test_explicit_correction_stages_can_handoff_back_to_a_visited_stage(org):
     status(org["delegate"], "done")
     assert instance.current_step == "release"
     assert_owner(issue, org["upper"])
+
+
+def test_legacy_support_form_recipient_referral_and_status_share_native_values(org):
+    from plane.app.services import ticket_core
+
+    creator_rule = {"type": "record_field", "field": "__record_creator"}
+    entity, issue, instance, states = configured(
+        org, "ticket-support-solved", True, implementation_rule=creator_rule, legacy_support_form=True
+    )
+    assert_owner(issue, org["manager"])
+    assert instance.step_runs.get().assignee_id == org["manager"].id
+    prefix = f"/api/workspaces/{org['workspace'].slug}/"
+    record = EntityRecord.objects.get(entity=entity, source_id=issue.id)
+    record.data = {**record.data, "ticket_state": str(states["todo"].pk), "ticket_assignees": []}
+    record.save(update_fields=["data"])
+    ProjectMember.objects.create(workspace=org["workspace"], project=issue.project, member=org["admin"], role=20)
+    client = client_for(org["admin"])
+    rejected = client.post(
+        prefix + f"tickets/{issue.pk}/refer/",
+        {"user_id": str(org["outsider"].pk), "workflow_transition": "handoff"}, format="json",
+    )
+    assert rejected.status_code == 400, rejected.data
+    referred = client.post(
+        prefix + f"tickets/{issue.pk}/refer/",
+        {"user_id": str(org["colleague"].pk), "workflow_transition": "handoff"}, format="json",
+    )
+    assert referred.status_code == 201, referred.data
+    assert_owner(issue, org["colleague"])
+    assert ticket_core.status_payload(issue, org["admin"])["can_change"]
+    endpoint = prefix + f"engine/entities/ticket/records/{issue.pk}/"
+    summary = client.get(endpoint + "summary/")
+    assert summary.status_code == 200, summary.data
+    fields = {field["field"]: field["value"] for field in summary.data["fields"]}
+    assert fields["ticket_assignees"] == [str(org["colleague"].pk)]
+    assert fields["ticket_state"] == str(states["queued"].pk)
+    detail = client.get(endpoint)
+    changed = client.patch(
+        endpoint, {"revision": detail.data["revision"], "values": {"ticket_state": str(states["in_progress"].pk)}},
+        format="json",
+    )
+    assert changed.status_code == 200, changed.data
+    issue.refresh_from_db()
+    assert issue.state_id == states["in_progress"].pk
+    assert_owner(issue, org["colleague"])
+
+
+def test_support_creation_without_configured_recipient_assigns_the_creator(org):
+    user, workspace = org["employee"], org["workspace"]
+    response = client_for(user).post(
+        f"/api/workspaces/{workspace.slug}/engine/entities/ticket/records/",
+        {"subtype": "ticket-support-solved", "values": {"title": "Support with an omitted recipient"}},
+        format="json",
+    )
+    assert response.status_code == 201, response.data
+    assert_owner(Issue.objects.get(pk=response.data["id"]), user)

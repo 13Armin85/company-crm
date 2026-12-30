@@ -198,6 +198,7 @@ class EntityRecord(BaseModel):
         on_delete=models.PROTECT,
         related_name="records",
     )
+    correspondence_settings = models.JSONField(default=dict, blank=True)
     workflow_version = models.ForeignKey(
         "db.WorkflowVersion",
         null=True,

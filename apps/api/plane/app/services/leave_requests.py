@@ -1202,8 +1202,8 @@ class LeaveRequestSource:
         notify_progress(request_row, instance, actor, row.get("kind", ""), reason)
 
     def prepare_transition_signature(self, instance, actor, transition, data, now):
-        destination = engine.steps_of(instance.version.graph)[transition["to"]]
-        if transition.get("kind") != "approve" and not (transition.get("kind") in {"advance", "end"} and destination.get("status_code") == STATUS.APPROVED):
+        step = engine.current_step(instance)
+        if not engine.requires_signature(step, transition):
             return None
         row = get_request(instance.workspace, instance.record_id, lock=True)
         if actor.id == row.requester_id:
@@ -1216,16 +1216,18 @@ class LeaveRequestSource:
         version = current_version(row)
         if not version or not version.is_locked or not version.template_version_id or not version.signature_id:
             raise ValidationError({"signature": "ابتدا درخواست‌دهنده باید نسخهٔ مرخصی را امضا و ارسال کند."})
-        return (row, version, image)
+        from .correspondence_documents import check_leave_template
+
+        check_leave_template(version.template_version, instance.workspace)
+        return (row, version, image, step)
 
     def finish_transition_signature(self, instance, actor, prepared, now):
         if prepared is None:
             return
-        row, version, image = prepared
-        zone = calendar_zone(instance.workspace)
-        stamp = now.astimezone(zone)
-        values = {**version.document_values, "manager_name": engine.user_name(actor), "manager_signed_at": f"{fa_date(stamp.date())} ساعت {fa(stamp.strftime('%H:%M'))}"}
-        signed = documents.render(templates.content(version.template_version), values, signatures.image_bytes(version.signature), signatures.image_bytes(image))
+        row, version, image, step = prepared
+        from .correspondence_documents import leave_output
+
+        signed, stamp = leave_output(row, version, actor, image, step, instance, now)
         digest = hashlib.sha256(signed).hexdigest()
         name = f"{row.number}-v{version.number}-approved.docx"
         asset = FileAsset.objects.create(workspace=instance.workspace, user=actor, asset=ContentFile(signed, name=name),
@@ -1235,7 +1237,9 @@ class LeaveRequestSource:
         version.approved_document, version.approved_document_sha256 = asset, digest
         version.save(update_fields=["manager_signed_by", "manager_signed_at", "manager_signature", "approved_document", "approved_document_sha256", "updated_at"])
         signatures.audit(instance.workspace, actor, "signature.used", image, None, {"request": str(row.id), "version": str(version.id), "role": "manager"})
-        _audit(row, actor, "leave.manager_signed", None, {"signature_id": str(image.id), "document_sha256": digest}, version_id=str(version.id))
+        _audit(row, actor, "leave.manager_signed", None,
+               {"signature_id": str(image.id), "document_sha256": digest, "stamp": stamp, "document": str(asset.id)},
+               version_id=str(version.id), step=step["code"])
 
     def apply_status(self, entity, actor, record_id, status_code, metadata):
         row = (

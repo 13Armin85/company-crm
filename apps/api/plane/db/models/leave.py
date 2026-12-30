@@ -32,6 +32,7 @@ class LeaveTemplateVersion(BaseModel):
         DEPRECATED = "deprecated", "منسوخ"
 
     workspace = models.ForeignKey("db.Workspace", on_delete=models.CASCADE, related_name="leave_templates")
+    correspondence_type = models.ForeignKey("db.EntityType", null=True, blank=True, on_delete=models.PROTECT, related_name="print_templates")
     number = models.PositiveIntegerField()
     title = models.CharField(max_length=255)
     file = models.ForeignKey("db.FileAsset", on_delete=models.PROTECT, related_name="+")
@@ -60,8 +61,13 @@ class LeaveTemplateVersion(BaseModel):
             models.UniqueConstraint(fields=["workspace", "number"], name="crm_leave_template_number"),
             models.UniqueConstraint(
                 fields=["workspace"],
-                condition=Q(status="active", deleted_at__isnull=True),
+                condition=Q(status="active", deleted_at__isnull=True, correspondence_type__isnull=True),
                 name="crm_leave_template_one_active",
+            ),
+            models.UniqueConstraint(
+                fields=["correspondence_type"],
+                condition=Q(status="active", deleted_at__isnull=True),
+                name="crm_correspondence_one_active",
             ),
         ]
 

@@ -1020,7 +1020,8 @@ function DefinitionEditor({
   const [sampleTicket, setSampleTicket] = useState("");
   const [sampleStep, setSampleStep] = useState("");
   const slug = useSlug() ?? "";
-  const ticketRules = ["ticket", "task"].includes(definition.entity);
+  const internal = meta.entities?.some((row) => row.code === definition.entity && row.internal_correspondence);
+  const ticketRules = ["ticket", "task"].includes(definition.entity) || Boolean(internal);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const save = useSaveWorkflowDraft();
   const validate = useValidateWorkflow();
@@ -1083,7 +1084,14 @@ function DefinitionEditor({
           setRunError("مسیر هنگام ذخیره تغییر کرد؛ دوباره بررسی و منتشر کنید.");
           return;
         }
-        await publish.mutateAsync({ id: version.id });
+        try {
+          await publish.mutateAsync({ id: version.id });
+        } catch (error) {
+          const missing = (error as { response?: { data?: { confirm_missing?: string[] } } }).response?.data
+            ?.confirm_missing;
+          if (!missing || !window.confirm(missing.join("\n") + "\nانتشار با همین قالب را تأیید می‌کنید؟")) throw error;
+          await publish.mutateAsync({ id: version.id, confirm_missing: true });
+        }
       }
     } catch (error) {
       setRunError(errorMessage(error, "عملیات گردش‌کار انجام نشد؛ دوباره تلاش کنید."));
@@ -1288,6 +1296,24 @@ function DefinitionEditor({
                           })
                         }
                       />
+                      {internal && step.type !== "end" && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(step.attachment_required)}
+                            disabled={readOnly}
+                            onChange={(event) =>
+                              setGraph({
+                                ...graph,
+                                steps: graph.steps.map((item, index) =>
+                                  index === stepIndex ? { ...item, attachment_required: event.target.checked } : item
+                                ),
+                              })
+                            }
+                          />
+                          نیاز به پیوست برای ادامه
+                        </label>
+                      )}
                       <fieldset className="workflow-step-editor" disabled={readOnly}>
                         <legend>شروط و خروجی‌ها</legend>
                         <ConditionEditor
@@ -1462,7 +1488,7 @@ function DefinitionEditor({
               onChange={setSampleSubject}
               options={[{ id: "", title: "بدون فرد" }, ...meta.members.map((row) => ({ id: row.id, title: row.name }))]}
             />
-            {ticketRules && (
+            {["ticket", "task"].includes(definition.entity) && (
               <>
                 <div>
                   <label htmlFor={`workflow-sample-${version.id}`}>تیکت نمونه</label>

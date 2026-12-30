@@ -16,6 +16,15 @@ import { useUIStore } from "../store";
 import { WorkTable } from "./work-table";
 import { mapIssue, mapWorkspaceTask } from "../api/mappers";
 
+// Static markup has no scroll viewport. Inspect the full set of table cells.
+vi.mock(import("@plane/ui"), async (importOriginal) => {
+  const ui = await importOriginal();
+  return {
+    ...ui,
+    DataGrid: ((props) => <ui.DataGrid {...props} virtualize={false} />) as typeof ui.DataGrid,
+  };
+});
+
 const native: NativeField = {
   code: "description",
   title: "توضیح",
@@ -111,6 +120,18 @@ describe("persistent table operations", () => {
       "native:عنوان کار",
       creator,
       "native:عملیات",
+    ]);
+  });
+  it("adds the work duration next to the deadline on an existing tab", () => {
+    const title = "native:عنوان کار";
+    const deadline = "native:مهلت انجام";
+    const duration = "native:زمان انجام";
+    const actions = "native:عملیات";
+    expect(visibleSurfaceColumns([deadline, title], [title, deadline, duration, actions], [], true)).toEqual([
+      deadline,
+      duration,
+      title,
+      actions,
     ]);
   });
   it("keeps row operations when saved or personal columns omit them", () => {

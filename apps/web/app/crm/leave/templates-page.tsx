@@ -135,7 +135,18 @@ export default function LeaveTemplatesPage() {
                   row={row}
                   fileHref={templateFileUrl(slug, row.id)}
                   pending={change.isPending}
-                  onActivate={() => change.mutate({ id: row.id, action: "activate" })}
+                  onActivate={() => {
+                    if (
+                      row.missing_slots?.length &&
+                      !window.confirm(row.missing_slots.join("\n") + "\nفعال‌سازی این نسخه را تأیید می‌کنید؟")
+                    )
+                      return;
+                    change.mutate({
+                      id: row.id,
+                      action: "activate",
+                      body: { confirm_missing: Boolean(row.missing_slots?.length) },
+                    });
+                  }}
                   onDeprecate={() => change.mutate({ id: row.id, action: "update", body: { deprecate: true } })}
                   onExpiry={(value) =>
                     change.mutate({ id: row.id, action: "update", body: { expires_at: value || null } })

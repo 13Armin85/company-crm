@@ -12,7 +12,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from plane.db.models import EntityEvent, EntityRecord, EntityType
-from . import signatures, workflow_actions, workflow_engine
+from . import correspondence_documents as docs, signatures, workflow_actions, workflow_engine
 from .crm_notifications import notify_members
 from .entity_records import emit, get_record
 
@@ -45,16 +45,27 @@ def _signature(workspace, actor):
     return image
 
 
+def _signing_image(row, actor, required):
+    if not required:
+        return None
+    if row.correspondence_settings and (message := docs.problem(row)):
+        raise ValidationError({"template": message})
+    return _signature(row.workspace, actor)
+
+
 def can_resubmit(instance):
     if instance is None or instance.status != "running":
         return False
     last = instance.decisions.order_by("-created_at", "-id").first()
-    return bool(last and last.kind == "return" and last.to_step == instance.current_step)
+    return bool(last and last.kind == "return" and last.to_step == instance.current_step
+                and workflow_engine.current_step(instance).get("type") == "start")
 
 
 def _revision(row, value, actor, action):
     if type(value) is not int or value != row.revision:
         raise ValidationError({"revision": "درخواست در این فاصله تغییر کرده است؛ آن را دوباره باز کنید و خلاصه را ببینید."})
+    if row.correspondence_settings:
+        return
     if EntityEvent.objects.filter(
         entity=row.entity,
         record_id=row.id,
@@ -66,8 +77,14 @@ def _revision(row, value, actor, action):
         raise ValidationError("این نسخهٔ درخواست قبلاً امضا شده است؛ برای ارسال دوباره، نسخهٔ تازه‌ای ثبت کنید.")
 
 
-def _receipt(entity, row, actor, image, action, instance, data_revision):
+def _receipt(entity, row, actor, image, action, instance, data_revision, step):
+    stamp, document = {}, {}
+    if row.correspondence_settings:
+        stamp = docs.receipt_values(row, actor, image, step)
+        document = docs.archive(row, actor, stamp, instance)
     snapshot = {
+        "type": row.correspondence_settings,
+        "files": [dict(docs.file_payload(item), sha256=item.attributes.get("sha256")) for item in docs.assets(row)],
         "data": row.data,
         "form_version": str(row.form_version_id) if row.form_version_id else None,
         "revision": data_revision,
@@ -78,16 +95,19 @@ def _receipt(entity, row, actor, image, action, instance, data_revision):
         actor,
         "correspondence.signed",
         record_id=row.id,
-        after={"action": action, "digest": digest, "snapshot": snapshot},
+        after={"action": action, "digest": digest, "snapshot": snapshot, "stamp": stamp, "document": document},
         metadata={
             "data_revision": data_revision,
             "form_version": snapshot["form_version"],
             "workflow_version": str(instance.version_id),
             "workflow_instance": str(instance.id),
-            "signature_id": str(image.id),
+            "signature_id": str(image.id) if image else None,
+            "step": step["code"],
             "actor_id": str(actor.id),
         },
     )
+    if image is None:
+        return receipt
     signatures.audit(
         entity.workspace, actor, "signature.used", image,
         after={"record_id": str(row.id), "action": action, "digest": digest},
@@ -134,7 +154,9 @@ def sign_and_send(workspace, actor, code, record_id, data, request=None):
     if latest is not None and latest.status == "completed":
         raise ValidationError("این درخواست پایان یافته است و دوباره قابل ارسال نیست.")
     _revision(row, data.get("revision"), actor, "send")
-    image = _signature(workspace, actor)
+    step = workflow_engine.start_step(row.workflow_version.graph)
+    docs.check_files(row, step)
+    image = _signing_image(row, actor, row.correspondence_settings.get("requester_signature", True))
     original_revision = row.revision
     active = workflow_engine.instance_for(entity, row.id, active_only=True)
     if active:
@@ -171,7 +193,7 @@ def sign_and_send(workspace, actor, code, record_id, data, request=None):
                 {"transition": selected, "revision": instance.revision},
                 request, via_correspondence=True,
             )
-    _receipt(entity, row, actor, image, "send", instance, original_revision)
+    _receipt(entity, row, actor, image, "send", instance, original_revision, step)
     return instance
 
 
@@ -179,7 +201,6 @@ def sign_and_send(workspace, actor, code, record_id, data, request=None):
 def sign_and_approve(workspace, actor, code, record_id, data, request=None):
     entity, row = _record(workspace, actor, code, record_id, request)
     _revision(row, data.get("revision"), actor, "approve")
-    image = _signature(workspace, actor)
     instance = workflow_engine.instance_for(entity, row.id, active_only=True)
     if instance is None:
         raise ValidationError("برای این درخواست مرحلهٔ فعالی وجود ندارد.")
@@ -191,11 +212,16 @@ def sign_and_approve(workspace, actor, code, record_id, data, request=None):
     )
     if not transition or transition.get("kind") not in {"approve", "end", "advance"}:
         raise ValidationError({"transition": "برای امضا و تأیید، مسیر تأیید معتبر را انتخاب کنید."})
+    step = workflow_engine.current_step(instance)
+    if row.correspondence_settings and (step.get("type") == "start" or not workflow_engine.can_view_instance(actor, instance, request)):
+        raise PermissionDenied("مجوز اقدام روی این مرحله از مکاتبه را ندارید.")
+    docs.check_files(row, step)
+    image = _signing_image(row, actor, step.get("type") == "approval")
     original_revision = row.revision
     instance = workflow_actions.transition(
         workspace, actor, instance.id,
         {"transition": transition_code, "revision": data.get("workflow_revision")},
         request, via_correspondence=True,
     )
-    _receipt(entity, row, actor, image, "approve", instance, original_revision)
+    _receipt(entity, row, actor, image, "approve", instance, original_revision, step)
     return instance

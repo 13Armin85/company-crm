@@ -60,7 +60,7 @@ def usable_problem(row, today):
 
 
 def active(workspace):
-    return LeaveTemplateVersion.objects.filter(workspace=workspace, status=LeaveTemplateVersion.Status.ACTIVE).first()
+    return LeaveTemplateVersion.objects.filter(workspace=workspace, correspondence_type=None, status=LeaveTemplateVersion.Status.ACTIVE).first()
 
 
 def active_or_problem(workspace, now=None):
@@ -109,18 +109,27 @@ def serialize(row, today):
 
 def overview(workspace, now=None):
     today = local_today(workspace, now)
-    rows = list(LeaveTemplateVersion.objects.filter(workspace=workspace).select_related("created_by"))
+    rows = list(LeaveTemplateVersion.objects.filter(workspace=workspace, correspondence_type=None).select_related("created_by"))
     current = next((row for row in rows if row.status == LeaveTemplateVersion.Status.ACTIVE), None)
+    from .correspondence_documents import approvals, slot_labels, prefix, missing_slots, published
+    from .leave_requests import leave_entity
+
+    version = published(leave_entity(workspace))
+    graph = version.graph if version else {}
+    labels = documents.catalog()
+    for step in approvals(graph):
+        labels.extend({"key": key, "title": title, "required": False}
+                      for key, title in slot_labels(prefix(step), step["title"]).items())
     return {
-        "versions": [serialize(row, today) for row in rows],
+        "versions": [{**serialize(row, today), "missing_slots": missing_slots(graph, row, True)} for row in rows],
         "active_problem": active_or_problem(workspace, now)[1],
         "has_active": current is not None,
-        "placeholders": documents.catalog(),
+        "placeholders": labels,
     }
 
 
-def _get(workspace, template_id, lock=False):
-    rows = LeaveTemplateVersion.objects.filter(workspace=workspace)
+def _get(workspace, template_id, lock=False, *, entity=None):
+    rows = LeaveTemplateVersion.objects.filter(workspace=workspace, correspondence_type=entity)
     if lock:
         rows = rows.select_for_update()
     try:
@@ -133,8 +142,9 @@ def _get(workspace, template_id, lock=False):
 
 
 @transaction.atomic
-def upload(workspace, actor, upload_file, data, request=None):
-    require_manager(actor, workspace, request)
+def upload(workspace, actor, upload_file, data, request=None, *, entity=None, catalog=None):
+    if entity is None:
+        require_manager(actor, workspace, request)
     if upload_file is None:
         raise ValidationError({"file": "فایل قالب Word (.docx) را انتخاب کنید."})
     if PurePath(upload_file.name or "").suffix.lower() != ".docx":
@@ -142,7 +152,15 @@ def upload(workspace, actor, upload_file, data, request=None):
     if upload_file.size > documents.MAX_TEMPLATE_BYTES:
         raise ValidationError({"file": "حجم فایل قالب بیش از ۵ مگابایت است."})
     data_bytes = upload_file.read(documents.MAX_TEMPLATE_BYTES + 1)
-    report = documents.validate_template(data_bytes)
+    if entity is None:
+        from .correspondence_documents import approvals, slot_labels, prefix, published
+        from .leave_requests import leave_entity
+
+        version = published(leave_entity(workspace))
+        catalog = dict(documents.PLACEHOLDERS)
+        for step in approvals(version.graph if version else {}):
+            catalog.update(slot_labels(prefix(step), step["title"]))
+    report = documents.validate_template(data_bytes, catalog)
     file_errors = [issue for issue in report["issues"] if issue["code"] == "file"]
     if file_errors:
         raise ValidationError({"file": file_errors[0]["message"], "issues": report["issues"]})
@@ -172,6 +190,7 @@ def upload(workspace, actor, upload_file, data, request=None):
     )
     row = LeaveTemplateVersion.objects.create(
         workspace=workspace,
+        correspondence_type=entity,
         number=(last.number if last else 0) + 1,
         title=title,
         file=asset,
@@ -198,9 +217,10 @@ def upload(workspace, actor, upload_file, data, request=None):
 
 
 @transaction.atomic
-def activate(workspace, actor, template_id, request=None, now=None):
-    require_manager(actor, workspace, request)
-    row = _get(workspace, template_id, lock=True)
+def activate(workspace, actor, template_id, request=None, now=None, *, entity=None):
+    if entity is None:
+        require_manager(actor, workspace, request)
+    row = _get(workspace, template_id, lock=True, entity=entity)
     today = local_today(workspace, now)
     if row.status == LeaveTemplateVersion.Status.ACTIVE:
         return row
@@ -209,9 +229,16 @@ def activate(workspace, actor, template_id, request=None, now=None):
     problems = warnings(row, today)
     if problems:
         raise ValidationError({"detail": "قالب نامعتبر قابل فعال‌سازی نیست.", "issues": problems})
+    if entity is None:
+        from .correspondence_documents import confirm, missing_slots, published
+        from .leave_requests import leave_entity
+
+        version = published(leave_entity(workspace))
+        if version:
+            confirm(missing_slots(version.graph, row, True), getattr(request, "data", {}))
     previous = (
         LeaveTemplateVersion.objects.select_for_update()
-        .filter(workspace=workspace, status=LeaveTemplateVersion.Status.ACTIVE)
+        .filter(workspace=workspace, correspondence_type=entity, status=LeaveTemplateVersion.Status.ACTIVE)
         .first()
     )
     if previous is not None:
@@ -232,10 +259,11 @@ def activate(workspace, actor, template_id, request=None, now=None):
 
 
 @transaction.atomic
-def update(workspace, actor, template_id, data, request=None):
+def update(workspace, actor, template_id, data, request=None, *, entity=None):
     """Set the expiry date or deprecate a version. Deprecation is final."""
-    require_manager(actor, workspace, request)
-    row = _get(workspace, template_id, lock=True)
+    if entity is None:
+        require_manager(actor, workspace, request)
+    row = _get(workspace, template_id, lock=True, entity=entity)
     before = {"status": row.status, "expires_at": row.expires_at.isoformat() if row.expires_at else None}
     if "expires_at" in data:
         value = data.get("expires_at")

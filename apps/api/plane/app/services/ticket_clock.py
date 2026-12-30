@@ -113,6 +113,25 @@ def clock_snapshots(issues, workspace, now=None):
     return result
 
 
+def work_clock(issue, clock, call, now):
+    """Use the call duration or project the existing ticket clock as elapsed work."""
+    from .ticket_core import clock_running, effective_minutes
+
+    if call or (issue.recorded_work and not clock_running(issue)):
+        seconds = call["worked_seconds"] if call else issue.recorded_work["seconds"]
+        sample = now.isoformat()
+        return {
+            "sampled_at": sample, "seconds": seconds, "direction": 1,
+            "windows": [], "valid_until": sample, "running": False,
+        }
+    if not clock or clock["direction"] == 1:
+        return clock
+    total = (issue.target_calendar or {}).get("total")
+    if total is None:
+        total, _ = effective_minutes(issue)
+    return {**clock, "direction": 1, "seconds": max(0, int((total or 0) * 60) - clock["seconds"])}
+
+
 @transaction.atomic
 def save_leave_absence(absence, actor):
     """Apply a leave change to active clocks at one instant, preserving the deadline."""

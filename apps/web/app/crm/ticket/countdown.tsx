@@ -72,6 +72,11 @@ export function countdownParts(seconds: number) {
   };
 }
 
+export function formatClockTime(seconds: number) {
+  const absolute = Math.abs(seconds);
+  return `${seconds < 0 ? "−" : ""}${Math.floor(absolute / 3600)}:${String(Math.floor(absolute / 60) % 60).padStart(2, "0")}:${String(absolute % 60).padStart(2, "0")}`;
+}
+
 export function TicketCountdown({
   target,
   started,
@@ -107,9 +112,7 @@ export function TicketCountdown({
     ? preparedClockSeconds(prepared, now || prepared.sampled)
     : Math.floor((timestamps.target != null ? timestamps.target - end : end - timestamps.started!) / 1000);
   const parts = countdownParts(Number.isFinite(seconds) ? seconds : 0);
-  const text = clock
-    ? `${seconds < 0 ? "−" : ""}${Math.floor(Math.abs(seconds) / 3600)}:${String(Math.floor(Math.abs(seconds) / 60) % 60).padStart(2, "0")}:${String(Math.abs(seconds) % 60).padStart(2, "0")}`
-    : parts.text;
+  const text = clock ? formatClockTime(seconds) : parts.text;
   const description = clock
     ? `${fa(Math.floor(Math.abs(seconds) / 3600))} ساعت و ${fa(Math.floor(Math.abs(seconds) / 60) % 60)} دقیقه و ${fa(Math.abs(seconds) % 60)} ثانیهٔ کاری${seconds < 0 ? " تأخیر" : ""}`
     : parts.description;

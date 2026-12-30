@@ -208,6 +208,9 @@ def validate_layout(entity, layout):
         raise ValidationError("فرم مستقل فقط برای نوع تیکت مجاز است.")
     parent_layout = published_layout(root) if entity.parent_id and not independent else {"sections": []}
     inherited = {b["field"] for b in bindings(parent_layout)}
+    from .correspondence_types import lock_common
+
+    lock_common(root, layout)
     seen, section_ids = set(), set()
     sources = {b["source"] for b in bindings(parent_layout) if b.get("source")}
     tabs = layout.get("tabs", [])
@@ -401,12 +404,24 @@ def schema_fields(entity, subtype=None, draft=False, version=None):
             )
         }
     )
+    native_sources = {binding.get("source") for binding in bindings(layout)}
     result = {}
     for binding in bindings(layout):
         code = binding["field"]
         if code not in library:
             continue
         field = deepcopy(library[code])
+        # Independent ticket forms may still name the built-in fields without binding them.
+        if entity.adapter == "ticket" and not binding.get("source"):
+            if code == "ticket_state" and field["kind"] == "select" and not native_sources & {
+                "work_status", "state_id", "status"
+            }:
+                binding["source"] = "work_status"
+            elif code == "ticket_assignees" and field["kind"] == "user" and not native_sources & {
+                "assignee_ids", "assignee_id"
+            }:
+                binding["source"] = "assignee_ids"
+                field["config"]["multiple"] = True
         field["_workspace_id"] = str(entity.workspace_id)
         field["binding"] = binding
         if is_ticket_recipient_alias(entity, field):

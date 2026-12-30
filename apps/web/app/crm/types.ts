@@ -61,6 +61,7 @@ export interface Issue {
   /** Ticket 5: server-side deadline state of this row (absent when the ticket has no target). */
   deadline?: {
     clock?: WorkingClock | null;
+    work_clock?: WorkingClock | null;
     state: string;
     target_at: string | null;
     target_text: string;

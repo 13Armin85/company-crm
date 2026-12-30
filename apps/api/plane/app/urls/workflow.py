@@ -1,6 +1,9 @@
 from django.urls import path
 from plane.app.views.workspace.correspondence import (
     CorrespondenceListEndpoint,
+    CorrespondenceTypesEndpoint,
+    CorrespondenceFileEndpoint,
+    CorrespondenceTemplateEndpoint,
     CorrespondencePrintEndpoint,
     CorrespondenceRecordEndpoint,
     CorrespondenceSignEndpoint,
@@ -29,6 +32,10 @@ prefix = "workspaces/<str:slug>/workflows/"
 # god-mode admin session cookie for any path containing it, so members would be anonymous.
 
 urlpatterns = [
+    path("workspaces/<str:slug>/correspondence/types/", CorrespondenceTypesEndpoint.as_view()),
+    path("workspaces/<str:slug>/correspondence/types/<str:code>/template/", CorrespondenceTemplateEndpoint.as_view()),
+    path("workspaces/<str:slug>/correspondence/<str:code>/records/<uuid:record_id>/files/", CorrespondenceFileEndpoint.as_view()),
+    path("workspaces/<str:slug>/correspondence/<str:code>/records/<uuid:record_id>/files/<uuid:file_id>/", CorrespondenceFileEndpoint.as_view()),
     path("workspaces/<str:slug>/correspondence/requests/", CorrespondenceListEndpoint.as_view()),
     path("workspaces/<str:slug>/correspondence/<str:code>/records/<uuid:record_id>/print/", CorrespondencePrintEndpoint.as_view()),
     path("workspaces/<str:slug>/correspondence/<str:code>/records/<uuid:record_id>/", CorrespondenceRecordEndpoint.as_view()),

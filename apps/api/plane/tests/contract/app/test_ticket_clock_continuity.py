@@ -57,6 +57,8 @@ def test_only_in_progress_consumes_time_and_every_other_status_pauses(org, proje
         expected = "closed" if code in core.CLOCK_STOP_STATUSES else "paused"
         assert detail["state"] == badge["state"] == expected
         assert detail["stopped_at"] == badge["stopped_at"] == pause.isoformat()
+        assert badge["work_clock"]["seconds"] == 30 * 60 + 17
+        assert not badge["work_clock"]["running"]
         assert not core.is_overdue(issue, now)
         assert not Issue.objects.filter(pk=issue.pk).filter(core.overdue_q(now)).exists()
     resumed = pause + timedelta(days=3)

@@ -407,3 +407,139 @@ def test_native_ticket_cannot_be_misclassified_as_internal_correspondence(engine
     assert changed.status_code == 400
     ticket.refresh_from_db()
     assert ticket.view_settings.get("internal_correspondence") is not True
+
+
+def test_correspondence_types_and_cash_template(engine):
+    from plane.app.services import correspondence_types as types, workflow_engine, workflow_actions
+
+    workspace, actor, client = engine
+    entity = types.new_type(workspace, actor, {"code": "petty-cash", "title": "تنخواه", "source": "petty-cash"})
+    version = types.current(entity)
+    assert version and version.status == "draft"
+    assert not workflow_engine.validate_graph(version.definition, version.graph)
+    workflow_actions.publish(workspace, actor, version.id, {})
+    types.configure(entity, actor, {"code": entity.code, "state": "active"})
+    assert types.describe(entity, True)["ready"]
+    assert types.describe(entity, True)["attachment_required"]
+
+
+def test_mission_documents_and_attachment_gate(engine, monkeypatch, tmp_path):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from django.test import override_settings
+    from plane.app.services import correspondence_documents as docs, entity_records
+    from plane.tests.contract.app.test_leave_requests import png
+
+    workspace, actor, client = engine
+    root = f"/api/workspaces/{workspace.slug}/correspondence/"
+    admin = root + "types/"
+
+    def action(kind, **values):
+        result = client.post(admin, {"action": kind, "code": "mission", **values}, format="json")
+        assert result.status_code in (200, 201), result.data
+        return result.data
+
+    from django.core.files.storage import FileSystemStorage
+
+    monkeypatch.setattr(docs.FileAsset._meta.get_field("asset"), "storage", FileSystemStorage(location=tmp_path))
+    with override_settings(MEDIA_ROOT=tmp_path):
+        new = action("create", title="مأموریت")
+        assert not new["ready"]
+        entity = EntityType.objects.get(workspace=workspace, code="mission")
+        from plane.app.services import correspondence_types as types
+
+        draft = types.current(entity)
+        draft.graph["steps"][1]["assignee"] = {"type": "user", "user_id": str(actor.id)}
+        draft.save()
+        action("publish")
+        sample = client.get(admin + "mission/template/")
+        assert sample.status_code == 200
+        data = b"".join(sample.streaming_content)
+        up = client.post(admin, {"code": "mission", "action": "upload", "title": "ماموریت",
+                                 "file": SimpleUploadedFile("mission.docx", data)}, format="multipart")
+        assert up.status_code == 200, up.data
+        action("activate", template=up.data["templates"][0]["id"])
+        action("configure", state="active", attachment_required=True)
+        entity.refresh_from_db()
+        values = {"title": "سفر", "letter_description": "بازدید از شعبه"}
+        saved = entity_records.save_record(entity, actor, {"values": values})
+        EntityRecord.objects.filter(id=saved["id"]).update(created_by=actor)
+        row = EntityRecord.objects.get(id=saved["id"])
+        base = f"{root}mission/records/{row.id}/"
+        detail = client.get(base)
+        assert detail.status_code == 200, detail.data
+        def submit():
+            return client.post(base + "send/", {"revision": row.revision}, format="json")
+        assert submit().status_code == 400
+        assert client.post(base + "files/", {"file": SimpleUploadedFile("x.pdf", b"fake")}).status_code == 400
+        attached = client.post(base + "files/", {"file": SimpleUploadedFile("x.png", png())})
+        assert attached.status_code == 201, attached.data
+        file_url = base + "files/" + attached.data["id"] + "/"
+        assert client.get(file_url).status_code == 200
+        image = SimpleNamespace(pk=actor.id, id=actor.id, user_id=actor.id, has_consent=True)
+        monkeypatch.setattr(correspondence.signatures, "current", lambda *_: image)
+        monkeypatch.setattr(docs.SignatureImage.objects, "get", lambda **_: image)
+        monkeypatch.setattr(correspondence.signatures, "image_bytes", lambda *_: png())
+        monkeypatch.setattr(correspondence.signatures, "audit", lambda *args, **kwargs: None)
+        response = submit()
+        assert response.status_code == 200, response.data
+        assert client.delete(file_url).status_code == 403
+        row.refresh_from_db()
+        instance = WorkflowInstance.objects.get(pk=response.data["workflow_id"])
+        result = client.post(base + "approve/", {"revision": row.revision, "workflow_revision": instance.revision,
+                                                "transition": "manager_ok"}, format="json")
+        assert result.status_code == 200, result.data
+        assert client.get(base + "print/").status_code == 200
+        assert client.get(base + "files/?word=1").status_code == 200
+
+
+@pytest.mark.parametrize("amount, target", [(100000000, "done"), (100000001, "finance")])
+def test_cash_routing_and_payment_actions(engine, amount, target, monkeypatch, tmp_path):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from django.core.files.storage import FileSystemStorage
+    from plane.app.services import correspondence_documents as docs, correspondence_types as types, workflow_actions, entity_records
+    from plane.tests.contract.app.test_leave_requests import png
+
+    monkeypatch.setattr(docs.FileAsset._meta.get_field("asset"), "storage", FileSystemStorage(location=tmp_path))
+    workspace, actor, client = engine
+    entity = types.new_type(workspace, actor, {"code": "petty-cash", "title": "تنخواه", "source": "petty-cash"})
+    draft = types.current(entity)
+    for step in draft.graph["steps"]:
+        if step["type"] == "approval":
+            step["assignee"] = {"type": "user", "user_id": str(actor.id)}
+    draft.save()
+    workflow_actions.publish(workspace, actor, draft.id, {})
+    types.configure(entity, actor, {"code": entity.code, "state": "active", "requester_signature": False})
+    saved = entity_records.save_record(entity, actor, {"values": {
+        "title": "تنخواه روزانه", "letter_description": "خرید", "cash_amount": amount, "cash_expense": "ایاب و ذهاب",
+    }})
+    EntityRecord.objects.filter(id=saved["id"]).update(created_by=actor)
+    row = EntityRecord.objects.get(id=saved["id"])
+    base = f"/api/workspaces/{workspace.slug}/correspondence/{entity.code}/records/{row.id}/"
+    assert client.post(base + "files/", {"file": SimpleUploadedFile("receipt.png", png())}).status_code == 201
+    sent = client.post(base+"send/", {"revision": row.revision}, format="json")
+    assert sent.status_code == 200, sent.data
+    instance = WorkflowInstance.objects.get(pk=sent.data["workflow_id"])
+    row.refresh_from_db()
+    blocked = client.post(base+"approve/", {"revision": row.revision, "workflow_revision": instance.revision,
+                                            "transition": "high" if target=="finance" else "manager_ok"}, format="json")
+    assert blocked.status_code == 400
+    assert "template" in blocked.data
+    from plane.app.services import workflow_engine as engine_service
+    options = engine_service.allowed_transitions(instance, engine_service.active_run(instance), actor, row.data)
+    forward = [item["code"] for item in options if item["kind"] == "approve"]
+    assert forward == (["high"] if target=="finance" else ["manager_ok"])
+    monkeypatch.setattr(correspondence, "_signing_image", lambda *args: None)
+    destination = correspondence.sign_and_approve(workspace, actor, entity.code, row.id, {
+        "revision": row.revision, "workflow_revision": instance.revision, "transition": forward[0],
+    })
+    assert destination.current_step == target
+    row.refresh_from_db()
+    assert bool(row.data.get("cash_paid")) == (target == "done")
+
+
+def test_review_does_not_replace_requester_or_approval_signature_slot(engine, monkeypatch):
+    from plane.app.services import correspondence_documents as docs
+    _, actor, _, _, row, _ = prepared(engine, monkeypatch)
+    review = docs.receipt_values(row, actor, None, {"code": "audit", "type": "normal"})
+    assert review["slot"] == "review_audit"
+    assert review["image"] == ""

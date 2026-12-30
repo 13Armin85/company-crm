@@ -31,7 +31,7 @@ NATIVE = {
     "native:عنوان کار": "title", "native:شناسه": "reference", "native:پروژه": "project",
     "native:دسته‌بندی تیکت": "ticket_type", "native:تاریخ تیکت": "ticket_date",
     "native:وضعیت": "status", "native:اولویت": "priority", "native:مهلت انجام": "deadline",
-    "native:تاریخ پایان تیکت": "end", "native:تاریخ ایجاد تیکت": "created",
+    "native:زمان انجام": "work_time", "native:تاریخ پایان تیکت": "end", "native:تاریخ ایجاد تیکت": "created",
     "native:مسئول": "assignee", "native:ایجادکنندهٔ تیکت": "creator",
 }
 PRIORITY = {"urgent": "فوری", "high": "زیاد", "medium": "متوسط", "low": "کم", "none": "بدون اولویت"}
@@ -96,6 +96,11 @@ def native_values(row, now, statuses, priorities):
         duration = f"{days.normalize():f} روز · پس از شروع"
     else:
         duration = "تعیین نشده"
+    work_clock = deadline.get("work_clock")
+    work_time = ""
+    if work_clock:
+        seconds = work_clock["seconds"]
+        work_time = f"{seconds // 3600}:{seconds // 60 % 60:02}:{seconds % 60:02}"
     state = item.get("state_detail") or {}
     code = str(item.get("status") or "")
     return {
@@ -108,7 +113,7 @@ def native_values(row, now, statuses, priorities):
         "ticket_type": (item.get("ticket_type") or {}).get("title", "بدون دسته‌بندی"),
         "status": state.get("name") or statuses.get({"Todo": "todo", "In Progress": "in_progress", "Review": "review", "Done": "done", "Blocked": "blocked"}.get(code, code), code),
         "priority": priorities.get(item.get("priority"), item.get("priority") or "بدون اولویت"),
-        "deadline": duration, "end": date_text(end) if end else "پس از شروع و تعیین مهلت",
+        "deadline": duration, "work_time": work_time, "end": date_text(end) if end else "پس از شروع و تعیین مهلت",
         "created": date_text(item.get("created_at")),
         "assignee": "، ".join(person(value) for value in assignees) or "بدون مسئول",
         "creator": person(item.get("created_by_detail")),

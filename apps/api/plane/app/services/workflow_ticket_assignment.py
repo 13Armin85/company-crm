@@ -1,6 +1,26 @@
 """Keep a concrete workflow recipient and the native ticket assignment consistent."""
 
 from plane.db.models import Issue, IssueAssignee, User, TicketRoleQueueEntry
+from .entity_issue_types import SUPPORT_TICKET_CODE
+
+
+def initial_support_recipient(instance, step, resolved):
+    rule = step.get("assignee") or {}
+    if (
+        instance.entity.adapter != "ticket"
+        or getattr(instance.definition.subtype, "code", None) != SUPPORT_TICKET_CODE
+        or step.get("type") != "start"
+        or rule.get("type") != "record_field"
+        or rule.get("field") != "__record_creator"
+    ):
+        return resolved
+    selected = (
+        IssueAssignee.objects.filter(issue_id=instance.record_id, assignee__is_active=True)
+        .select_related("assignee").order_by("created_at", "id").first()
+    )
+    if selected:
+        return {**resolved, "assignee": selected.assignee, "candidates": [], "error": None, "reason": "گیرندهٔ تیکت"}
+    return resolved
 
 
 def synchronize_ticket_assignee(instance, step, resolved, actor, now, *, explicit=False):

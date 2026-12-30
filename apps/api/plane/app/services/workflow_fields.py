@@ -38,7 +38,7 @@ def editable(field):
     return (
         field.get("is_active") and field["code"] not in SYSTEM_FIELDS and not field["code"].startswith("__")
         and field.get("binding", {}).get("source") not in SYSTEM_FIELDS
-        and field["kind"] != "computed" and not config.get("auto_number") and not config.get("secret")
+        and not config.get("readonly") and field["kind"] != "computed" and not config.get("auto_number") and not config.get("secret")
         and config.get("provider") != "record_creator"
     )
 
@@ -209,10 +209,11 @@ def apply(instance, step, phase, actor, assignee, now):
 
     entity = instance.entity
     row, native = engine.record_parts(entity, instance.record_id)
-    fields = engine.entity_fields(entity, row.subtype if row else instance.definition.subtype)
+    fields = engine.runtime_fields(instance)
     values = all_values(entity, row, native)
-    values.update(ticket_values(native))
-    values["__record_creator"] = str(native.created_by_id or "")
+    if native is not None:
+        values.update(ticket_values(native))
+    values["__record_creator"] = str((native or row).created_by_id or "")
     metadata = {
         "workflow_instance": str(instance.pk), "workflow_step": step["code"],
         "workflow_step_title": step["title"], "workflow_version": instance.version.number, "phase": phase,
@@ -220,6 +221,23 @@ def apply(instance, step, phase, actor, assignee, now):
     for code, before, after in action_values(step, phase, values, fields, entity.workspace, actor, assignee, now):
         field = fields[code]
         source = field["binding"].get("source")
+        if native is None:
+            from .entity_records import emit, json_value
+
+            if source or field["config"].get("readonly") or field["kind"] == "file":
+                raise ValidationError({code: "تغییر این فیلد در گردش مکاتبه مجاز نیست."})
+            old = {**values}
+            values[code] = after
+            validate_reference(entity, actor, field, after, values, before, fields=fields)
+            check_unique(entity, actor, values, old, {code: field}, False, None)
+            if before != after:
+                if field["config"].get("relation_id"):
+                    save_relation_links(entity, row, actor, values, {code: field})
+                row.data = {**row.data, code: json_value(after)}
+                row.revision += 1
+                row.save(update_fields=["data", "revision", "updated_at"])
+            emit(entity, actor, "workflow.field_changed", row.id, code, before, after, metadata)
+            continue
         if before == after:
             core.record(
                 native, actor, "workflow.field_changed", field=code,

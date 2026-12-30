@@ -2184,9 +2184,11 @@ def deadline_badges(issue_ids, workspace, now=None, *, rows=None):
             .defer("description_html", "description_json", "description_binary", "description_stripped")
         )
     )
-    from .ticket_clock import clock_snapshots
+    from .entity_issue_types import phone_intervals
+    from .ticket_clock import clock_snapshots, work_clock
 
     clocks = clock_snapshots(rows, workspace, now)
+    calls = phone_intervals(workspace, [issue.id for issue in rows])
     states = deadline_states(rows, workspace, now, clocks=clocks)
     return {
         str(issue.id): {
@@ -2194,6 +2196,7 @@ def deadline_badges(issue_ids, workspace, now=None, *, rows=None):
                 issue.id, "closed" if clock_finished(issue) else "running" if clock_running(issue) else "paused"
             ),
             "clock": clocks.get(issue.id),
+            "work_clock": work_clock(issue, clocks.get(issue.id), calls.get(issue.id), now),
             "target_at": iso(planned_end(issue), workspace),
             "target_text": fa_moment(planned_end(issue), workspace),
             "target_minutes": issue.target_minutes or (issue.type.target_minutes if issue.type_id else None),
@@ -2208,7 +2211,7 @@ def deadline_badges(issue_ids, workspace, now=None, *, rows=None):
             "stopped_at": (issue.target_calendar or {}).get("stopped_at") if not clock_running(issue) else None,
         }
         for issue in rows
-        if issue.id in states or issue.target_started_at
+        if issue.id in states or issue.target_started_at or issue.id in calls or issue.recorded_work
     }
 
 

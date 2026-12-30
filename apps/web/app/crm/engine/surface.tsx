@@ -418,6 +418,11 @@ export function visibleSurfaceColumns(available: string[], provided: string[], h
     (column) => column !== actions && !hidden.includes(column) && (!dynamic || provided.includes(column))
   );
   for (const column of required) if (provided.includes(column) && !columns.includes(column)) columns.push(column);
+  const workTime = "native:زمان انجام";
+  if (provided.includes(workTime) && !columns.includes(workTime)) {
+    const deadline = columns.indexOf("native:مهلت انجام");
+    columns.splice(deadline < 0 ? columns.length : deadline + 1, 0, workTime);
+  }
   return provided.includes(actions) ? [...columns, actions] : columns;
 }
 

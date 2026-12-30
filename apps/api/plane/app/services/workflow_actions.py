@@ -225,7 +225,8 @@ def _fail(instance, actor, message, now):
 
 def _enter(instance, step_code, actor, now, *, explicit=None, reason="", hold=False):
     """Enter a step: status, assignee, deadline, then any automatic transitions (bounded)."""
-    steps = engine.steps_of(engine.form_graph(instance.definition, instance.version.graph))
+    pinned = instance.entity.view_settings.get("internal_correspondence")
+    steps = engine.steps_of(instance.version.graph if pinned else engine.form_graph(instance.definition, instance.version.graph))
     while True:
         step = steps[step_code]
         if step.get("entry_condition"):
@@ -233,7 +234,7 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason="", hold=Fa
 
             old_run = instance.step_runs.order_by("-entered_at", "-id").first()
             message = workflow_fields.entry_problem(
-                step, _values(instance), engine.entity_fields(instance.entity, instance.definition.subtype),
+                step, _values(instance), engine.runtime_fields(instance),
                 instance.workspace, actor, old_run.assignee if old_run else None, now,
             )
             if message:
@@ -284,8 +285,10 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason="", hold=Fa
             entity=instance.entity,
             subtype=instance.definition.subtype,
         )
-        from .workflow_ticket_assignment import synchronize_ticket_assignee
+        from .workflow_ticket_assignment import initial_support_recipient, synchronize_ticket_assignee
 
+        if explicit is None:
+            resolved = initial_support_recipient(instance, step, resolved)
         if synchronize_ticket_assignee(instance, step, resolved, actor, now, explicit=explicit is not None):
             values = _values(instance)
         if step.get("field_actions") and not resolved["error"]:
@@ -316,7 +319,14 @@ def _enter(instance, step_code, actor, now, *, explicit=None, reason="", hold=Fa
         instance.status = WorkflowInstance.Status.RUNNING
         instance.error_message = ""
         instance.save()
-        if hold:
+        if pinned and step.get("attachment_required") and step.get("type") == "end":
+            from .correspondence_documents import check_files
+
+            record, _ = engine.record_parts(instance.entity, instance.record_id)
+            check_files(record, step)
+        if hold or (step.get("type") == "approval" and (
+            instance.entity.adapter == "leave_request" or instance.entity.view_settings.get("internal_correspondence")
+        )):
             return
         auto = next(
             (
@@ -581,6 +591,9 @@ def publish(workspace, actor, version_id, data):
     issues = engine.validate_graph(version.definition, version.graph)
     if issues:
         raise ValidationError({"detail": "پیش از انتشار، خطاهای گزارش بررسی را برطرف کنید.", "issues": issues})
+    from .correspondence_documents import check_publication
+
+    check_publication(version.definition.entity, version.graph, data)
     now = timezone.now()
     previous = version.definition.versions.filter(status=WorkflowVersion.Status.PUBLISHED).first()
     if previous:
@@ -749,7 +762,7 @@ def ticket_completion_route(instance, actor, now, run=None):
     if engine.current_step(instance).get("type") == "approval":
         raise ValidationError({"status": "برای تکمیل تیکت ابتدا تصمیم مرحلهٔ تأیید را ثبت کنید."})
     values = _values(instance)
-    fields = engine.entity_fields(instance.entity, instance.definition.subtype)
+    fields = engine.runtime_fields(instance)
     proposed = {
         **values,
         **{code: "done" for code, field in fields.items()
@@ -812,6 +825,8 @@ def record_changed(entity, record_id, actor, request=None, *, status_change=Fals
         engine.current_step(instance).get("type") == "approval" or not engine.status_driven(instance)
     ):
         return False
+    if entity.view_settings.get("internal_correspondence"):
+        return False
     row = next(
         (
             row
@@ -837,13 +852,26 @@ def record_changed(entity, record_id, actor, request=None, *, status_change=Fals
 
 
 def _configured_referral_targets(instance, row, values, now):
+    from .entity_issue_types import SUPPORT_TICKET_CODE
+
     destination = engine.steps_of(instance.version.graph)[row["to"]]
     rule = destination.get("assignee") or {}
-    recipient = engine.entity_fields(instance.entity, instance.definition.subtype).get(rule.get("field"))
+    recipient = engine.runtime_fields(instance).get(rule.get("field"))
     if (
         row.get("kind") == "refer"
         or rule.get("type") == "subject"
-        or (rule.get("type") == "record_field" and engine.recipient_field(instance.entity, recipient))
+        or (
+            rule.get("type") == "record_field"
+            and (
+                engine.recipient_field(instance.entity, recipient)
+                or (
+                    rule.get("field") == "__record_creator"
+                    and destination.get("type") != "approval"
+                    and instance.entity.adapter == "ticket"
+                    and getattr(instance.definition.subtype, "code", None) == SUPPORT_TICKET_CODE
+                )
+            )
+        )
     ):
         return None
     configured = engine.resolve_assignee(
@@ -979,6 +1007,15 @@ def transition(
     ):
         raise ValidationError("برای این تصمیم باید از اقدام صریح امضا در صفحهٔ مکاتبات داخلی استفاده کنید.")
     source = engine.record_source(instance.entity)
+    if instance.entity.view_settings.get("internal_correspondence") and not engine.can_view_instance(actor, instance, request):
+        raise PermissionDenied("مجوز اقدام روی این مکاتبه را ندارید.")
+    if instance.entity.view_settings.get("internal_correspondence") and row["kind"] in engine.FORWARD_KINDS:
+        from .correspondence_documents import check_files
+
+        record, _ = engine.record_parts(instance.entity, instance.record_id)
+        check_files(record, engine.current_step(instance))
+    if instance.entity.view_settings.get("internal_correspondence") and row["kind"] == "refer" and engine.current_step(instance).get("type") == "approval":
+        raise ValidationError("مرحلهٔ تأیید با ارجاع به پایان نمی‌رسد.")
     if source is not None and not via_source:
         message = source.blocks_transition(instance, row)
         if message:

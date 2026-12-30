@@ -91,3 +91,39 @@ def test_old_phone_report_appears_in_phone_section_without_rewriting_history(sha
     from types import SimpleNamespace
     assert daily_reports.item_kind(SimpleNamespace(kind="done", time_source="phone")) == "phone"
     assert daily_reports.item_kind(SimpleNamespace(kind="in_progress", time_source="timer")) == "in_progress"
+
+
+@pytest.mark.parametrize("format_version", ["legacy_date", "legacy_timestamps", "current"])
+def test_same_call_duration_in_table_suggestions_and_existing_report(shared, format_version):
+    from plane.app.services.ticket_core import deadline_badges
+
+    workspace, user = ws(shared), shared["employee"]
+    issue, record = phone_record(shared)
+    if format_version == "legacy_date":
+        record.data["ticket_call_date"] = record.data.pop("ticket_phone_date")
+    elif format_version == "legacy_timestamps":
+        record.data = {
+            "ticket_phone_started_at": at(D, 9, 15).isoformat(),
+            "ticket_phone_ended_at": at(D, 10, 5).isoformat(),
+        }
+    record.save(update_fields=["data"])
+    now = at(D + timedelta(days=2), 11)
+    badge = deadline_badges([issue.id], workspace, now=now)[str(issue.id)]
+    assert badge["work_clock"]["seconds"] == 3000
+    assert not badge["work_clock"]["running"]
+    suggestions = daily_report_draft.suggestions(workspace, user, D, now=now)
+    call = next(row for row in suggestions if row["source_id"] == str(issue.id))
+    assert (call["kind"], call["worked_seconds"]) == ("phone", 3000)
+    result = put_day(shared, user, day=D, now=now, submit=False, items=[{
+        "kind": "phone", "text": "پشتیبانی تلفنی", "issue_id": str(issue.id),
+    }])
+    assert result.status_code == 200, result.data
+    report = result.data["report"]["id"]
+    DailyReportItem.objects.filter(report_id=report).update(
+        kind="done", time_source="recorded", start_time=None, end_time=None, worked_seconds=0,
+    )
+    with frozen(now):
+        reloaded = client_for(user).get(url(shared, f"daily-reports/day/{D}/"))
+    item = reloaded.data["report"]["items"][0]
+    assert (item["kind"], item["start_time"], item["end_time"], item["worked_seconds"]) == ("phone", "09:15", "10:05", 3000)
+    assert DailyReportItem.objects.get(report_id=report).start_time is None

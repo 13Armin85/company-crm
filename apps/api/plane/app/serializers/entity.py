@@ -144,6 +144,9 @@ class EntityTypeSerializer(ScopedDefinitionSerializer):
         data["navigation_category"] = instance.view_settings.get("navigation_category", "")
         data["navigation_order"] = instance.view_settings.get("navigation_order", 0)
         data["internal_correspondence"] = instance.view_settings.get("internal_correspondence") is True
+        config = instance.view_settings.get("correspondence")
+        if config:
+            data["correspondence"] = {key: config.get(key) for key in ("description", "state")}
         return data
 
     def validate_navigation_category(self, value):

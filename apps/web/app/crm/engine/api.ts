@@ -20,6 +20,7 @@ export interface EntityDefinition {
   navigation_category?: string;
   navigation_order?: number;
   internal_correspondence?: boolean;
+  correspondence?: { description?: string; state: string };
   can_create?: boolean;
   ticket_type_order?: number | null;
   ticket_type_default?: boolean;

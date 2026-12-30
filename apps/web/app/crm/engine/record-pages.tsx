@@ -321,6 +321,12 @@ export function EntityRecordPage() {
       )}
       {deletionPreview}
       {mutation.error && <ErrorNotice message={errorMessage(mutation.error, "عملیات انجام نشد.")} />}
+      {creating && entity?.internal_correspondence && (
+        <section className="leave-card">
+          {entity.correspondence?.description && <p>{entity.correspondence.description}</p>}
+          <p>با ذخیرهٔ پیش‌نویس، شمارهٔ پیگیری می‌گیرید و می‌توانید پیوست‌ها را اضافه و درخواست را ارسال کنید.</p>
+        </section>
+      )}
       {!creating && <EntityRecordSummary code={code} id={recordId} />}
       <div className="engine-record-editor">
         <div className="engine-record-card">

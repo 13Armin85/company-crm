@@ -203,6 +203,8 @@ describe("daily report — form", () => {
     const phone = renderItem({ time_source: "phone", start_time: "09:15", end_time: "10:05", worked_seconds: 3000 });
     expect(phone).toContain("تماس تلفنی از ساعت");
     expect(phone).toContain("۰۹:۱۵");
+    expect(phone).toContain("۱۰:۰۵");
+    expect(phone).toContain("۰ ساعت و ۵۰ دقیقه");
     expect(phone).not.toContain('type="time"');
     expect(renderItem({ duration_minutes: 105 })).toContain("۱ ساعت و ۴۵ دقیقه");
   });

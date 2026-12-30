@@ -21,6 +21,7 @@ from .report_scope import visible_ticket_ids
 from .entity_records import permission, record_queryset
 from .ticket_core import CATEGORY_TITLES, DONE, category_of
 from .work_calendar import calendar_zone
+from .entity_issue_types import PHONE_TICKET_CODES, phone_records, report_phone_interval
 
 EVENT_TEMPLATES = {
     "meeting": "شرکت در جلسهٔ «{title}»",
@@ -68,12 +69,7 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
     }
     # Phone work belongs to the actual call date, even if entered on another day.
     # Keep the query bounded by date/actor and apply current ticket visibility below.
-    phone_records = EntityRecord.objects.filter(
-        workspace=workspace,
-        entity__code="ticket",
-        subtype__code__in=("ticket-phone", "phone-call"),
-        data__ticket_phone_date=day.isoformat(),
-    ).filter(
+    calls = phone_records(workspace, day).filter(
         Q(created_by=user)
         | Q(
             source_id__in=Issue.objects.filter(
@@ -82,8 +78,12 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
             ).values("id")
         )
     )
-    for row in phone_records.only("source_id", "data", "created_at"):
-        _add(actions, row.source_id, "", row.created_at)
+    intervals = {}
+    for row in calls.only("source_id", "data", "created_at"):
+        interval = report_phone_interval(row.data, workspace, day)
+        if interval and datetime.fromisoformat(interval["ends_at"]) <= now:
+            intervals[row.source_id] = interval
+            _add(actions, row.source_id, "", row.created_at)
     missing_ids = set(actions) - set(issues)
     if missing_ids:
         issues.update(
@@ -103,7 +103,7 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
             workspace=workspace,
             source_id__in=issues,
             entity__code="ticket",
-        ).only("source_id", "number", "data")
+        ).only("source_id", "number", "subtype__code").select_related("subtype")
     }
     numbers = {key: row.number for key, row in records.items()}
     historical = {}
@@ -128,18 +128,10 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
         summary = f"{number} «{issue.name}»"
         if description:
             summary += f" — {description[:1200]}"
-        interval = {}
+        interval = intervals.get(issue_id, {})
         record = records.get(issue_id)
-        if record and record.data.get("ticket_phone_date") and issue.id not in manual:
-            from .entity_issue_types import report_phone_interval
-
-            if record.data["ticket_phone_date"] != day.isoformat():
-                continue
-            interval = report_phone_interval(record.data, workspace, day)
-            if not interval:
-                continue
-            if interval and datetime.fromisoformat(interval["ends_at"]) > now:
-                continue
+        if not interval and record and record.subtype and record.subtype.code in PHONE_TICKET_CODES:
+            continue
         result.append(
             {
                 "key": f"issue:{issue.id}",
@@ -152,13 +144,7 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
                 "issue": {"id": str(issue.id), "number": number, "title": issue.name},
                 "link": f"/edit/ticket/{issue.id}",
                 "at": interval.get("ends_at") or entry["at"].astimezone(zone).isoformat(),
-                "worked_seconds": int(
-                    (
-                        datetime.fromisoformat(interval["ends_at"]) - datetime.fromisoformat(interval["starts_at"])
-                    ).total_seconds()
-                )
-                if interval
-                else worked.get(issue.id, 0),
+                "worked_seconds": worked.get(issue.id, 0),
                 "time_source": "phone" if interval else "recorded" if issue.id in manual else "timer",
                 **interval,
             }

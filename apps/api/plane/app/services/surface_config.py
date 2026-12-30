@@ -80,6 +80,7 @@ SURFACES = {
             "وضعیت",
             "اولویت",
             "مهلت انجام",
+            "زمان انجام",
             "مسئول",
             "ایجادکنندهٔ تیکت",
             "تاریخ ایجاد تیکت",
@@ -101,6 +102,7 @@ SURFACES = {
             "وضعیت",
             "اولویت",
             "مهلت انجام",
+            "زمان انجام",
             "مسئول",
             "ایجادکنندهٔ تیکت",
             "تاریخ ایجاد تیکت",
@@ -344,7 +346,10 @@ def canonical_work_columns(code, definition):
         if isinstance(layout, dict) and isinstance(layout.get("columns"), list):
             columns = layout["columns"]
             if all(isinstance(column, str) for column in columns) and len(set(columns)) == len(columns):
-                layout["columns"] = list(dict.fromkeys("native:مهلت انجام" if column in aliases else column for column in columns))
+                columns = list(dict.fromkeys("native:مهلت انجام" if column in aliases else column for column in columns))
+                if "native:مهلت انجام" in columns and "native:زمان انجام" not in columns:
+                    columns.insert(columns.index("native:مهلت انجام") + 1, "native:زمان انجام")
+                layout["columns"] = columns
     return definition
 
 

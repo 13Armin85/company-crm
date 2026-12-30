@@ -93,6 +93,11 @@ export default function EngineSettingsPage() {
   return (
     <div className="engine-settings">
       <PageHeader title="طراحی فرم‌ها و جدول‌ها" />
+      {access?.can("FormDesigner.Publish") && (
+        <Link className="button" to="/correspondence?settings=types">
+          تنظیمات مکاتبات داخلی
+        </Link>
+      )}
       {isLoading ? (
         <Skeleton rows={6} />
       ) : !access?.is_admin && !access?.can("FormDesigner.Access") ? (

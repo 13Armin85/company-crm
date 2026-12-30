@@ -213,9 +213,25 @@ def record_queryset(entity, user, request=None):
     from .task_policy import is_workspace_administrator
 
     rows = visible_project_records(rows, entity, user, request)
+    if entity.view_settings.get("internal_correspondence") is True:
+        from .leave_requests import managed_user_ids
+        from plane.db.models import WorkflowDecision, WorkflowStepRun
+        from .workflow_engine import delegation_context
+        from django.db.models import Q
+
+        delegates = [entry["manager_id"] for entry in delegation_context(entity.workspace).values()
+                     if entry["user_id"] == user.id]
+        runs = WorkflowStepRun.objects.filter(instance__entity=entity).filter(
+            Q(assignee=user) | Q(candidate_ids__contains=[str(user.id)])
+            | Q(assignee_id__in=delegates, status=WorkflowStepRun.Status.ACTIVE)
+        )
+        decisions = WorkflowDecision.objects.filter(instance__entity=entity, actor=user)
+        return rows.filter(Q(created_by=user) | Q(created_by_id__in=managed_user_ids(user, entity.workspace, request))
+                           | Q(id__in=runs.values("instance__record_id"))
+                           | Q(id__in=decisions.values("instance__record_id")))
     if is_workspace_administrator(user, entity.workspace):
         return rows
-    if entity.view_settings.get("internal_correspondence") is True or not permission(entity, user, "view_all", request):
+    if not permission(entity, user, "view_all", request):
         rows = rows.filter(created_by=user)
     return rows
 
@@ -1148,6 +1164,15 @@ def save_native(
         if native and native.project_id is not None and str(native.project_id) != str(project_id):
             raise ValidationError("انتقال تیکت به پروژه دیگر از این فرم مجاز نیست.")
         attaching_project = native is not None and native.project_id is None and project is not None
+        from .entity_issue_types import SUPPORT_TICKET_CODE
+
+        if creating and subtype and subtype.code == SUPPORT_TICKET_CODE and not routing_rule and not data.get("assignee_ids"):
+            from .workflow_engine import definition_for, published_version, start_step
+
+            definition = definition_for(entity, subtype, project_id=project.pk if project else None)
+            rule = (start_step(published_version(definition).graph).get("assignee") or {}) if definition else {}
+            if not definition or rule.get("type") == "subject":
+                data["assignee_ids"] = [user.pk]
         assignees = data.get("assignee_ids")
         if assignees is None:
             assignees = list(native.issue_assignee.values_list("assignee_id", flat=True)) if native else []
@@ -1399,10 +1424,12 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
         )
     old = all_values(entity, row, native, subtype)
     if entity.view_settings.get("internal_correspondence") is True:
-        from .workflow_engine import definition_for, published_version, start_step, status_field
+        from .workflow_engine import definition_for, published_version, start_step, status_field, version_settings
 
         definition = definition_for(entity, subtype)
-        state_code = status_field(entity, definition.settings) if definition else ""
+        pinned = row.workflow_version if row else None
+        settings = version_settings(pinned) if pinned else definition.settings if definition else {}
+        state_code = status_field(entity, settings) if definition or pinned else ""
         submitted_values = payload.get("values", {})
         if state_code and isinstance(submitted_values, dict) and state_code in submitted_values:
             supplied = submitted_values[state_code]
@@ -1430,6 +1457,10 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
         native=native,
         table=not creating and payload.get("surface") == "table",
     )
+    if entity.view_settings.get("correspondence"):
+        from .correspondence_types import validate_common
+
+        validate_common(values, old, fields, user, entity, creating)
     initial_revision = native.revision if ticket and native is not None else None
     if (
         not creating
@@ -1537,9 +1568,11 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
             from .workflow_engine import definition_for, published_version
 
             definition = definition_for(entity, subtype)
-            if definition is None:
+            if definition is None or not form or not form.published_id:
                 raise ValidationError("برای این نوع مکاتبه هنوز مسیر تأیید منتشر نشده است.")
             pinned_workflow = published_version(definition)
+        from .correspondence_documents import snapshot
+
         row = EntityRecord.objects.create(
             entity=entity,
             workspace=entity.workspace,
@@ -1550,6 +1583,7 @@ def save_record(entity, user, payload, request=None, identifier=None, *, include
             revision=native.revision if ticket else 1,
             form_version=form.published if form else None,
             workflow_version=pinned_workflow,
+            correspondence_settings=snapshot(entity) if pinned_workflow else {},
             created_by_id=user.id,
         )
     else:

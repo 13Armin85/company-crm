@@ -814,3 +814,41 @@ def test_missing_docx_library_does_not_break_the_api(org, monkeypatch):
     assert created.status_code == 201
     assert client_for(employee).get(base(workspace, "meta/")).status_code == 200
     assert detail(employee, workspace, created.data).status_code == 200
+
+
+def test_two_leave_approvals_use_independent_slots_and_skip_review(org):
+    from plane.app.services import correspondence_documents as docs
+    from plane.db.models import EntityEvent
+
+    space = org["workspace"]
+    active_template(org)
+    give_signature(org, org["employee"])
+    give_signature(org, org["manager"])
+    give_signature(org, org["upper"], image=png(b"\xff\x00\x00"))
+    graph = leave.LeaveRequestSource().default_graph(None)
+    graph["steps"].insert(1, {"code": "review", "title": "بررسی", "type": "normal", "status_code": "pending",
+                              "assignee": {"type": "user", "user_id": str(org["colleague"].id)}})
+    graph["steps"].insert(3, {"code": "director", "title": "مدیرعامل", "type": "approval", "status_code": "pending",
+                              "assignee": {"type": "user", "user_id": str(org["upper"].id)}})
+    graph["transitions"][0]["to"] = "review"
+    graph["transitions"][1]["to"] = "director"
+    graph["transitions"].extend([
+        {"code": "reviewed", "from": "review", "to": "manager", "kind": "advance", "label": "ادامه"},
+        {"code": "final", "from": "director", "to": "approved", "kind": "approve", "label": "تأیید نهایی"},
+    ])
+    publish_route(org, graph)
+    row = submitted(org)
+    assert wf_act(org["colleague"], space, row["id"], "reviewed").status_code == 200
+    assert wf_act(org["manager"], space, row["id"], "approve").status_code == 400
+    first = wf_act(org["manager"], space, row["id"], "approve", confirm_signature=True)
+    assert first.status_code == 200, first.data
+    final = wf_act(org["upper"], space, row["id"], "final", confirm_signature=True)
+    assert final.status_code == 200, final.data
+    events = EntityEvent.objects.filter(event_type="leave.manager_signed", record_id=row["id"]).order_by("created_at")
+    assert [event.after["stamp"]["step"] for event in events] == ["manager", "director"]
+    version = leave.current_version(LeaveRequest.objects.get(pk=row["id"]))
+    output = docs.documents.to_html(leave._document_bytes(version))
+    assert output.count("data:image/") >= 3
+    assert version.manager_signed_by == org["upper"]
+    assert org["manager"].display_name in output
+    assert org["upper"].display_name in output

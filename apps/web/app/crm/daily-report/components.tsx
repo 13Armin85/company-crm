@@ -36,22 +36,26 @@ export type Tone = "success" | "warning" | "danger" | "neutral" | "info";
 
 export function WorkTime({ item }: { item: ReportItem }) {
   if (item.kind === "created") return null;
-  if (item.time_source === "phone" && item.start_time && item.end_time)
-    return (
-      <span>
-        تماس تلفنی از ساعت <b dir="ltr">{toFa(item.start_time)}</b> تا <b dir="ltr">{toFa(item.end_time)}</b>
-      </span>
-    );
   const seconds =
     item.worked_seconds ?? (item.duration_minutes != null ? Math.round(item.duration_minutes * 60) : null);
-  if (seconds === null) return <small>با انتخاب تیکت، زمان تایمر همان روز فراخوانی می‌شود.</small>;
-  return (
-    <span>
-      زمان {item.time_source === "timer" ? "تایمر در حال انجام" : "ثبت‌شده"} در این روز:{" "}
+  const duration =
+    seconds === null ? null : (
       <b>
         {toFa(Math.floor(seconds / 3600))} ساعت و {toFa(Math.floor(seconds / 60) % 60)} دقیقه و {toFa(seconds % 60)}{" "}
         ثانیه
       </b>
+    );
+  if (item.time_source === "phone" && item.start_time && item.end_time)
+    return (
+      <span>
+        تماس تلفنی از ساعت <b dir="ltr">{toFa(item.start_time)}</b> تا <b dir="ltr">{toFa(item.end_time)}</b>
+        {duration && <> · مدت تماس {duration}</>}
+      </span>
+    );
+  if (!duration) return <small>با انتخاب تیکت، زمان تایمر همان روز فراخوانی می‌شود.</small>;
+  return (
+    <span>
+      زمان {item.time_source === "timer" ? "تایمر در حال انجام" : "ثبت‌شده"} در این روز: {duration}
     </span>
   );
 }

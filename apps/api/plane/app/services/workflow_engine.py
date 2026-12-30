@@ -311,8 +311,16 @@ def start_step(graph):
     return next((step for step in graph.get("steps", []) if step.get("type") == "start"), None)
 
 
-def entity_fields(entity, subtype=None):
-    fields = schema_fields(entity, subtype)[1]
+def runtime_fields(instance):
+    entity = instance.entity
+    if not entity.adapter and entity.view_settings.get("internal_correspondence"):
+        row = EntityRecord.objects.select_related("form_version").get(entity=entity, id=instance.record_id)
+        return entity_fields(entity, row.subtype, version=row.form_version)
+    return entity_fields(entity, instance.definition.subtype)
+
+
+def entity_fields(entity, subtype=None, *, version=None):
+    fields = schema_fields(entity, subtype, version=version)[1]
     if entity.adapter in {"ticket", "task"}:
         fields.update(deepcopy(workflow_fields.TICKET_FIELDS))
     source = record_source(entity)
@@ -609,6 +617,14 @@ def leave_role_draft(definition, graph):
     return graph
 
 
+def supports_field_actions(entity):
+    return entity.adapter in {"ticket", "task"} or entity.view_settings.get("internal_correspondence") is True
+
+
+def requires_signature(step, transition):
+    return step.get("type") == "approval" and transition.get("kind") in FORWARD_KINDS
+
+
 def validate_graph(definition, graph):
     """Pre-publish report. Each issue names the step or transition it belongs to."""
     issues = []
@@ -713,8 +729,10 @@ def validate_graph(definition, graph):
         if definition.entity.adapter in {"leave_request", "leave"}:
             if message := leave_assignee_problem(step):
                 _issue(issues, message, step=code)
+        if "attachment_required" in step and (not entity.view_settings.get("internal_correspondence") or type(step["attachment_required"]) is not bool):
+            _issue(issues, "شرط پیوست برای مرحله معتبر نیست.", step=code)
         if step.get("field_actions") or step.get("entry_condition") or step.get("ordered_exits"):
-            if definition.entity.adapter not in {"ticket", "task"}:
+            if not supports_field_actions(entity):
                 _issue(issues, "اقدامات و شروط فیلدی فقط برای تیکت‌ها مجاز است.", step=code)
             else:
                 try:
@@ -754,12 +772,19 @@ def validate_graph(definition, graph):
             _issue(
                 issues, f"انتقال «{label}» از نوع رد یا بازگشت است و دلیل آن نمی‌تواند اختیاری باشد.", transition=code
             )
+        if row.get("kind") == "refer" and entity.view_settings.get("internal_correspondence"):
+            _issue(issues, "برای تغییر مسئول تأیید از تغییر مسئول همین مرحله استفاده کنید.", transition=code)
+        if row.get("auto") and (entity.view_settings.get("internal_correspondence") or entity.adapter == "leave_request"):
+            if requires_signature(steps[row["from"]], row) or (
+                steps[row["from"]].get("type") == "start" and entity.view_settings.get("internal_correspondence")
+            ):
+                _issue(issues, "ارسال و اقدام مکاتبه باید با تصمیم مسئول مرحله انجام شود.", transition=code)
         if row.get("auto") and row["kind"] in REASON_KINDS:
             _issue(issues, f"انتقال «{label}» دلیل لازم دارد و نمی‌تواند خودکار باشد.", transition=code)
         if row.get("condition") is not None:
             try:
                 validate_condition(row["condition"], {**removed_conditions, **fields})
-                if definition.entity.adapter in {"ticket", "task"}:
+                if supports_field_actions(entity):
                     workflow_fields.validate_rule(row["condition"], {**removed_conditions, **fields})
                 validate_requester_role_condition(row["condition"], definition.workspace)
             except (ValidationError, TypeError, KeyError, AttributeError):
@@ -915,7 +940,8 @@ def record_values(entity, row, native):
     if entity.adapter in {"leave_request", "leave"}:
         values = requester_role_values(entity, values, record_subject(entity, row, native))
     try:
-        return compute(entity_fields(entity, row.subtype if row else None), values, strict=False)
+        pinned = row.form_version if row and entity.view_settings.get("internal_correspondence") else None
+        return compute(entity_fields(entity, row.subtype if row else None, version=pinned), values, strict=False)
     except ValidationError:
         return values
 
@@ -1138,6 +1164,8 @@ def calendar_user(step_run):
 
 
 def current_step(instance):
+    if instance.entity.view_settings.get("internal_correspondence"):
+        return steps_of(instance.version.graph).get(instance.current_step) or {}
     return steps_of(form_graph(instance.definition, instance.version.graph)).get(instance.current_step) or {}
 
 
@@ -1216,7 +1244,7 @@ def actor_role(actor, step_run, workspace, now=None):
     instance = step_run.instance
     rule = (
         (steps_of(instance.version.graph).get(step_run.step_code) or {}).get("assignee", {})
-        if instance.entity.adapter in {"leave_request", "leave"}
+        if instance.entity.adapter in {"leave_request", "leave"} or instance.entity.view_settings.get("internal_correspondence")
         else {}
     )
     if rule.get("type") == "role":
@@ -1284,10 +1312,16 @@ def transition_matches(row, values, fields):
 
 
 def transition_available(instance, row, values, actor=None, now=None):
-    fields = entity_fields(instance.entity, instance.definition.subtype)
+    fields = runtime_fields(instance)
     step = steps_of(instance.version.graph).get(row["from"], {})
     candidates = transitions_from(instance.version.graph, row["from"]) if step.get("ordered_exits") or row.get("default") else [row]
-    live = instance.entity.adapter in {"ticket", "task"} and any(
+    if instance.entity.view_settings.get("internal_correspondence"):
+        # A monetary default competes only with forward decisions. Reject and return remain available.
+        if row.get("kind") in FORWARD_KINDS:
+            candidates = [edge for edge in candidates if edge.get("kind") in FORWARD_KINDS]
+        else:
+            candidates = [row]
+    live = supports_field_actions(instance.entity) and any(
         workflow_fields.has_live_operand(edge.get("condition")) for edge in candidates
     )
     run = active_run(instance) if live else None
@@ -1295,7 +1329,7 @@ def transition_available(instance, row, values, actor=None, now=None):
     now = now or timezone.now()
 
     def matches(edge):
-        if not _safe_fields(edge.get("condition")).issubset(fields):
+        if not instance.entity.view_settings.get("internal_correspondence") and not _safe_fields(edge.get("condition")).issubset(fields):
             edge = form_graph(instance.definition, {"steps": [], "transitions": [edge]})["transitions"][0]
         effective = {**edge, "condition": workflow_fields.live_rule(
             edge.get("condition"), values, instance.workspace, actor, assignee, now
@@ -1342,8 +1376,9 @@ def allowed_transitions(instance, step_run, actor, values, now=None):
 
 
 def missing_required(instance, step, values):
-    fields = entity_fields(instance.entity, instance.definition.subtype)
-    step = form_graph(instance.definition, {"steps": [step]})["steps"][0]
+    fields = runtime_fields(instance)
+    if not instance.entity.view_settings.get("internal_correspondence"):
+        step = form_graph(instance.definition, {"steps": [step]})["steps"][0]
     return {
         code: f"تکمیل فیلد «{fields.get(code, {}).get('title', code)}» پیش از ادامه الزامی است."
         for code in step.get("required_fields") or []
@@ -1467,7 +1502,7 @@ def step_field_lock(entity, record_id, submitted, old, actor=None):
 
 def status_driven(instance):
     """A published outgoing status condition accepts normal status input."""
-    fields = entity_fields(instance.entity, instance.definition.subtype)
+    fields = runtime_fields(instance)
     codes = {
         code
         for code, field in fields.items()
@@ -1854,14 +1889,7 @@ def instance_payload(instance, actor, request=None, now=None):
                 "kind": t.get("kind"),
                 "to": t.get("to"),
                 "reason_required": t.get("kind") in REASON_KINDS or bool(t.get("reason_required")),
-                "requires_signature": instance.entity.adapter == "leave_request"
-                and (
-                    t.get("kind") == "approve"
-                    or (
-                        t.get("kind") in {"advance", "end"}
-                        and steps_of(instance.version.graph)[t["to"]].get("status_code") == "approved"
-                    )
-                ),
+                "requires_signature": instance.entity.adapter == "leave_request" and requires_signature(step, t),
                 "blocked": overdue and t.get("kind") in FORWARD_KINDS and not has_delay_report(run),
             }
             for t in transitions
@@ -2001,6 +2029,12 @@ def can_view_instance(actor, instance, request=None):
     workspace = instance.workspace
     if not has_permission(actor, workspace, "Workflow.View", request=request):
         return False
+    if instance.entity.view_settings.get("internal_correspondence"):
+        from .entity_records import record_queryset, permission
+
+        if not permission(instance.entity, actor, "view", request):
+            return False
+        return record_queryset(instance.entity, actor, request).filter(id=instance.record_id).exists()
     if has_permission(actor, workspace, "Workflow.ViewAll", request=request):
         return True
     if instance.subject_id == actor.id:
@@ -2049,6 +2083,8 @@ def inbox(actor, workspace, request=None, now=None):
     )
     steps = []
     for run in runs:
+        if run.instance.entity.view_settings.get("internal_correspondence") and not can_view_instance(actor, run.instance, request):
+            continue
         leave_role = (
             run.instance.entity.adapter in {"leave_request", "leave"}
             and (steps_of(run.instance.version.graph).get(run.step_code) or {}).get("assignee", {}).get("type")
@@ -2063,6 +2099,8 @@ def inbox(actor, workspace, request=None, now=None):
             or (run.assignee_id is None and str(actor.id) in (run.candidate_ids or []))
         ):
             continue
+        if run.instance.entity.view_settings.get("internal_correspondence") and not can_view_instance(actor, run.instance, request):
+            continue
         if not workflow_project_visible(run.instance.entity, run.instance.record_id, actor):
             continue
         item = _inbox_item(run, workspace, now)
@@ -2076,6 +2114,10 @@ def inbox(actor, workspace, request=None, now=None):
         .exclude(step_run__instance__entity__adapter__in=["ticket", "task"])
         .select_related("step_run__instance__entity", "step_run__assignee", "requested_by")
     ):
+        if row.step_run.instance.entity.view_settings.get("internal_correspondence") and not can_view_instance(
+            actor, row.step_run.instance, request
+        ):
+            continue
         if workflow_project_visible(
             row.step_run.instance.entity, row.step_run.instance.record_id, actor
         ) and extension_approver_ok(actor, row, workspace, request, now):
@@ -2104,6 +2146,10 @@ def _inbox_item(run, workspace, now):
         "target_at": iso(run.target_at, workspace),
         "target_text": fa_moment(run.target_at, workspace),
         **deadline_state(step, run, workspace, now),
+        **({"requester": user_name(instance.subject), "tracking": row.number if row else native.number,
+            "approval": step.get("type") == "approval",
+            "amount": str(row.data.get("cash_amount") or "") if row else ""}
+           if instance.entity.view_settings.get("internal_correspondence") or instance.entity.adapter == "leave_request" else {}),
     }
 
 

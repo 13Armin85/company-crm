@@ -40,7 +40,7 @@ MAX_UNCOMPRESSED_BYTES = 60 * 1024 * 1024
 DOCX_MAIN = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 SIGNATURE_KEY = "signature"
 MANAGER_SIGNATURE_KEY = "manager_signature"
-SIGNATURE_KEYS = {SIGNATURE_KEY, MANAGER_SIGNATURE_KEY}
+SIGNATURE_KEYS = {SIGNATURE_KEY, MANAGER_SIGNATURE_KEY, "first_approver_signature", "ceo_signature"}
 SIGNATURE_WIDTH_CM = 4
 
 
@@ -77,13 +77,18 @@ PLACEHOLDERS = {
     "request_number": ("شمارهٔ درخواست", True),
     SIGNATURE_KEY: ("جایگاه تصویر امضای درخواست‌دهنده", False),
     MANAGER_SIGNATURE_KEY: ("تصویر امضای مدیر تأییدکننده", False),
+    "first_approver_signature": ("تصویر امضای تأییدکنندهٔ اول", False),
+    "ceo_signature": ("تصویر امضای مدیرعامل", False),
+    **{f"{prefix}_{suffix}": (f"{label} {title}", False)
+       for prefix, title in (("first_approver", "تأییدکنندهٔ اول"), ("ceo", "مدیرعامل"), ("manager", "مدیر"))
+       for suffix, label in (("name", "نام"), ("job", "سمت"), ("date", "تاریخ"), ("time", "ساعت"), ("signed_at", "زمان امضا"))},
     "manager_name": ("نام مدیر تأییدکننده", False),
     "manager_signed_at": ("تاریخ تأیید و امضای مدیر", False),
 }
 PLACEHOLDERS = {key: (title, False) for key, (title, _) in PLACEHOLDERS.items()}
 REQUIRED_PLACEHOLDERS = []
 TOKEN = re.compile(r"\{\{(.*?)\}\}", re.S)
-VALID_KEY = re.compile(r"^[a-z][a-z_]*$")
+VALID_KEY = re.compile(r"^[a-z][a-z0-9_-]*$")
 
 
 class TemplateError(Exception):
@@ -215,7 +220,7 @@ def scan(document):
     return found, problems
 
 
-def validate_template(data):
+def validate_template(data, catalog=None):
     """Validation report: ``{"placeholders": [...], "issues": [{"code", "level", "message"}]}``.
 
     Any ``error`` issue makes the template unusable (it can never be activated).
@@ -224,9 +229,10 @@ def validate_template(data):
         document = open_docx(data)
     except TemplateError as exc:
         return {"placeholders": [], "issues": [{"code": "file", "level": "error", "message": str(exc)}]}
+    catalog = PLACEHOLDERS if catalog is None else catalog
     found, problems = scan(document)
     issues = [{"code": "invalid", "level": "error", "message": message} for message in problems]
-    for key in sorted(set(found) - set(PLACEHOLDERS)):
+    for key in sorted(set(found) - set(catalog)):
         issues.append(
             {
                 "code": "unknown",
@@ -243,7 +249,7 @@ def validate_template(data):
                     "message": f"جایگاه الزامی «{{{{{key}}}}}» ({PLACEHOLDERS[key][0]}) در قالب نیست؛ قالب ناقص است.",
                 }
             )
-    ordered = list(dict.fromkeys(key for key in found if key in PLACEHOLDERS))
+    ordered = list(dict.fromkeys(key for key in found if key in catalog))
     return {"placeholders": ordered, "issues": issues}
 
 
@@ -261,7 +267,7 @@ def _fill_paragraph(paragraph, values, signature):
         return
     keys = [match.group(1).strip() for match in TOKEN.finditer(text)]
     # Keep run formatting when every placeholder sits inside a single run and no picture is needed.
-    if not SIGNATURE_KEYS.intersection(keys) and all(
+    if not signature.keys() & set(keys) and all(
         "{{" not in TOKEN.sub("", run.text) and "}}" not in TOKEN.sub("", run.text) for run in runs
     ):
         for run in runs:
@@ -277,7 +283,7 @@ def _fill_paragraph(paragraph, values, signature):
     for match in TOKEN.finditer(text):
         pieces.append(("text", text[cursor : match.start()]))
         key = match.group(1).strip()
-        pieces.append((key, "") if key in SIGNATURE_KEYS else ("text", str(values.get(key, ""))))
+        pieces.append((key, "") if key in signature else ("text", str(values.get(key, ""))))
         cursor = match.end()
     pieces.append(("text", text[cursor:]))
     for kind, value in pieces:
@@ -293,14 +299,20 @@ def _fill_paragraph(paragraph, values, signature):
         elif signature.get(kind):
             run.add_picture(BytesIO(signature[kind]), width=Cm(SIGNATURE_WIDTH_CM))
         else:
-            run.text = "[محل درج تصویر امضای مدیر]" if kind == MANAGER_SIGNATURE_KEY else SIGNATURE_PREVIEW_TEXT
+            if kind == MANAGER_SIGNATURE_KEY:
+                run.text = "[محل درج تصویر امضای مدیر]"
+            else:
+                run.text = "در انتظار امضا" if kind.endswith("_signature") else SIGNATURE_PREVIEW_TEXT
 
 
-def render(template_bytes, values, signature=None, manager_signature=None):
+def render(template_bytes, values, signature=None, manager_signature=None, *, images=None):
     """Fill a template. ``signature`` is the image bytes, or None for an unsigned preview."""
     document = open_docx(template_bytes)
+    if images is None:
+        images = {key: None for key in SIGNATURE_KEYS}
+        images.update({SIGNATURE_KEY: signature, MANAGER_SIGNATURE_KEY: manager_signature})
     for paragraph in list(_paragraphs(document)):
-        _fill_paragraph(paragraph, values, {SIGNATURE_KEY: signature, MANAGER_SIGNATURE_KEY: manager_signature})
+        _fill_paragraph(paragraph, values, images)
     output = BytesIO()
     document.save(output)
     return output.getvalue()
@@ -415,10 +427,11 @@ def to_html(docx_bytes):
     )
 
 
-def build_sample_template(keys=None, extra_text=""):
+def build_sample_template(keys=None, extra_text="", *, labels=None, title="فرم درخواست مرخصی"):
     """A minimal valid template (used by tests and as a downloadable starting point for admins)."""
     require_docx()
-    keys = list(PLACEHOLDERS) if keys is None else keys
+    defaults = keys is None
+    keys = list(PLACEHOLDERS) if defaults else keys
     document = Document()
     section = document.sections[0]
     section.page_width, section.page_height = Cm(21), Cm(29.7)
@@ -427,24 +440,33 @@ def build_sample_template(keys=None, extra_text=""):
     normal = document.styles["Normal"]
     normal.font.name, normal.font.size = "Tahoma", Pt(11)
     normal.paragraph_format.space_after = Pt(7)
-    heading = document.add_heading("فرم درخواست مرخصی", level=1)
+    heading = document.add_heading(title, level=1)
     heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    document.add_paragraph("اطلاعات این فرم از حساب کاربری و درخواست مرخصی تکمیل می‌شود. پیش از امضا، نام، بازه و مدت مرخصی را بررسی کنید.")
+    if labels is None:
+        document.add_paragraph("اطلاعات این فرم از حساب کاربری و درخواست مرخصی تکمیل می‌شود. پیش از امضا، نام، بازه و مدت مرخصی را بررسی کنید.")
     table = document.add_table(rows=0, cols=2)
     table.style = "Light Shading Accent 1"
     table._tbl.tblPr.append(OxmlElement("w:bidiVisual"))
     for key in keys:
-        if key in SIGNATURE_KEYS:
+        if labels is None and (key in SIGNATURE_KEYS or defaults and key.startswith(("manager_", "first_approver_", "ceo_"))):
             continue
         row = table.add_row().cells
-        row[0].text = PLACEHOLDERS.get(key, (key, False))[0]
+        row[0].text = labels[key] if labels else PLACEHOLDERS.get(key, (key, False))[0]
         row[1].text = f"{{{{{key}}}}}"
     if extra_text:
         document.add_paragraph(extra_text)
-    if SIGNATURE_KEY in keys:
+    if not labels and SIGNATURE_KEY in keys:
         document.add_paragraph("امضای درخواست‌دهنده:")
         document.add_paragraph(f"{{{{{SIGNATURE_KEY}}}}}")
-    if MANAGER_SIGNATURE_KEY in keys:
+    if labels is None:
+        for key in ("first_approver_signature", "ceo_signature"):
+            if key in keys:
+                document.add_paragraph(PLACEHOLDERS[key][0])
+                document.add_paragraph(f"{{{{{key}}}}}")
+                code = key.removesuffix("_signature")
+                if defaults:
+                    document.add_paragraph("    ".join(f"{{{{{code}_{part}}}}}" for part in ("name", "job", "date", "time")))
+    if not labels and MANAGER_SIGNATURE_KEY in keys and not defaults:
         document.add_paragraph("تأیید و امضای مدیر:")
         document.add_paragraph(f"{{{{{MANAGER_SIGNATURE_KEY}}}}}")
     for paragraph in _paragraphs(document):

@@ -3,7 +3,7 @@ import { createContext, memo, useContext, useEffect, useMemo, useRef, useState }
 import { BulkTicketActions } from "../ticket/bulk-actions";
 import type { ReactNode } from "react";
 import { TicketDeadlineBadge } from "../ticket/deadline-badge";
-import { TicketCountdown } from "../ticket/countdown";
+import { formatClockTime, TicketCountdown } from "../ticket/countdown";
 import { ticketEndAt } from "../ticket/model";
 import { Link } from "react-router";
 import { IdentifierBadge, SearchableSelect } from "@plane/ui";
@@ -311,6 +311,7 @@ const workNativeColumns = [
   { field: "native:وضعیت", title: "وضعیت" },
   { field: "native:اولویت", title: "اولویت" },
   { field: "native:مهلت انجام", title: "مهلت انجام" },
+  { field: "native:زمان انجام", title: "زمان انجام" },
   { field: "native:تاریخ پایان تیکت", title: "تاریخ پایان تیکت" },
   { field: "native:تاریخ ایجاد تیکت", title: "تاریخ ایجاد تیکت" },
   { field: "native:مسئول", title: "مسئول" },
@@ -433,6 +434,8 @@ const WorkCell = memo(function WorkCell({
           </span>
         </>
       );
+    case "native:زمان انجام":
+      return issue.deadline?.work_clock ? <TicketCountdown clock={issue.deadline.work_clock} /> : "—";
     case "native:تاریخ پایان تیکت":
       return (
         <>
@@ -535,6 +538,8 @@ function workCellText(issue: Issue, field: string) {
       });
     case "native:مهلت انجام":
       return issue.deadline?.target_minutes ? durationLabel(issue.deadline.target_minutes) : "تعیین نشده";
+    case "native:زمان انجام":
+      return issue.deadline?.work_clock ? formatClockTime(issue.deadline.work_clock.seconds) : "—";
     default:
       return "";
   }
