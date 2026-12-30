@@ -29,6 +29,7 @@ from .leave import urlpatterns as leave_urls
 from .portal import urlpatterns as portal_urls
 from .reports import urlpatterns as report_urls
 from .assistant import urlpatterns as assistant_urls
+from .bale import urlpatterns as bale_urls
 
 urlpatterns = [
     *entity_urls,
@@ -38,6 +39,7 @@ urlpatterns = [
     *portal_urls,
     *report_urls,
     *assistant_urls,
+    *bale_urls,
     *analytic_urls,
     *asset_urls,
     *cycle_urls,

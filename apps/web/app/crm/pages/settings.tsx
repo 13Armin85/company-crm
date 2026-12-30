@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { PwaInstallPanel } from "../../pwa/provider";
+import { BaleSettings } from "../bale/settings";
 import {
   Bell,
   Building2,
@@ -56,6 +57,7 @@ const settingsNav = [
   { id: "access-log", label: "لاگ دسترسی‌ها", icon: Shield },
   { id: "notifications", label: "اعلان‌ها", icon: Bell },
   { id: "sms", label: "پنل پیامکی", icon: MessageSquareText },
+  { id: "bale", label: "اتصال بله", icon: MessageSquareText },
   { id: "security", label: "امنیت", icon: Shield },
 ];
 const themes: { id: ThemeMode; label: string; description: string; icon: typeof Sun }[] = [
@@ -188,6 +190,8 @@ export default function SettingsPage() {
                 </Link>
               </div>
             </section>
+          ) : section === "bale" ? (
+            <BaleSettings key={workspaceSlug} slug={workspaceSlug} />
           ) : section === "sms" && access?.can("Workspace.Edit") ? (
             <section className="settings-section" dir="rtl">
               <header>

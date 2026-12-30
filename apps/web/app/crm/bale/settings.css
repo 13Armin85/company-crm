@@ -1,0 +1,265 @@
+.bale-settings {
+  --bale-accent: #087d71;
+  --bale-tint: color-mix(in srgb, var(--bale-accent) 12%, var(--surface, #fff));
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+  color: var(--text-primary);
+}
+
+.bale-settings-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--bale-accent);
+  border-radius: 1rem;
+  background: var(--bale-tint);
+}
+
+.bale-brand-icon {
+  display: grid;
+  width: 3rem;
+  height: 3rem;
+  place-items: center;
+  border-radius: 1rem;
+  background: var(--bale-accent);
+  color: white;
+}
+
+.bale-settings h2,
+.bale-settings h3,
+.bale-settings p {
+  margin: 0;
+}
+
+.bale-settings h2 {
+  font-size: 1.2rem;
+  font-weight: 750;
+}
+
+.bale-settings h3 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.bale-settings-header p,
+.bale-muted {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+.bale-status {
+  align-self: start;
+  justify-self: start;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 2rem;
+  background: var(--surface);
+  font-size: 0.79rem;
+  white-space: nowrap;
+}
+
+.bale-status[data-active="true"] {
+  border-color: var(--bale-accent);
+}
+
+.bale-status[data-active="true"]::before {
+  content: "●";
+  color: var(--bale-accent);
+  margin-inline-end: 0.4rem;
+}
+
+.bale-panel {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.2rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.bale-panel-title,
+.bale-actions,
+.bale-connected-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.bale-connected-row {
+  justify-content: space-between;
+  padding-block-start: 0.6rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.bale-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.bale-steps li {
+  display: flex;
+  flex: 1 1 9rem;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+}
+
+.bale-steps li[data-current="true"] {
+  border-color: var(--bale-accent);
+  background: var(--bale-tint);
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.bale-steps li span {
+  display: grid;
+  width: 1.6rem;
+  height: 1.6rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+
+.bale-link {
+  display: inline-flex;
+  min-height: 2.25rem;
+  align-items: center;
+  gap: 0.45rem;
+  padding-inline: 0.6rem;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
+}
+
+.bale-link:focus-visible,
+.bale-toggle input:focus-visible {
+  outline: 2px solid var(--bale-accent);
+  outline-offset: 4px;
+}
+
+.bale-pair-code {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.8rem;
+  border-radius: 0.65rem;
+  background: var(--bale-tint);
+}
+
+.bale-pair-code input {
+  width: min(100%, 14rem);
+  min-width: 0;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-family: ui-monospace, monospace;
+  font-size: 0.98rem;
+  text-align: center;
+}
+
+.bale-toggle {
+  display: flex;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+}
+
+.bale-toggle small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.bale-toggle input {
+  position: relative;
+  flex: 0 0 2.6rem;
+  height: 1.45rem;
+  appearance: none;
+  border: 1px solid var(--text-secondary);
+  border-radius: 2rem;
+  cursor: pointer;
+}
+
+.bale-toggle input::before {
+  position: absolute;
+  top: 0.18rem;
+  inset-inline-end: 0.22rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  content: "";
+}
+
+.bale-toggle input:checked {
+  border-color: var(--bale-accent);
+  background: var(--bale-accent);
+}
+
+.bale-toggle input:checked::before {
+  inset-inline-end: 1.33rem;
+  background: white;
+}
+
+.bale-toggle input:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.bale-delivery-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.bale-delivery-stats > div {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+}
+
+.bale-delivery-stats dt {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.bale-delivery-stats dd {
+  margin: 0.2rem 0 0;
+  font-size: 1.15rem;
+  font-weight: 750;
+}
+
+@media (max-width: 480px) {
+  .bale-settings-header {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.65rem;
+    padding: 0.85rem;
+  }
+
+  .bale-status {
+    grid-column: 2;
+  }
+
+  .bale-panel {
+    padding: 0.8rem;
+  }
+}

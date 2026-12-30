@@ -37,6 +37,7 @@ DEFINITIONS = (
         (),
     ),
     ("Workspace", "شرکت", ("Edit",), ()),
+    ("Bale", "بازوی بله", ("Connect", "Manage"), ()),
     ("EntityType", "موجودیت‌ها", ("View", "Create", "Edit", "Delete"), ()),
     ("Lookup", "لیست‌های پایه", ("View", "Create", "Edit", "Delete"), ()),
     ("Field", "کتابخانه فیلدها", ("View", "Create", "Edit", "Delete"), ()),
@@ -79,6 +80,7 @@ ACTION_NAMES = {
     "Status.Edit": "تغییر وضعیت",
     "Assign": "انتقال",
     "Manage": "مدیریت",
+    "Connect": "اتصال حساب خود",
     "Route": "ارجاع",
     "Queue.View": "مشاهده صف",
     "Queue.ViewAll": "مشاهده همه صف‌ها",
@@ -102,6 +104,7 @@ MEMBER_PERMISSIONS = {
     "Issue.Status.Edit",
     "Issue.Assign",
     "Referral.View",
+    "Bale.Connect",
 }
 
 PERMISSION_REGISTRY["Issue.ViewAll"].update(

@@ -36,7 +36,7 @@ STANDALONE_STATUS = {
     "Blocked": "blocked",
 }
 PRIORITIES = {"urgent", "high", "medium", "low", "none"}
-from plane.utils.work_statuses import STATUS_CATEGORIES
+from plane.utils.work_statuses import STATUS_CATEGORIES, WORK_STATUSES
 
 DONE = Q(project__isnull=False, state__group__in=("completed", "cancelled")) | Q(
     project__isnull=True, status__in=[code for code, category in STATUS_CATEGORIES.items() if category == "done"]
@@ -120,6 +120,10 @@ class TaskTableEndpoint(BaseAPIView):
 
     @require_permission("Issue.View")
     def get(self, request, slug):
+        return self.query_table(request, slug)
+
+    @staticmethod
+    def query_table(request, slug, *, personal_filter=None, record_id=None):
         exporting = request.query_params.get("export") == "csv"
         if exporting and not has_permission(request.user, slug, "Export.Data", request=request):
             from rest_framework.exceptions import PermissionDenied
@@ -355,6 +359,23 @@ class TaskTableEndpoint(BaseAPIView):
             if include_counts and not options_for:
                 extra["tab_counts"] = performance_call(request, "counts", count_by_filters, rows, tab_filters)
             rows = rows.filter(selected_tab)
+        if record_id is not None:
+            rows = rows.filter(pk=record_id)
+        if personal_filter is not None:
+            category, start, end, specific_day = personal_filter
+            if category == "today":
+                rows = rows.filter(target_date=today).exclude(closed)
+            elif category == "completed":
+                completed = Q(project__isnull=False, state__group="completed") | Q(
+                    project__isnull=True, status__in=[code for code, _, group in WORK_STATUSES if group == "completed"]
+                )
+                rows = rows.filter(completed, completed_at__gte=start, completed_at__lt=end)
+            elif category == "sent":
+                rows = rows.filter(referred_by_me)
+                if specific_day:
+                    rows = rows.filter(pk__in=sent_ids.filter(created_at__gte=start, created_at__lt=end))
+            elif specific_day and category in {"all", "active"}:
+                rows = rows.filter(Q(target_date=today) | Q(start_date=today))
         if options_for:
             return Response(
                 column_options(rows, options_for, request, workspace=slug),

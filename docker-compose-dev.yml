@@ -38,6 +38,7 @@ x-api: &api
     ENABLE_SIGNUP: "1"
     INTERNAL_WORKSPACE_SLUG: ${INTERNAL_WORKSPACE_SLUG:-dev-workspace}
     DISABLE_WORKSPACE_CREATION: "1"
+    BALE_ENABLED: ${BALE_ENABLED:-false}
     CRM_ASSISTANT_ENABLED: ${CRM_ASSISTANT_ENABLED:-0}
     CRM_ASSISTANT_INSIGHTS_ENABLED: ${CRM_ASSISTANT_INSIGHTS_ENABLED:-0}
 
@@ -174,6 +175,41 @@ services:
     depends_on:
       migrator:
         condition: service_completed_successfully
+
+  bale-fake:
+    image: python:3.12.12-alpine
+    profiles: [bale]
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ./apps/api/plane/tests/bale_fake.py:/fake.py:ro
+    command: ["python", "-B", "/fake.py"]
+
+  bale-bot:
+    <<: *api
+    profiles: [bale]
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - "/tmp:mode=1777"
+      - "/code/plane/logs:uid=10001,gid=10001,mode=0700"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 45s
+    command: ["python", "manage.py", "bale_bot"]
+    environment:
+      <<: *api-environment
+      BALE_BOT_TOKEN: "fake:test"
+      BALE_API_BASE_URL: http://bale-fake:8080
+      BALE_BOT_USERNAME: synthetic_crm_bot
+      PYTHONDONTWRITEBYTECODE: "1"
+    depends_on:
+      bale-fake:
+        condition: service_started
+      api:
+        condition: service_started
 
   frontend:
     build:

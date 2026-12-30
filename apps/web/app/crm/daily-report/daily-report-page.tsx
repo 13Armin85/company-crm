@@ -1,6 +1,7 @@
 /** «گزارش روزانه»: one page, four sections, quick entry; leave and calendar are shown read-only. */
 import { toFa } from "../utils";
 import { useEffect, useMemo, useState } from "react";
+import { protectReportEdits } from "../bale/updates";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
 import {
   BellRing,
@@ -143,6 +144,11 @@ export default function DailyReportPage() {
   const history = useDayHistory(date, user, showHistory);
   const options = useWorkOptions(query, Boolean(day.data?.can.edit), date);
   const revision = day.data?.report?.revision ?? 0;
+  const localEdits = JSON.stringify(items) !== JSON.stringify(day.data?.report?.items ?? []);
+  useEffect(() => {
+    protectReportEdits(localEdits);
+    return () => protectReportEdits(false);
+  }, [localEdits]);
 
   useEffect(() => {
     setItems(day.data?.report?.items ?? []);

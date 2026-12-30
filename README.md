@@ -283,3 +283,7 @@ docker compose --env-file .env.dev -f docker-compose-dev.yml -f docker-compose-w
 - [راهنمای مشارکت](./CONTRIBUTING.md)
 
 Plane متعلق به Plane Software, Inc. و مشارکت‌کنندگان آن است. کد پروژه تحت مجوز [AGPL-3.0](./LICENSE) ارائه شده است؛ جزئیات حقوقی در فایل مجوز قرار دارد.
+
+## بازوی بله
+
+[راهنمای نصب و اتصال بازوی بله](docs/integrations/bale/setup.md) روش توسعه با API ساختگی، اتصال به بازوی سازمان و راه‌اندازی در شبکهٔ خصوصی را توضیح می‌دهد.

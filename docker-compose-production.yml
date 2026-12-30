@@ -22,8 +22,10 @@ x-backend: &backend
   <<: *runtime
   image: company-crm-api:production
   pull_policy: never
-  environment:
+  environment: &backend-environment
     DJANGO_SETTINGS_MODULE: plane.settings.production
+    BALE_ENABLED: ${BALE_ENABLED:-false}
+    BALE_BOT_USERNAME: ${BALE_BOT_USERNAME:-}
     DEBUG: "0"
     SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env.production}
     ALLOWED_HOSTS: ${ALLOWED_HOSTS:?Set ALLOWED_HOSTS in .env.production}
@@ -151,6 +153,43 @@ services:
       retries: 30
       start_period: 60s
 
+  bale-bot:
+    <<: *backend
+    profiles: [bale]
+    command: ["python", "manage.py", "bale_bot"]
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - "/tmp:mode=1777"
+      - "/code/plane/logs:uid=10001,gid=10001,mode=0700"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 45s
+    environment:
+      <<: *backend-environment
+      PYTHONDONTWRITEBYTECODE: "1"
+      BALE_BOT_TOKEN_FILE: /run/secrets/bale_bot_token
+      BALE_BOT_USERNAME: ${BALE_BOT_USERNAME:-}
+      BALE_API_BASE_URL: ${BALE_API_BASE_URL:-https://tapi.bale.ai}
+      BALE_POLL_TIMEOUT_SECONDS: ${BALE_POLL_TIMEOUT_SECONDS:-15}
+      BALE_DELIVERY_BATCH_SIZE: ${BALE_DELIVERY_BATCH_SIZE:-20}
+      BALE_RETRY_LIMIT: ${BALE_RETRY_LIMIT:-8}
+      BALE_RETENTION_DAYS: ${BALE_RETENTION_DAYS:-14}
+    secrets: [bale_bot_token]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - 'import json,os,time; p="/tmp/crm-bale-health.json"; assert time.time()-os.stat(p).st_mtime < 180 and json.load(open(p))["ready"]'
+      interval: 30s
+      timeout: 10s
+      retries: 4
+      start_period: 45s
+
   worker:
     <<: *backend
     command: ./bin/docker-entrypoint-worker.sh
@@ -275,3 +314,7 @@ volumes:
   caddy_data:
   caddy_config:
   pgadmin_data:
+
+secrets:
+  bale_bot_token:
+    file: ${BALE_TOKEN_SOURCE:-./.secrets/bale_bot_token}

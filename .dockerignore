@@ -9,6 +9,7 @@ backups/
 .docker-dev.lock
 .docker-*-build.log
 **/.env
+**/.secrets/
 venv
 .venv
 node_modules/

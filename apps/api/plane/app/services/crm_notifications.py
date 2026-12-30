@@ -2,6 +2,7 @@
 
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
+from django.utils import timezone
 
 from plane.db.models import (
     Issue,
@@ -134,6 +135,15 @@ def filter_notification_batch(rows):
     for pref in UserNotificationPreference.objects.filter(user_id__in={r.receiver_id for r in rows}, workspace__isnull=True, project__isnull=True):
         disabled.setdefault(str(pref.user_id), set()).update(field.name for field in pref._meta.fields if field.get_internal_type() == "BooleanField" and not getattr(pref, field.name))
     return [row for row in rows if not required_preferences(row.sender, row.data).intersection(disabled.get(str(row.receiver_id), set()))]
+
+
+def mark_notification_read(notification):
+    notification.read_at = timezone.now()
+    notification.save()
+
+
+def mark_notification_rows_read(rows):
+    return rows.update(read_at=timezone.now())
 
 
 def _may_view_notification(user, workspace_id, entity_name, entity_id, sender="", data=None):

@@ -61,6 +61,10 @@ class WorkCalendarEndpoint(WorkCalendarBase):
         if target.id != request.user.id:
             raise PermissionDenied("تقویم هر فرد فقط برای خود او در دسترس است.")
         start, end = _range(request, workspace)
+        return Response(self.calendar_payload(request, workspace, target, start, end, company_view))
+
+    @staticmethod
+    def calendar_payload(request, workspace, target, start, end, company_view=False):
         zone = calendar_zone(workspace)
         moment_start = datetime.combine(start, time.min, tzinfo=zone)
         moment_end = datetime.combine(end + timedelta(days=1), time.min, tzinfo=zone)
@@ -135,7 +139,7 @@ class WorkCalendarEndpoint(WorkCalendarBase):
             if shared:
                 # Common schedule is public; personal pre-rollout schedule details are private.
                 payload['days'] = [day.as_dict(zone, private=False) for day in schedule_range(target, max(start,shared_from(workspace)), end, workspace)] if end >= shared_from(workspace) else []
-            return Response({**payload, "restricted": True})
+            return {**payload, "restricted": True}
         payload.update(
             {
                 "restricted": False,
@@ -190,7 +194,7 @@ class WorkCalendarEndpoint(WorkCalendarBase):
                 "is_working_day": today_schedule["is_working"],
                 "declaration": actions.serialize_presence(declared) if declared else None,
             }
-        return Response(payload)
+        return payload
 
 
 class WorkCalendarPeopleEndpoint(WorkCalendarBase):

@@ -5,6 +5,7 @@
 # Django imports
 from django.db.models import Exists, OuterRef, Q, Case, When, BooleanField, CharField, Subquery, Value
 from django.utils import timezone
+from plane.app.services.crm_notifications import mark_notification_read, mark_notification_rows_read
 from django.shortcuts import get_object_or_404
 
 # Third party imports
@@ -247,8 +248,7 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def mark_read(self, request, slug, pk):
         notification = get_object_or_404(self.get_queryset(), pk=pk)
-        notification.read_at = timezone.now()
-        notification.save()
+        mark_notification_read(notification)
         serializer = NotificationSerializer(notification)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -327,7 +327,7 @@ class MarkAllReadNotificationViewSet(BaseViewSet):
             .order_by("snoozed_till", "-created_at")
         )
         if request.data.get("all_notifications") is True:
-            updated_count = notifications.update(read_at=timezone.now())
+            updated_count = mark_notification_rows_read(notifications)
             return Response(
                 {"message": "همه اعلان‌ها خوانده شدند", "updated_count": updated_count}, status=status.HTTP_200_OK
             )

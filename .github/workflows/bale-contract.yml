@@ -1,0 +1,33 @@
+name: Bale integration contract
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "apps/api/plane/app/integrations/bale/**"
+      - "apps/api/plane/app/views/workspace/bale.py"
+      - "apps/api/plane/db/**"
+      - "apps/api/plane/tests/**/test_bale_integration.py"
+      - "apps/api/plane/tests/**/test_bale_migration.py"
+      - "apps/api/plane/tests/bale_fake.py"
+      - "apps/web/app/crm/bale/**"
+      - "docker-compose-test.yml"
+      - ".github/workflows/bale-contract.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  bale-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run contract tests with PostgreSQL and Fake Bale
+        run: |
+          cp apps/api/.env.example apps/api/.env
+          docker compose -f docker-compose-test.yml run --build --rm api-tests pytest plane/tests/contract/app/test_bale_integration.py
+          docker compose -f docker-compose-test.yml run --rm api-tests pytest --migrations --create-db plane/tests/contract/app/test_bale_migration.py
+      - name: Remove isolated test services
+        if: always()
+        run: docker compose -f docker-compose-test.yml down -v
