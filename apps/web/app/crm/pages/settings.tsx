@@ -46,7 +46,7 @@ import { AccessModal } from "../access/components";
 import { AccessAuditPanel } from "../access/audit";
 import type { ThemeMode } from "../store";
 import type { FormValues } from "@plane/ui";
-import { useNoAutofill } from "@plane/ui";
+import { PasswordInput } from "@plane/ui";
 import { SurfaceForm, SurfaceFields } from "../engine/surface";
 
 const settingsNav = [
@@ -623,8 +623,6 @@ export function ProfileSettings() {
 
 function SecuritySettings() {
   const { data: currentUser } = useCurrentUser();
-  const oldPasswordGuard = useNoAutofill();
-  const newPasswordGuard = useNoAutofill();
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const changePassword = useChangePassword();
@@ -659,26 +657,32 @@ function SecuritySettings() {
           <p>رمز جدید مستقیماً در بک‌اند اعتبارسنجی و به‌صورت هش‌شده در پایگاه داده ذخیره می‌شود.</p>
         </div>
       </header>
-      <label>
+      <label htmlFor="crm-current-password">
         <span>رمز عبور فعلی</span>
-        <input
+        <PasswordInput
+          id="crm-current-password"
           disabled={changePassword.isPending}
-          dir="ltr"
-          {...oldPasswordGuard}
+          noAutofill
+          placeholder=""
+          className="crm-password-input"
+          toggleLabels={{ show: "نمایش رمز عبور فعلی", hide: "مخفی کردن رمز عبور فعلی" }}
           value={oldPassword}
-          onChange={(event) => setOldPassword(event.target.value)}
+          onChange={setOldPassword}
           required
         />
       </label>
-      <label>
+      <label htmlFor="crm-updated-password">
         <span>رمز عبور جدید</span>
-        <input
-          dir="ltr"
+        <PasswordInput
+          id="crm-updated-password"
           disabled={changePassword.isPending}
           minLength={8}
-          {...newPasswordGuard}
+          noAutofill
+          placeholder=""
+          className="crm-password-input"
+          toggleLabels={{ show: "نمایش رمز عبور جدید", hide: "مخفی کردن رمز عبور جدید" }}
           value={newPassword}
-          onChange={(event) => setNewPassword(event.target.value)}
+          onChange={setNewPassword}
           required
         />
       </label>

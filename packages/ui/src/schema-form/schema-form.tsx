@@ -15,6 +15,7 @@ import { useStableOptionsPanel } from "../hooks/use-stable-options-panel";
 import type { CSSProperties } from "react";
 import { PersianDatePicker, PersianDateTimePicker } from "../form-fields/persian-date-picker";
 import { PersianTimePicker } from "../form-fields/persian-time-picker";
+import { PasswordInput } from "../form-fields/password/password-input";
 import { changeFormValue, fieldRequired, fieldVisible, formDisplayValues } from "./rules";
 import type { FieldValue, SchemaField, SchemaFormProps, SchemaOption } from "./types";
 
@@ -615,21 +616,23 @@ function FormField({
         {field.kind === "percent" && <small>٪</small>}
       </div>
     );
+  } else if (field.config.secret) {
+    input = (
+      <PasswordInput
+        {...common}
+        value={text}
+        onChange={onChange}
+        error={Boolean(props.errors?.[field.code])}
+        className="crm-password-input"
+        placeholder=""
+        toggleLabels={{ show: `نمایش ${field.title}`, hide: `مخفی کردن ${field.title}` }}
+      />
+    );
   } else {
     input = (
       <input
         {...common}
-        type={
-          field.config.secret
-            ? "password"
-            : field.kind === "email"
-              ? "email"
-              : field.kind === "url"
-                ? "url"
-                : field.kind === "phone"
-                  ? "tel"
-                  : "text"
-        }
+        type={field.kind === "email" ? "email" : field.kind === "url" ? "url" : field.kind === "phone" ? "tel" : "text"}
         dir={["email", "url", "phone"].includes(field.kind) ? "ltr" : undefined}
         value={text}
         onChange={(e) => onChange(e.target.value)}

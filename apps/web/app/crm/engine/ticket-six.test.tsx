@@ -62,4 +62,7 @@ it("renders the locked user password as a password input", () => {
     />
   );
   expect(markup).toContain('type="password"');
+  expect(markup).toContain('aria-label="نمایش رمز عبور"');
+  expect(markup).toContain('aria-pressed="false"');
+  expect(markup).toContain('data-password-toggle="true"');
 });

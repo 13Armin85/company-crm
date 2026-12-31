@@ -3,7 +3,7 @@ import { ToastRegion } from "../components";
 import { useEffect, useState } from "react";
 import { ArrowLeft, LockKeyhole } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
-import { BrandLogo } from "@plane/ui";
+import { BrandLogo, PasswordInput } from "@plane/ui";
 import { PageHelp } from "../components/page-help";
 import { AccountLoading } from "../components/account-loading";
 
@@ -82,6 +82,7 @@ export function LoginForm({
   failed?: boolean;
   updatedAt?: string;
 }) {
+  const [password, setPassword] = useState("");
   const buildDate = updatedAt && !Number.isNaN(Date.parse(updatedAt)) ? new Date(updatedAt) : null;
   return (
     <form method="post" action="/auth/sign-in/" className="auth-card">
@@ -102,9 +103,19 @@ export function LoginForm({
         <span>ایمیل یا نام کاربری</span>
         <input name="email" dir="ltr" autoComplete="username" required />
       </label>
-      <label>
+      <label htmlFor="crm-login-password">
         <span>رمز عبور</span>
-        <input name="password" type="password" dir="ltr" autoComplete="current-password" required />
+        <PasswordInput
+          id="crm-login-password"
+          name="password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="current-password"
+          required
+          placeholder=""
+          className="crm-password-input"
+          toggleLabels={{ show: "نمایش رمز عبور", hide: "مخفی کردن رمز عبور" }}
+        />
       </label>
       <button className="button button-primary auth-submit" type="submit" disabled={!csrf}>
         ورود به حساب <ArrowLeft size={17} />

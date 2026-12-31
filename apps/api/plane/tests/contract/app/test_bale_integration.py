@@ -169,7 +169,7 @@ def test_outbound_backoff_restart_and_bulk_notification_visibility(scenario):
     current.refresh_from_db()
     assert row.status == BaleOutbox.Status.DELIVERED and row.receipt
     assert not current.read_at and not row.body
-    assert "اعلان جدید" in remote.sent[-1]["text"] and "private" not in remote.sent[-1]["text"]
+    assert "اعلان جدید" in remote.sent[-1]["text"] and "private" in remote.sent[-1]["text"]
     assert remote.sent[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"].startswith("n:")
     message = operation(scenario, 3, "/readall")
     assert confirm(scenario, 4, message)
@@ -460,21 +460,61 @@ def test_native_calendar_and_guided_personal_event(scenario):
     assert record.title in keyboard.press(agenda, event_button).body["text"]
 
 
-def test_notification_details_use_only_current_authorized_fields(scenario):
+def test_notification_content_uses_web_text_and_current_authorized_source(scenario):
     org, workspace, user, *_ = scenario
     _, link = pair(scenario)
     issue = ticket(org, user, name="Synthetic appointment", target_date=local_today(workspace))
     notice = Notification.objects.create(
         workspace=workspace, receiver=user, entity_name="issue", entity_identifier=issue.pk,
-        sender="crm:ticket:status", title="Private snapshot", data={"issue": {"name": "Private snapshot"}},
+        sender="crm:ticket:status", title="تغییر وضعیت تیکت", message_html="<p>توضیح رخداد</p><p>سطر دوم &amp; نتیجه</p>",
+        data={"issue": {"name": "Private snapshot"}},
     )
     from plane.app.integrations.bale.operations import Context
 
     ctx = Context(link)
     text = notifications.message(notice, ctx)
     assert issue.name in text and "Private snapshot" not in text
+    assert "توضیح رخداد\nسطر دوم & نتیجه" in text and "<p>" not in text
     BaleWorkspace.objects.filter(workspace=workspace).update(share_details=False)
-    assert issue.name not in notifications.message(notice, ctx)
+    assert issue.name in notifications.message(notice, ctx)
+    assert "توضیح رخداد" in notifications.message(notice, ctx)
+
+
+def test_notification_long_text_buttons_push_and_read_preserve_authorization(scenario):
+    org, workspace, user, _, base, remote, config, provider = scenario
+    client, link = pair(scenario)
+    client.post(base + "bale/account/", {"action": "notifications", "value": True}, format="json")
+    BaleWorkspace.objects.filter(workspace=workspace).update(share_details=False)
+    body = "\n".join(f"بخش {i} " + "آ" * 700 for i in range(12))
+    notice = Notification.objects.create(workspace=workspace, receiver=user, entity_name="security", sender="crm:login",
+                                         title="اعلان قابل مشاهده در بله", message_stripped=body)
+    hidden = Notification.objects.create(workspace=workspace, receiver=org["colleague"], entity_name="security",
+                                          sender="crm:login", title="اعلان دیگران", message_stripped="متن خارج از دسترسی")
+    assert notifications.reconcile(20, 14) == 1
+    delivery.deliver(config, provider)
+    outbox = BaleOutbox.objects.get(notification=notice)
+    assert outbox.status == BaleOutbox.Status.DELIVERED
+    push = next(row for row in remote.sent if "اعلان قابل مشاهده در بله" in row["text"])
+    assert "بخش 0" in push["text"] and len(push["text"]) < 3900
+    keyboard = Keyboard(scenario)
+    opened = keyboard.press_buttons(push["reply_markup"]["inline_keyboard"], "مشاهدهٔ اعلان")
+    seen = opened.body["text"]
+    while "بعدی ›" in button_labels(opened):
+        opened = keyboard.press(opened, "بعدی ›")
+        seen += opened.body["text"]
+        assert len(opened.body["text"]) < 3900
+    assert "بخش 11" in seen and "متن خارج از دسترسی" not in seen
+    notice.refresh_from_db()
+    assert notice.read_at is None
+    keyboard.press(opened, "✓ خواندم")
+    notice.refresh_from_db()
+    assert notice.read_at is not None and hidden.read_at is None
+    listing = keyboard.send("/notifications")
+    title = next(label for label in button_labels(listing) if "اعلان قابل مشاهده در بله" in label)
+    notice.archived_at = timezone.now()
+    notice.save(update_fields=["archived_at"])
+    rejected = keyboard.press(listing, title)
+    assert "در دسترس نیست" in rejected.body["text"]
 
 
 def test_notice_buttons_enable_delivery_and_open_inbox(scenario):

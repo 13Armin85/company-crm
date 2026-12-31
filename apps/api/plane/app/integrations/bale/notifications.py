@@ -1,14 +1,19 @@
 """Read and deliver notifications from the same committed table used by the web."""
 from datetime import timedelta
+from html import unescape
+import re
+import unicodedata
 
 from django.db.models import Exists, F, OuterRef, Q
 from django.utils import timezone
+from django.utils.html import strip_tags
 from rest_framework.exceptions import NotFound, PermissionDenied
 
 from plane.app.services.crm_notifications import (
     _may_view_notification, mark_notification_read, mark_notification_rows_read, preference_field, required_preferences,
 )
 from plane.app.services.project_visibility import visible_projects
+from plane.app.serializers.notification import NotificationSerializer
 from plane.app.views.notification.base import visible_assistant_notifications
 from plane.db.models import BaleBinding, BaleOutbox, Notification, Project, UserNotificationPreference
 from .binding import permitted
@@ -93,36 +98,72 @@ def destination(notice=None, *, details=False) -> str:
     return web_url(path)
 
 
+def clean_text(value) -> str:
+    """Plain text only: preserve paragraphs, remove HTML and invisible controls."""
+    raw = re.sub(r"<br\s*/?>|</(?:p|div|li|h[1-6])\s*>", "\n", str(value or ""), flags=re.IGNORECASE)
+    raw = unescape(strip_tags(raw))
+    return "\n".join(
+        " ".join("".join(char for char in line if char == "\u200c" or unicodedata.category(char)[0] != "C").split())
+        for line in raw.splitlines()
+    ).strip()
+
+
 def title(notice, *, details=False) -> str:
-    if details and notice:
-        return _LABELS.get(preference_field(notice.sender, event_data(notice)), "اعلان جدید در سامانه")
-    return "اعلان جدید در سامانه"
+    if not notice:
+        return "اعلان جدید در سامانه"
+    text = clean_text(notice.title)
+    # Use the user's Persian title; replace generated English activity labels.
+    if re.search(r"[آ-ی]", text):
+        return text[:130]
+    return _LABELS.get(preference_field(notice.sender, event_data(notice)), "اعلان جدید در سامانه")
 
 
-def message(notice, ctx) -> str:
-    """Project current, authorized CRM fields instead of forwarding a stored snapshot."""
+def messages(notice, ctx) -> list[str]:
+    """Read the same notification text as the CRM, after current authorization."""
+    if not rows(ctx.binding, ctx).filter(pk=notice.pk).exists() or not allowed(ctx.binding, notice, ctx):
+        raise NotFound("اعلان دیگر در دسترس نیست.")
     from plane.app.services import leave_requests
     from plane.app.services.ticket_core import visible_ticket
     from .operations import calendar_zone
 
     moment = notice.created_at.astimezone(calendar_zone(ctx.workspace))
-    lines = [title(notice, details=ctx.details), display_moment(moment.isoformat())]
-    if not ctx.details or not notice.entity_identifier:
-        return "\n".join(lines)
+    lines = [title(notice), display_moment(moment.isoformat())]
     try:
-        if notice.entity_name in {"issue", "workspace_task"} and ctx.can("Issue.View"):
+        if notice.entity_identifier and notice.entity_name in {"issue", "workspace_task"} and ctx.can("Issue.View"):
             issue = visible_ticket(ctx.workspace, ctx.user, notice.entity_identifier, ctx)
             lines.append(plain(issue.name, 130))
             if issue.state:
                 lines.append("وضعیت فعلی · " + plain(issue.state.name, 50))
-        elif notice.entity_name == "leave_request":
+        elif notice.entity_identifier and notice.entity_name == "leave_request":
             row = leave_requests.get_request(ctx.workspace, notice.entity_identifier)
             leave_requests.require_view(ctx.user, row, ctx)
             lines.append(f"درخواست {number(row.number)} · {leave_requests.STATUS_TITLES[row.status]}")
     except (NotFound, PermissionDenied):
         # A workflow decision may be visible even when the source is restricted.
         pass
-    return "\n".join(lines)
+    body = clean_text(NotificationSerializer().get_message_text(notice))
+    if not body:
+        body = clean_text(notice.title)
+    if body and body != lines[0]:
+        lines.extend(["", body])
+    text = "\n".join(lines)
+    # Keep all content accessible without exceeding Bale's message limit.
+    pages = []
+    while text:
+        end = min(2800, len(text))
+        if end < len(text):
+            boundary = max(text.rfind("\n", 1400, end), text.rfind(" ", 1400, end))
+            if boundary > 0:
+                end = boundary
+        pages.append(text[:end])
+        text = text[end:].lstrip("\n ")
+    if len(pages) > 1:
+        return [f"{part}\n\nصفحه {number(i)} از {number(len(pages))}" for i, part in enumerate(pages, 1)]
+    return pages
+
+
+def message(notice, ctx) -> str:
+    return messages(notice, ctx)[0]
 
 
 def reconcile(batch_size: int, retention_days: int) -> int:

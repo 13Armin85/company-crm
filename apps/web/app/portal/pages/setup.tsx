@@ -1,5 +1,6 @@
 /** One-time password set-up / reset from the link the company handed over (no e-mail is sent). */
 import { useState } from "react";
+import { PasswordInput } from "@plane/ui";
 import { Link, useSearchParams } from "react-router";
 import { portalError } from "../api/client";
 import { usePortalSetup } from "../api/portal";
@@ -41,24 +42,28 @@ export default function PortalSetup() {
     >
       <h1>تعیین گذرواژهٔ درگاه</h1>
       {!token && <p className="portal-notice">پیوند ناقص است؛ پیوند کامل را از کارشناس شرکت بگیرید.</p>}
-      <label>
+      <label htmlFor="portal-new-password">
         <span>گذرواژهٔ جدید</span>
-        <input
-          type="password"
-          dir="ltr"
+        <PasswordInput
+          id="portal-new-password"
           autoComplete="new-password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={setPassword}
+          placeholder=""
+          className="crm-password-input"
+          toggleLabels={{ show: "نمایش گذرواژه جدید", hide: "مخفی کردن گذرواژه جدید" }}
         />
       </label>
-      <label>
+      <label htmlFor="portal-repeat-password">
         <span>تکرار گذرواژه</span>
-        <input
-          type="password"
-          dir="ltr"
+        <PasswordInput
+          id="portal-repeat-password"
           autoComplete="new-password"
           value={repeat}
-          onChange={(e) => setRepeat(e.target.value)}
+          onChange={setRepeat}
+          placeholder=""
+          className="crm-password-input"
+          toggleLabels={{ show: "نمایش تکرار گذرواژه", hide: "مخفی کردن تکرار گذرواژه" }}
         />
       </label>
       <ErrorList items={tried ? errors : []} />

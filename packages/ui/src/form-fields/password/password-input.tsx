@@ -12,6 +12,7 @@ import { useNoAutofill } from "./no-autofill";
 
 type TPasswordInputProps = {
   id: string;
+  name?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -22,6 +23,9 @@ type TPasswordInputProps = {
   required?: boolean;
   minLength?: number;
   disabled?: boolean;
+  "aria-invalid"?: React.AriaAttributes["aria-invalid"];
+  "aria-label"?: string;
+  "aria-describedby"?: string;
   toggleLabels?: { show: string; hide: string };
   /** Never prefill or suggest saved passwords (e.g. a password set for someone else). */
   noAutofill?: boolean;
@@ -29,6 +33,7 @@ type TPasswordInputProps = {
 
 export function PasswordInput({
   id,
+  name,
   value,
   onChange,
   placeholder = "Enter your password",
@@ -39,16 +44,23 @@ export function PasswordInput({
   required = false,
   minLength,
   disabled = false,
+  "aria-invalid": ariaInvalid,
+  "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
   toggleLabels = { show: "Show password", hide: "Hide password" },
   noAutofill = false,
 }: TPasswordInputProps) {
   const [showPassword, setShowPassword] = useState(false);
   const guard = useNoAutofill();
   return (
-    <div className="relative" dir="ltr">
+    <div className="relative" dir="ltr" data-password-field>
       <input
         dir="ltr"
         id={id}
+        name={name}
+        aria-invalid={ariaInvalid}
+        aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
@@ -75,6 +87,8 @@ export function PasswordInput({
         <Tooltip tooltipContent={showPassword ? toggleLabels.hide : toggleLabels.show} position="top">
           <button
             type="button"
+            aria-controls={id}
+            data-password-toggle
             aria-label={showPassword ? toggleLabels.hide : toggleLabels.show}
             aria-pressed={showPassword}
             disabled={disabled}

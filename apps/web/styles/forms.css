@@ -804,6 +804,33 @@ input[data-secret="true"] {
   -webkit-text-security: disc;
   letter-spacing: 0.08em;
 }
+:root [data-password-field] input.crm-password-input {
+  padding-inline-end: 46px;
+}
+:root [data-password-field] > button[data-password-toggle] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--form-radius);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+:root [data-password-field] > button[data-password-toggle]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+}
+:root [data-password-field] > button[data-password-toggle]:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
 /* Modals whose header sits inside the form (e.g. routing rules, units). */
 :root .create-modal form > header {
   display: flex;

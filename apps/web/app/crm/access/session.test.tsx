@@ -86,6 +86,9 @@ describe("CRM authentication", () => {
     expect(html).toContain('action="/auth/sign-in/"');
     expect(html).toContain('autoComplete="username"');
     expect(html).toContain('autoComplete="current-password"');
+    expect(html).toContain('name="password"');
+    expect(html).toContain('aria-label="نمایش رمز عبور"');
+    expect(html).toContain('aria-controls="crm-login-password"');
     expect(html).not.toContain("sign-up");
     expect(html).not.toContain("ثبت نام");
   });

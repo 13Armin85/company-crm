@@ -17,7 +17,8 @@ import {
   statusTone,
 } from "./model";
 import { RequestView } from "./pages/request";
-import { passwordErrors } from "./pages/setup";
+import PortalSetup, { passwordErrors } from "./pages/setup";
+import PortalLogin from "./pages/login";
 import { Composer, DEFAULT_ACCESS, InternalThread, QuoteEditor, QuoteList } from "../crm/ticket/portal-tab";
 import type { TicketPortalSummary } from "../crm/api/portal";
 import { settingsProblems } from "../crm/pages/portal-settings";
@@ -26,6 +27,16 @@ import { CustomerRequestTable } from "../crm/pages/portal-requests";
 import { canAccessPath, portalPermissions } from "../crm/access/permission-map";
 
 const noop = () => undefined;
+
+it("keeps portal password fields masked and offers Persian visibility controls", () => {
+  const login = withClient(<PortalLogin />);
+  expect(login).toContain('name="password"');
+  expect(login).toContain('type="password"');
+  expect(login).toContain('aria-label="نمایش گذرواژه"');
+  const setup = withClient(<PortalSetup />);
+  expect(setup).toContain('aria-label="نمایش گذرواژه جدید"');
+  expect(setup).toContain('aria-label="نمایش تکرار گذرواژه"');
+});
 
 describe("request inbox redesign", () => {
   it("shows the customer's request number, real status and unread update with a detail link", () => {

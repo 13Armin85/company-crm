@@ -29,5 +29,5 @@ def _notification_page(ctx, chat, page):
     return screen(
         header + ("\nاعلانی در این صفحه نیست." if not entries else "\n● خوانده‌نشده   ✓ خوانده‌شده"),
         buttons,
-        details=ctx.details,
+        details=False,
     )

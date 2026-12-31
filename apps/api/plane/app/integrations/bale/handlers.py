@@ -5,8 +5,8 @@ from plane.db.models import BaleOutbox
 from . import forms, notifications, operations as ops, report_flow
 from .binding import audit, settings_change
 from .config import web_url
-from .conversation import Conversation, Reply, index, link_button, shortcut
-from .interface import home_keyboard, screen
+from .conversation import Conversation, Reply, index, link_button, parts, shortcut
+from .interface import home_keyboard, page_buttons, screen
 from .presentation import number
 from .commands.account import (
     split_command as split_command,
@@ -165,6 +165,8 @@ def dispatch(account, binding, text, update_id, *, user_input=None, prompt=None)
     elif cmd == "/notifications":
         result = _notification_page(ctx, chat, index(value or "1"))
     elif cmd in {"/notice", "/pushnotice"}:
+        value, raw_page = parts(value, 2)
+        page = index(raw_page or "1", high=10000)
         if cmd == "/pushnotice":
             if not value.isascii() or not value.isdecimal() or len(value) > 19 or not 0 < int(value) < 2**63 - 1:
                 raise NotFound("اعلان در دسترس نیست.")
@@ -178,19 +180,22 @@ def dispatch(account, binding, text, update_id, *, user_input=None, prompt=None)
         notice = notifications.rows(binding, ctx).filter(pk=notice_id).first()
         if not notice or not notifications.allowed(binding, notice, ctx):
             raise NotFound("اعلان دیگر در دسترس نیست.")
-        title = "🔔 " + notifications.message(notice, ctx)
-        buttons = [
+        pages = notifications.messages(notice, ctx)
+        page = min(page, len(pages))
+        token = chat.reference("notification", str(notice.pk))
+        title = "🔔 " + pages[page - 1]
+        buttons = page_buttons(chat, lambda n: f"/notice {token} | {n}", page, page < len(pages)) + [
             link_button("باز کردن در سامانه", notifications.destination(notice, details=ctx.details)),
             [shortcut("بازگشت به اعلان‌ها", "notices")],
         ]
         if notice.read_at:
-            result = screen(title + "\n✓ خوانده‌شده", buttons, details=ctx.details)
+            result = screen(title + "\n✓ خوانده‌شده", buttons)
         else:
             result = chat.prepare(
                 "notifications.read",
                 {"id": str(notice.pk)},
                 title + "\n● خوانده‌نشده",
-                details=ctx.details,
+                details=False,
                 label="✓ خواندم",
             )
             result.buttons.extend(row for row in buttons if row)

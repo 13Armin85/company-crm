@@ -1,5 +1,6 @@
 /** Portal login. Wrong username and wrong password share one message on the server. */
 import { useState } from "react";
+import { PasswordInput } from "@plane/ui";
 import { useLocation, useNavigate } from "react-router";
 import { portalError } from "../api/client";
 import { usePortalLogin } from "../api/portal";
@@ -55,15 +56,17 @@ export default function PortalLogin() {
           required
         />
       </label>
-      <label>
+      <label htmlFor="portal-login-password">
         <span>گذرواژه</span>
-        <input
+        <PasswordInput
+          id="portal-login-password"
           name="password"
-          type="password"
           autoComplete="current-password"
-          dir="ltr"
           value={password}
-          onChange={(event) => setPassword(event.target.value)}
+          onChange={setPassword}
+          placeholder=""
+          className="crm-password-input"
+          toggleLabels={{ show: "نمایش گذرواژه", hide: "مخفی کردن گذرواژه" }}
           required
         />
       </label>

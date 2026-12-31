@@ -3,7 +3,7 @@ import { useMembersTable } from "../table-hooks";
 import { useDebouncedValue, useTablePaging } from "../table-query";
 import { TablePagination } from "../table-pagination";
 import { useState } from "react";
-import { PasswordInput, useNoAutofill } from "@plane/ui";
+import { PasswordInput } from "@plane/ui";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { MoreHorizontal, UserPlus } from "lucide-react";
 import { Link, Navigate } from "react-router";
@@ -57,7 +57,6 @@ export function UserActionItems({
 export default function TeamPage() {
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
-  const passwordGuard = useNoAutofill();
   const [form, setForm] = useState({
     email: "",
     first_name: "",
@@ -302,16 +301,19 @@ export default function TeamPage() {
                 onChange={(event) => setForm({ ...form, username: event.target.value })}
               />
             </label>
-            <label>
+            <label htmlFor="crm-initial-password">
               <span>رمز عبور اولیه</span>
-              <input
+              <PasswordInput
+                id="crm-initial-password"
                 required
                 disabled={createUser.isPending}
-                dir="ltr"
                 minLength={8}
-                {...passwordGuard}
+                noAutofill
+                placeholder=""
+                className="crm-password-input"
+                toggleLabels={{ show: "نمایش رمز عبور اولیه", hide: "مخفی کردن رمز عبور اولیه" }}
                 value={form.password}
-                onChange={(event) => setForm({ ...form, password: event.target.value })}
+                onChange={(initialPassword) => setForm({ ...form, password: initialPassword })}
               />
             </label>
             <MultiSelector

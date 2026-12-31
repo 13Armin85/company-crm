@@ -105,7 +105,7 @@ export function BaleSettings({ slug }: { slug: string }) {
           </div>
           <Toggle
             title="دریافت اعلان در گفت‌وگوی خصوصی بله"
-            description="بعد از فعال‌سازی، اعلان‌های مجاز سامانه را در بله هم دریافت می‌کنید."
+            description="بعد از فعال‌سازی، عنوان و متن اعلان‌های مجاز را در خود بله می‌خوانید؛ متن‌های بلند دکمهٔ ادامه دارند."
             checked={data.notifications}
             disabled={!data.available || !data.active || update.isPending}
             onChange={(value) => update.mutate({ action: "notifications", value })}
@@ -294,7 +294,7 @@ function BaleAdmin({ slug }: { slug: string }) {
       />
       <Toggle
         title="نمایش جزئیات در بله"
-        description="عنوان کارها، رویدادهای مجاز و خلاصه‌های گزارش در گفت‌وگو نمایش داده می‌شوند."
+        description="جزئیات کارها، رویدادهای مجاز و گزارش‌ها در گفت‌وگو نمایش داده می‌شوند. متن اعلان‌های مجاز همیشه در بخش اعلان‌ها قابل خواندن است."
         checked={data.share_details}
         disabled={update.isPending}
         onChange={(share_details) => update.mutate({ action: "configure", enabled: data.enabled, share_details })}
