@@ -65,10 +65,17 @@ class Conversation:
 
     def reference(self, kind, value):
         refs = self.state.setdefault("refs", {})
+        # PostgreSQL JSONB sorts object keys, so dict order cannot represent age.
+        # Keep issuance order in an array to retire old buttons, never new ones.
+        order = [key for key in self.state.get("ref_order", []) if key in refs]
+        known = set(order)
+        order.extend(key for key in refs if key not in known)
         if len(refs) >= 120:
-            refs.pop(next(iter(refs)))
+            refs.pop(order.pop(0))
         label = secrets.token_urlsafe(6)
         refs[label] = {"kind": kind, "value": value}
+        order.append(label)
+        self.state["ref_order"] = order
         return label
 
     def resolve(self, kind, label):

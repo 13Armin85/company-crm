@@ -517,6 +517,29 @@ def test_notification_long_text_buttons_push_and_read_preserve_authorization(sce
     assert "در دسترس نیست" in rejected.body["text"]
 
 
+def test_recent_button_targets_survive_postgres_jsonb_key_reordering(scenario, monkeypatch):
+    from plane.app.integrations.bale.conversation import Conversation
+    from plane.app.integrations.bale.operations import Context
+
+    _, link = pair(scenario)
+    context = Context(link)
+    chat = Conversation(context)
+    chat.state["refs"] = {f"z{i:07d}": {"kind": "action", "value": "/menu"} for i in range(119)}
+    labels = iter(["00000000", "00000001"])
+    monkeypatch.setattr("plane.app.integrations.bale.conversation.secrets.token_urlsafe", lambda _: next(labels))
+    target = chat.reference("notification", "synthetic-notice")
+    chat.save()
+    # A real database round trip puts the newest lexical-smallest key first.
+    reopened = Conversation(context)
+    assert next(iter(reopened.state["refs"])) == target
+    reopened.action("ادامه", f"/notice {target} | 2")
+    reopened.save()
+    restored = Conversation(context)
+    assert restored.resolve("notification", target) == "synthetic-notice"
+    assert len(restored.state["refs"]) == 120
+    assert "z0000000" not in restored.state["refs"]
+
+
 def test_notice_buttons_enable_delivery_and_open_inbox(scenario):
     _, workspace, user, _, _, remote, config, provider = scenario
     _, link = pair(scenario)
