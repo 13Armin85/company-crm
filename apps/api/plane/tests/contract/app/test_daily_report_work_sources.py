@@ -7,18 +7,98 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from plane.app.services import daily_report_draft as draft
+from plane.app.services import ticket_core, ticket_work_sessions
 from plane.db.models import (
     EntityRecord,
     EntityType,
     Issue,
+    TicketWorkSession,
     WorkflowDecision,
     WorkflowDefinition,
     WorkflowInstance,
     WorkflowVersion,
 )
-from .test_ticket_eight import D, NOW, at, frozen, org, put_day, ticket, ws
+from .test_ticket_eight import D, NOW, at, client_for, frozen, org, put_day, ticket, url, ws
 
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_open_yesterday_timer_is_not_carried_into_today_without_today_activity(org, legacy):
+    user, workspace = org["employee"], ws(org)
+    yesterday = D - timedelta(days=1)
+    with frozen(at(yesterday, 9)):
+        issue = ticket(org, user, status="in_progress", name="کار دیروز بدون فعالیت امروز")
+    if legacy:
+        TicketWorkSession.objects.filter(issue=issue).delete(soft=False)
+    assert ticket_work_sessions.day_seconds(workspace, user, D, now=NOW).get(issue.id, 0) > 0
+    with frozen(NOW):
+        client = client_for(user)
+        today = client.get(url(org, f"daily-reports/day/{D}/draft/"))
+        previous = client.get(url(org, f"daily-reports/day/{yesterday}/draft/"))
+    assert today.status_code == 200 and today.data["suggestions"] == []
+    assert str(issue.id) in {row["source_id"] for row in previous.data["suggestions"]}
+    saved = put_day(org, user, day=yesterday, now=NOW, items=[{
+        "kind": "in_progress", "text": "فعالیت روز گذشته", "issue_id": str(issue.id),
+    }])
+    assert saved.status_code == 200 and saved.data["date"] == yesterday.isoformat()
+    assert not draft.suggestions(workspace, user, D, now=NOW, include_unmeasured=True)
+
+
+def test_own_changes_and_session_boundaries_belong_only_to_selected_day(org):
+    user, workspace = org["employee"], ws(org)
+    with frozen(at(D - timedelta(days=2), 9)):
+        issue = ticket(org, user, status="in_progress")
+    with frozen(at(D, 10)):
+        ticket_core.record(issue, user, "record.field_changed", field="name", after="اصلاح امروز")
+    current = draft.suggestions(workspace, user, D, now=NOW, include_unmeasured=True)
+    assert str(issue.id) in {row["source_id"] for row in current}
+    tomorrow = D + timedelta(days=1)
+    assert not draft.suggestions(workspace, user, tomorrow, now=at(tomorrow, 11), include_unmeasured=True)
+    TicketWorkSession.objects.filter(issue=issue, user=user).update(ends_at=at(tomorrow, 10))
+    assert str(issue.id) in {row["source_id"] for row in draft.suggestions(
+        workspace, user, tomorrow, now=at(tomorrow, 11), include_unmeasured=True,
+    )}
+
+
+def test_same_day_status_change_is_suggested_without_inventing_work_or_carrying_it_forward(org):
+    user, workspace = org["employee"], ws(org)
+    with frozen(at(D - timedelta(days=1), 9)):
+        issue = ticket(org, user, status="queued")
+    with frozen(at(D, 10)):
+        ticket_core.record(issue, user, "record.status_changed", field="status", after="در انتظار")
+    rows = draft.suggestions(workspace, user, D, now=NOW, include_unmeasured=True)
+    result = next(row for row in rows if row["source_id"] == str(issue.id))
+    assert result["unmeasured"] and result["worked_seconds"] == 0
+    assert not draft.suggestions(workspace, org["colleague"], D, now=NOW, include_unmeasured=True)
+    assert not draft.suggestions(workspace, user, D + timedelta(days=1),
+                                 now=at(D + timedelta(days=1), 11), include_unmeasured=True)
+
+
+def test_another_person_edit_does_not_refresh_an_old_running_ticket_for_assignee(org):
+    user, workspace = org["employee"], ws(org)
+    with frozen(at(D - timedelta(days=1), 9)):
+        issue = ticket(org, user, status="in_progress")
+    with frozen(at(D, 10)):
+        ticket_core.record(issue, org["colleague"], "record.field_changed", field="name", after="اصلاح همکار")
+    assert not draft.suggestions(workspace, user, D, now=NOW, include_unmeasured=True)
+
+
+def test_recorded_work_keeps_actual_day_when_entered_later(org):
+    user, workspace = org["employee"], ws(org)
+    yesterday = D - timedelta(days=1)
+    with frozen(at(yesterday, 9)):
+        issue = ticket(org, user, status="done")
+    Issue.objects.filter(pk=issue.pk).update(recorded_work={"rows": [{
+        "date": yesterday.isoformat(), "performer_id": str(user.id), "seconds": 1800,
+    }]})
+    with frozen(at(D, 10)):
+        ticket_core.record(issue, user, "ticket.category_changed", category_after="done")
+    assert not draft.suggestions(workspace, user, D, now=NOW, include_unmeasured=True)
+    previous = draft.suggestions(workspace, user, yesterday, now=NOW, include_unmeasured=True)
+    measured = next(row for row in previous if row["source_kind"] == "issue")
+    assert measured["worked_seconds"] == 1800 and measured["time_source"] == "recorded"
+    assert measured["at"][:10] == yesterday.isoformat()
 
 
 def phone_record(org, user=None, **data):

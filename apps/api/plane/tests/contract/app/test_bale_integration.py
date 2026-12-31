@@ -21,7 +21,7 @@ from plane.db.models import (
     WorkEvent, WorkEventBookmark, WorkspaceMember,
 )
 from plane.tests.bale_fake import FakeBale
-from .test_ticket_five import client_for, grant, org, ticket
+from .test_ticket_five import client_for, grant, org, person, ticket
 
 pytestmark = [pytest.mark.django_db, pytest.mark.contract]
 
@@ -85,6 +85,38 @@ def pair(scenario, sender=101):
     assert response.status_code == 200, response.data
     assert response.data["connected"]
     return client, BaleBinding.objects.get(user=user)
+
+
+@pytest.mark.parametrize("with_custom_role", [False, True])
+def test_every_active_member_can_pair_without_bale_role_grant(scenario, with_custom_role):
+    _, workspace, user, _, base, *_ = scenario
+    RolePermission.objects.filter(role__user_roles__user=user).delete()
+    if not with_custom_role:
+        UserOrganizationRole.objects.filter(workspace=workspace, user=user).delete()
+    client = client_for(user)
+    status = client.get(base + "bale/account/")
+    assert status.status_code == 200 and status.data["available"]
+    assert not status.data["can_manage"]
+    _, link = pair(scenario)
+    assert binding.permitted(link)
+    assert client.get(base + "bale/admin/").status_code == 403
+    assert "اجازه" in operation(scenario, 2, "/today").body["text"]
+    assert "اجازه" in operation(scenario, 3, "/teamreports").body["text"]
+
+
+def test_future_accounts_can_connect_but_disabled_workspaces_and_users_cannot(scenario):
+    _, workspace, _, _, base, *_ = scenario
+    user = person(workspace, "new-bale-member", codes=[])
+    client = client_for(user)
+    assert client.get(base + "bale/account/").data["available"]
+    assert client.post(base + "bale/account/", {"action": "issue"}, format="json").status_code == 200
+    BaleWorkspace.objects.filter(workspace=workspace).update(enabled=False)
+    assert not client.get(base + "bale/account/").data["available"]
+    assert client.post(base + "bale/account/", {"action": "issue"}, format="json").status_code == 403
+    BaleWorkspace.objects.filter(workspace=workspace).update(enabled=True)
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+    assert client.post(base + "bale/account/", {"action": "issue"}, format="json").status_code == 403
 
 
 def confirm(scenario, update_id, reply):
@@ -189,7 +221,7 @@ def test_tx_rollback_is_not_delivered_and_revocation_skips_queue(scenario):
     assert notifications.reconcile(20, 14) == 0
     notice = Notification.objects.create(workspace=workspace, receiver=user, entity_name="security", sender="new:fake", title="skip")
     assert notifications.reconcile(20, 14) == 1
-    RolePermission.objects.filter(role__user_roles__user=user, permission__code="Bale.Connect").delete()
+    WorkspaceMember.objects.filter(workspace=workspace, member=user).update(is_active=False)
     delivery.deliver(config, provider)
     assert BaleOutbox.objects.get(notification=notice).status == BaleOutbox.Status.SKIPPED
     assert not any("اعلان جدید" in row["text"] for row in remote.sent)

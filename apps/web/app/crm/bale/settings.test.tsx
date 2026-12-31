@@ -27,6 +27,12 @@ function renderSettings(seed: Record<string, unknown>) {
 }
 
 describe("Bale connection settings", () => {
+  it("offers pairing to an ordinary member without management controls", () => {
+    const html = renderSettings({ available: true, can_manage: false });
+    expect(html).toContain("دریافت کد");
+    expect(html).not.toContain("اتصال برای این حساب یا فضای کاری در دسترس نیست.");
+    expect(html).not.toContain("فعال‌سازی بله برای فضای کاری");
+  });
   it("shows a separate browser confirmation for a claimed challenge", () => {
     const html = renderSettings({
       pending: { label: "حساب آزمایشی", expires_at: "2026-12-30T20:00:00Z", account_hint: "4321" },

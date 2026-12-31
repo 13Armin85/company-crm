@@ -70,7 +70,7 @@ function AppLayout() {
   const { data: unreadCount = 0 } = useUnreadNotificationCount();
   const { data: currentUser } = useCurrentUser();
   const { data: access, error: accessError } = useWorkspaceAccess();
-  useBaleUpdates(workspaceSlug ?? "", access?.can("Bale.Connect") === true);
+  useBaleUpdates(workspaceSlug ?? "", Boolean(access));
   const navigation = useCrmNavigation();
   const categoryLanding = /^\/sections\/([^/]+)\/?$/.exec(location.canonicalPathname);
   const canOpenCategory = Boolean(categoryLanding && categoryEntries(navigation.data, categoryLanding[1]).length > 0);

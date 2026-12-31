@@ -59,7 +59,7 @@ def test_each_weekday_suggests_only_actual_timer_work_and_saves_exact_seconds(sh
         assert saved["start_time"] is None and saved["end_time"] is None
 
 
-def test_continuous_ticket_across_short_thursday_friday_and_night_has_separate_daily_totals(shared):
+def test_continuous_timer_keeps_daily_totals_without_carrying_draft_to_inactive_days(shared):
     user, workspace = shared["employee"], ws(shared)
     wed = D + timedelta(days=4)
     with frozen(at(wed, 14)):
@@ -70,7 +70,9 @@ def test_continuous_ticket_across_short_thursday_friday_and_night_has_separate_d
         day = D + timedelta(days=offset)
         assert day_seconds(workspace, user, day, now=now)[issue.id] == minutes * 60
         rows = daily_report_draft.suggestions(workspace, user, day, now=now)
-        assert sum(row["worked_seconds"] or 0 for row in rows) == minutes * 60
+        # The timer still measures each day's office time, but the new draft
+        # policy requires an action on that day rather than a carried timer.
+        assert sum(row["worked_seconds"] or 0 for row in rows) == (minutes * 60 if day == wed else 0)
 
 
 def test_current_day_never_counts_future_office_time_and_completed_time_stays_frozen(shared):

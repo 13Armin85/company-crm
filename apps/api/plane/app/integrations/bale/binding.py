@@ -10,7 +10,6 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, Throttled, ValidationError
 
-from plane.app.services.access_control import has_permission
 from plane.db.models import (
     BaleAccount, BaleAudit, BaleBinding, BaleChallenge, BaleConversation, BaleThrottle, BaleWorkspace,
     WorkspaceMember,
@@ -55,7 +54,6 @@ def can_connect(actor, workspace, request=None):
     return bool(
         actor.is_active and not actor.is_bot
         and WorkspaceMember.objects.filter(workspace=workspace, member=actor, is_active=True).exists()
-        and has_permission(actor, workspace, "Bale.Connect", request=request)
     )
 
 
@@ -73,7 +71,8 @@ def create_challenge(actor, workspace, request):
     expires = timezone.now() + timedelta(minutes=5)
     BaleChallenge.objects.update_or_create(
         user=actor, workspace=workspace,
-        defaults={"digest": digest("challenge", code), "expires_at": expires, "sender_id": None, "chat_id": None, "label": ""},
+        defaults={"digest": digest("challenge", code), "expires_at": expires,
+                  "sender_id": None, "chat_id": None, "label": ""},
     )
     audit(workspace, actor, "challenge.issued")
     return code, expires

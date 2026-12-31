@@ -14,7 +14,9 @@ from plane.db.models import (
     EntityRecord,
     EntityEvent,
     Issue,
+    IssueActivity,
     SupportActivity,
+    TicketWorkSession,
     WorkEvent,
 )
 from .report_scope import visible_ticket_ids
@@ -43,6 +45,44 @@ def _add(actions, issue_id, phrase, at):
     entry["at"] = max(entry["at"], at)
 
 
+def _day_activity(workspace, user, start, end, worked):
+    """An old running timer alone does not prove activity on another day."""
+    actions = {}
+    timed = TicketWorkSession.objects.filter(workspace=workspace, user=user, issue__recorded_work={}).filter(
+        Q(starts_at__gte=start, starts_at__lt=end) | Q(ends_at__gte=start, ends_at__lt=end)
+    )
+    for row in timed.only("issue_id", "starts_at", "ends_at"):
+        moment = row.ends_at if row.ends_at and start <= row.ends_at < end else row.starts_at
+        _add(actions, row.issue_id, "", moment)
+    # Legacy intervals have no session rows; only their actual start/resume day
+    # is evidence. Keep the clock ledger and its duration calculations intact.
+    for row in Issue.objects.filter(workspace=workspace, id__in=worked, recorded_work={}).only(
+        "id", "target_started_at", "target_anchor_at"
+    ):
+        for moment in (row.target_started_at, row.target_anchor_at):
+            if moment and start <= moment < end:
+                _add(actions, row.id, "", moment)
+    native_ids = Issue.objects.filter(workspace=workspace, recorded_work={}).values("id")
+    changes = EntityEvent.objects.filter(
+        workspace=workspace, created_by=user, record_id__in=native_ids,
+        created_at__gte=start, created_at__lt=end,
+        event_type__in=("ticket.category_changed", "ticket.status_changed", "record.status_changed",
+                        "ticket.field_changed", "record.field_changed", "workflow.field_changed"),
+    )
+    for row in changes.only("record_id", "created_at"):
+        _add(actions, row.record_id, "", row.created_at)
+    # Project-native edits can arrive through IssueActivity rather than the
+    # entity adapter. Never turn comment/audit text into a report entry.
+    changes = IssueActivity.objects.filter(
+        workspace=workspace, actor=user, issue_id__in=native_ids,
+        created_at__gte=start, created_at__lt=end,
+        field__in=("state", "status", "name", "description", "priority", "start_date", "target_date", "assignees"),
+    )
+    for row in changes.only("issue_id", "created_at"):
+        _add(actions, row.issue_id, "", row.created_at)
+    return actions
+
+
 def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasured=False):
     now = now or timezone.now()
     start, end = _bounds(day, workspace)
@@ -52,13 +92,26 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
     from .ticket_completion import day_totals
 
     worked = day_seconds(workspace, user, day, now=now)
-    actions = {key: {"phrases": [], "at": end} for key, seconds in worked.items() if seconds > 0}
+    activity = _day_activity(workspace, user, start, end, worked)
+    manual = day_totals(workspace, user, day, worked)
+    worked = {key: seconds for key, seconds in worked.items() if key in activity or key in manual}
+    actions = {
+        key: activity.get(key, {"phrases": [], "at": end - timedelta(microseconds=1)})
+        for key, seconds in worked.items() if seconds > 0
+    }
+    if include_unmeasured:
+        for key, entry in activity.items():
+            actions.setdefault(key, entry)
     # A completion on the selected day is relevant even without a provable timer.
     completed = EntityEvent.objects.filter(
         workspace=workspace, event_type="ticket.category_changed", metadata__category_after=DONE,
         created_at__gte=start, created_at__lt=end,
-    ).filter(Q(record_id__in=Issue.objects.filter(workspace=workspace).filter(Q(issue_assignee__assignee=user) | Q(assignee=user)).values("id")) | Q(record_id__in=worked))
-    completed = completed.exclude(record_id__in=Issue.objects.filter(workspace=workspace).exclude(recorded_work={}).values("id"))
+    ).filter(Q(record_id__in=Issue.objects.filter(workspace=workspace).filter(
+        Q(issue_assignee__assignee=user) | Q(assignee=user)
+    ).values("id")) | Q(record_id__in=worked))
+    completed = completed.exclude(
+        record_id__in=Issue.objects.filter(workspace=workspace).exclude(recorded_work={}).values("id")
+    )
     for event in completed.only("record_id", "created_at"):
         actions.setdefault(event.record_id, {"phrases": [], "at": event.created_at})
     issues = {
@@ -116,13 +169,13 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
         elif event.record_id not in future_before:
             future_before[event.record_id] = event.metadata.get("category_before")
     result = []
-    manual = day_totals(workspace, user, day, issues)
     for issue_id, entry in actions.items():
         issue = issues.get(issue_id)
         if issue is None:
             continue  # no access any more (or not a ticket): never suggested
         number = numbers.get(issue.id) or f"#{issue.sequence_id}"
-        category = DONE if issue.id in manual else historical.get(issue.id) or future_before.get(issue.id) or category_of(issue)
+        category = (DONE if issue.id in manual else historical.get(issue.id)
+                    or future_before.get(issue.id) or category_of(issue))
         description = (issue.description_stripped or "").strip()
         # Describe the actual ticket; internal operations never become report text.
         summary = f"{number} «{issue.name}»"
@@ -243,7 +296,9 @@ def suggestions(workspace, user, day, request=None, now=None, *, include_unmeasu
                 {
                     "key": f"activity:{activity.id}",
                     "kind": "done",
-                    "text": f"{text} — {activity.get_kind_display()} از ساعت {activity.starts_at.astimezone(zone):%H:%M} تا {activity.ends_at.astimezone(zone):%H:%M}",
+                    "text": (f"{text} — {activity.get_kind_display()} از ساعت "
+                             f"{activity.starts_at.astimezone(zone):%H:%M} تا "
+                             f"{activity.ends_at.astimezone(zone):%H:%M}"),
                     "source_kind": "activity",
                     "source_id": str(activity.id),
                     "source_label": f"{activity.get_kind_display()} برای «{title}» — زمان تأییدشده",
